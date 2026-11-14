@@ -563,7 +563,8 @@ export class PlayerController {
             }
 
             if (typeof this.activeVehicle.setInputs === 'function') {
-                this.activeVehicle.setInputs(throttle, steer, brake, handbrake);
+                // (Shift + W in a drift floors it: vehicle.js)
+                this.activeVehicle.setInputs(throttle, steer, brake, handbrake, !!this.keys.shift && !engineBlocked);
             }
 
             // Keep player position synchronized with vehicle

@@ -770,6 +770,12 @@ export class Kit {
         this.colliders.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y0, y1]);
     }
     spot(kind, x, z, yaw, extra = {}) {
+        // a `loose` spot (open floor filler) is dropped if it lands on furniture or right next to another spot
+        if (extra.loose) {
+            const y = extra.y || 0;
+            for (const c of this.colliders) if (x > c[0] - 0.3 && x < c[2] + 0.3 && z > c[1] - 0.3 && z < c[3] + 0.3 && y + 1 > c[4] && y < c[5]) return;
+            for (const o of this.spots) if (Math.abs((o.y || 0) - y) < 1 && Math.hypot(o.x - x, o.z - z) < 0.6) return;
+        }
         this.spots.push({ kind, x, z, yaw, ...extra });
     }
 
@@ -784,6 +790,7 @@ export class Kit {
             if (material.transparent) mesh.renderOrder = 2;
             mesh.matrixAutoUpdate = false;
             mesh.updateMatrix();
+            mesh.userData.barStatic = true;      // bars.js bakes these into the shared per-material meshes
             group.add(mesh);
         }
         this.parts.clear();
@@ -791,18 +798,21 @@ export class Kit {
     }
 }
 
-/** Concatenates geometries (made non-indexed) keeping position, normal and uv. */
+/** Concatenates geometries (made non-indexed) keeping position, normal and uv (and colour, white where missing, if any has one). */
 export function mergeWithUV(list) {
     const geos = list.map((g) => (g.index ? g.toNonIndexed() : g));
     let n = 0;
     for (const g of geos) n += g.attributes.position.count;
+    const withColor = geos.some((g) => g.attributes.color);
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+    const col = withColor ? new Float32Array(n * 3).fill(1) : null;
     let o = 0;
     for (const g of geos) {
         const c = g.attributes.position.count;
         pos.set(g.attributes.position.array, o * 3);
         nor.set(g.attributes.normal.array, o * 3);
         if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+        if (col && g.attributes.color) col.set(g.attributes.color.array, o * 3);
         o += c;
         if (g !== list[geos.indexOf(g)]) g.dispose();
     }
@@ -810,7 +820,150 @@ export function mergeWithUV(list) {
     out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (col) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
     out.computeBoundingSphere();
     out.computeBoundingBox();
     return out;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Fewer materials for the merged statics (bars.js _mergeStatics)
+// ------------------------------------------------------------------------------------------------
+/**
+ * Small one-off textures (signs, posters, menus, window panes...) packed onto shared 2048 px pages, each with a few
+ * pixels of its own edge round it so mip levels don't pick up the neighbours. Shelf packing; a full page stays as it is
+ * and the next one is started. Textures that tile (UVs outside 0..1) can't go on a page and keep their own material.
+ */
+export class TextureAtlas {
+    constructor(size = 2048, pad = 4) {
+        this.size = size;
+        this.pad = pad;
+        this.pages = [];
+        this._placed = new Map();      // texture uuid -> { page, u0, v0, su, sv } | null
+    }
+
+    _newPage() {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = this.size;
+        const tex = new THREE.CanvasTexture(canvas);
+        const page = { canvas, ctx: canvas.getContext('2d'), tex, x: 0, y: 0, rowH: 0, index: this.pages.length, dirty: false };
+        this.pages.push(page);
+        return page;
+    }
+
+    /** Where `tex` sits on a page ({ page, u0, v0, su, sv }: uv' = (u0 + u su, v0 + v sv)), or null if it can't go on one. */
+    place(tex) {
+        const hit = this._placed.get(tex.uuid);
+        if (hit !== undefined) return hit;
+        const img = tex.image;
+        const w = img && img.width, h = img && img.height;
+        const P = this.pad, S = this.size;
+        const drawable = typeof HTMLCanvasElement !== 'undefined' && (img instanceof HTMLCanvasElement ||
+            (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) || (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement));
+        let out = null;
+        if (drawable && w && h && w + 2 * P <= S / 2 && h + 2 * P <= S / 2 && tex.flipY !== false) {
+            let page = this.pages[this.pages.length - 1];
+            const fits = (pg) => !!pg && (pg.x + w + 2 * P <= S ? pg.y : pg.y + pg.rowH) + h + 2 * P <= S;
+            if (!fits(page)) page = this._newPage();
+            if (page.x + w + 2 * P > S) { page.x = 0; page.y += page.rowH; page.rowH = 0; }
+            const x = page.x + P, y = page.y + P;
+            const g = page.ctx;
+            // the image, then its outermost rows and columns stretched out over the padding
+            g.drawImage(img, x, y);
+            g.drawImage(img, 0, 0, 1, h, x - P, y, P, h);
+            g.drawImage(img, w - 1, 0, 1, h, x + w, y, P, h);
+            g.drawImage(img, 0, 0, w, 1, x, y - P, w, P);
+            g.drawImage(img, 0, h - 1, w, 1, x, y + h, w, P);
+            g.drawImage(img, 0, 0, 1, 1, x - P, y - P, P, P);
+            g.drawImage(img, w - 1, 0, 1, 1, x + w, y - P, P, P);
+            g.drawImage(img, 0, h - 1, 1, 1, x - P, y + h, P, P);
+            g.drawImage(img, w - 1, h - 1, 1, 1, x + w, y + h, P, P);
+            page.x += w + 2 * P;
+            page.rowH = Math.max(page.rowH, h + 2 * P);
+            page.dirty = true;
+            page.tex.colorSpace = tex.colorSpace;
+            page.tex.anisotropy = Math.max(page.tex.anisotropy, tex.anisotropy || 1);
+            // (half a texel in from the edges; flipY: v runs up from the image's bottom row)
+            out = { page, u0: (x + 0.5) / S, su: (w - 1) / S, v0: (S - y - h + 0.5) / S, sv: (h - 1) / S };
+        }
+        this._placed.set(tex.uuid, out);
+        return out;
+    }
+
+    /** Uploads the pages drawn on since the last call. */
+    flush() {
+        for (const p of this.pages) if (p.dirty) { p.dirty = false; p.tex.needsUpdate = true; }
+    }
+}
+
+const WHITE = new THREE.Color(1, 1, 1);
+const BLACK = new THREE.Color(0, 0, 0);
+const _sharedMats = new Map();
+
+/**
+ * How a static bar mesh (material + geometry already in world space) can share a material with others: plain-coloured
+ * materials, and ones whose texture fits on an atlas page, become one vertex-coloured material per set of their other
+ * settings (the colour goes into the vertices, the texture onto the page, the uvs are moved onto it). Returns
+ * { key, material } with `geo` changed to suit, or null (geo untouched) to leave it with its own material.
+ */
+export function sharedMaterialFor(src, geo, atlas) {
+    const isStd = src.type === 'MeshStandardMaterial';
+    const isBasic = src.type === 'MeshBasicMaterial';
+    if (!isStd && !isBasic) return null;
+    if (src.vertexColors || src.alphaMap || src.alphaTest > 0 || src.polygonOffset || src.blending !== THREE.NormalBlending || src.wireframe) return null;
+    if (src.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return null;
+    if (isStd && (src.normalMap || src.bumpMap || src.roughnessMap || src.metalnessMap || src.aoMap || src.lightMap || src.envMap || src.displacementMap)) return null;
+    if (isBasic && (src.aoMap || src.lightMap || src.envMap || src.specularMap)) return null;
+    // the glow is the material's own colour (barKit mat()): anything else keeps its own material
+    const glow = isStd && !src.emissive.equals(BLACK);
+    if (glow && (!src.emissive.equals(src.color) || (src.emissiveMap && src.emissiveMap !== src.map))) return null;
+    if (glow && src.map && !src.emissiveMap) return null;
+    const uv = geo.attributes.uv;
+    let spot = null;
+    if (src.map) {
+        const t = src.map;
+        if (t.repeat.x !== 1 || t.repeat.y !== 1 || t.offset.x !== 0 || t.offset.y !== 0 || t.rotation !== 0 || t.isCompressedTexture || t.isDataTexture) return null;
+        if (!uv) return null;
+        for (let i = 0; i < uv.array.length; i++) if (uv.array[i] < -0.002 || uv.array[i] > 1.002) return null;
+        spot = atlas.place(t);
+        if (!spot) return null;
+    }
+    const key = [isStd ? 's' : 'b', spot ? spot.page.index : '-', isStd ? src.roughness : '', isStd ? src.metalness : '', glow ? src.emissiveIntensity : 0,
+        isStd ? src.envMapIntensity : '', src.transparent, src.opacity, src.side, src.depthWrite, src.depthTest, src.toneMapped, src.fog, isStd && src.flatShading].join('|');
+    if (spot) {
+        for (let i = 0; i < uv.count; i++) {
+            uv.setXY(i, spot.u0 + Math.min(1, Math.max(0, uv.getX(i))) * spot.su, spot.v0 + Math.min(1, Math.max(0, uv.getY(i))) * spot.sv);
+        }
+        uv.needsUpdate = true;
+    }
+    // the material's colour into the vertices (three.js keeps colours linear, as vertex colours are)
+    const n = geo.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = src.color.r; col[i * 3 + 1] = src.color.g; col[i * 3 + 2] = src.color.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    let material = _sharedMats.get(key);
+    if (!material) {
+        const map = spot ? spot.page.tex : null;
+        const common = { vertexColors: true, color: WHITE.clone(), map, transparent: src.transparent, opacity: src.opacity, side: src.side,
+            depthWrite: src.depthWrite, depthTest: src.depthTest, toneMapped: src.toneMapped, fog: src.fog };
+        if (isStd) {
+            material = new THREE.MeshStandardMaterial({ ...common, roughness: src.roughness, metalness: src.metalness, envMapIntensity: src.envMapIntensity, flatShading: src.flatShading });
+            if (glow) {
+                // emissive = the vertex colour x the glow (x the texture), as each source material had it
+                material.emissive = WHITE.clone();
+                material.emissiveIntensity = src.emissiveIntensity;
+                if (map) material.emissiveMap = map;
+                material.onBeforeCompile = (shader) => {
+                    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+                        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vColor.rgb;');
+                };
+                material.customProgramCacheKey = () => 'bar-vertex-glow';
+            }
+        } else {
+            material = new THREE.MeshBasicMaterial(common);
+        }
+        material.name = 'bar_shared';
+        _sharedMats.set(key, material);
+    }
+    return { key, material };
 }

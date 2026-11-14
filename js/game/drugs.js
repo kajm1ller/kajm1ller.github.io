@@ -18,8 +18,13 @@
  * music speed). Too many opioids or stimulants at once is an overdose that drains health.
  */
 
-import * as THREE from 'three';
 import { registerItem, getItemDef } from './items.js';
+import { DT_FOODS } from './driveThruMenu.js';
+import { WM_FOODS } from './walmart/walmartCatalog.js';
+import { SUBWAY_FOODS } from './walmart/subwayMenu.js';
+import { RX_FOODS } from './walmart/pharmacyRx.js';
+import { FRESH_FOODS } from './walmart/freshFoods.js';
+import { buildDrugModel, stripForWorld, restPose, DrugUse, idleDrugViewmodel } from './drugModels.js';
 
 // ================================================================================================
 // Definitions
@@ -169,7 +174,40 @@ export const DRUGS = {
         fx: { tint: [0.72, 0.45, 1.0], tintAmt: 0.55, sat: -0.1, blur: 0.7, sway: 0.55, roll: 0.3, moveScale: -0.3, mouseScale: -0.3,
             musicRate: -0.5, muffle: 0.35, damageScale: -0.15, vignette: 0.25, label: 'Leaned' },
         opioid: 0.35
-    }
+    },
+    // Food, candy and soft drinks (Snag delivers them): eaten / drunk like the rest, but nothing goes into your system:
+    // `heal` health back (game.html at the dose), `food` keeps them out of DrugEffects
+    // (Snag only does frozen food)
+    frozenpizza: { name: 'Frozen Pizza', method: 'food', shape: 'pizzabox', doses: 6, color: 0x1e5aa8, food: true, heal: 15, desc: 'Pepperoni, frozen solid. Eaten anyway.' },
+    burrito: { name: 'Frozen Burrito', method: 'food', shape: 'burrito', doses: 3, color: 0xc0392b, food: true, heal: 20, desc: 'Bean and cheese. Icy in the middle.' },
+    nuggets: { name: 'Frozen Chicken Nuggets', method: 'food', shape: 'bag', doses: 8, color: 0xf2a33a, food: true, heal: 6, desc: 'A bag of them. Crunchy, cold.' },
+    icecream: { name: 'Pint of Ice Cream', method: 'food', shape: 'pint', doses: 5, color: 0x7b4a2e, food: true, heal: 5, desc: 'Cookie dough. Straight out of the tub.' },
+    candybar: { name: 'Candy Bar', method: 'food', shape: 'bar', doses: 3, color: 0x5d3a1a, food: true, heal: 6, desc: 'Chocolate, caramel, peanuts.' },
+    gummies: { name: 'Gummy Bears', method: 'food', shape: 'gummies', doses: 8, color: 0xff5252, food: true, heal: 3, desc: 'A handful of sugar.' },
+    lollipop: { name: 'Lollipop', method: 'food', shape: 'lolly', doses: 4, color: 0xe040fb, food: true, heal: 2, desc: 'Cherry. Lasts a while.' },
+    soda: { name: 'Soda', method: 'can', doses: 3, color: 0xd32f2f, food: true, heal: 5, desc: 'Cold, fizzy, sweet.' },
+    energy: { name: 'Energy Drink', method: 'can', doses: 3, color: 0x2e7d32, food: true, heal: 5, desc: 'Tastes like a battery. Works.',
+        onset: 5, peak: 90, fade: 60, fx: { moveScale: 0.08, shake: 0.08, label: 'Wired' } },
+    // everything on the McDonald's and Taco Bell drive-thru menus (driveThruMenu.js)
+    ...DT_FOODS,
+    // the groceries, snacks, drinks and liquor on Walmart's shelves (walmart/walmartCatalog.js; bought or stolen, never in the kit)
+    ...WM_FOODS,
+    // subs, chips, cookies and fountain drinks from the Subway in Walmart (walmart/subwayMenu.js)
+    ...SUBWAY_FOODS,
+    ...RX_FOODS,
+    ...FRESH_FOODS,
+    // Galaxy gas: flavoured nitrous in a big canister, breathed straight from its nozzle. A floaty, dissociated rush:
+    // sound goes far away and wah-wahs, tunnel vision, a slow spin, and it's over in 5 seconds
+    ...Object.fromEntries([
+        ['blueraz', 'Blue Raspberry', 0x2979ff], ['watermelon', 'Watermelon', 0xff4f6d], ['strawberry', 'Strawberry', 0xe53935],
+        ['cottoncandy', 'Cotton Candy', 0xf48fb1], ['mango', 'Mango', 0xffa726]
+    ].map(([k, flavour, color]) => [`gas_${k}`, {
+        name: `Galaxy Gas (${flavour})`, method: 'tank', doses: 10, color, flavour,
+        desc: 'A big canister of flavoured nitrous. One hit, a few seconds somewhere else.',
+        onset: 0.4, peak: 2.6, fade: 2, strength: 1,
+        fx: { muffle: 0.75, musicRate: -0.35, ring: 0.35, wave: 0.25, vignette: 0.55, fovAdd: -8, blur: 0.35, roll: 0.25, sway: 0.35,
+            trail: 0.35, ghost: 0.4, mouseLag: 0.5, moveScale: -0.35, label: 'Floating' }
+    }]))
 };
 export const DRUG_IDS = Object.keys(DRUGS);
 export const ALCOHOL_IDS = DRUG_IDS.filter((id) => DRUGS[id].alcohol);
@@ -287,6 +325,42 @@ export function drawDrugIcon(g, def, w, h) {
             fill('#eeeeee'); g.beginPath(); g.moveTo(-17, -14); g.lineTo(17, -14); g.lineTo(13, 22); g.lineTo(-13, 22); g.closePath(); g.fill();
             fill('#8e24aa'); g.beginPath(); g.ellipse(0, -18, 14, 3, 0, 0, Math.PI * 2); g.fill();
             break;
+        case 'food': {
+            const d = DRUGS[def.id] || {}, hex = '#' + (d.color || 0xe8a33d).toString(16).padStart(6, '0');
+            if (d.shape === 'pizzabox') { fill(hex); rr(g, -22, -16, 44, 32, 3); g.fill(); fill('#ffffff'); g.fillRect(-22, -16, 44, 8); fill('#f2c14e'); g.beginPath(); g.arc(4, 4, 9, 0, 7); g.fill(); fill('#c0392b'); for (const [x, y] of [[0, 1], [7, 6], [3, 8]]) { g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill(); } fill('#9ed8ff'); g.fillRect(-18, 2, 10, 2); g.fillRect(-18, 7, 7, 2); }
+            else if (d.shape === 'burrito') { fill('#d7d9db'); rr(g, -22, -10, 44, 20, 9); g.fill(); fill(hex); g.fillRect(-8, -10, 16, 20); fill('#ffffff'); g.fillRect(-6, -2, 12, 3); }
+            else if (d.shape === 'bag') { fill(hex); g.beginPath(); g.moveTo(-16, -20); g.lineTo(16, -20); g.lineTo(19, 22); g.lineTo(-19, 22); g.closePath(); g.fill(); fill('#ffffff'); g.fillRect(-16, -20, 32, 5); fill('#c98a2b'); for (const [x, y] of [[-6, 6], [5, 9], [0, -2]]) { g.beginPath(); g.ellipse(x, y, 6, 4, 0.3, 0, 7); g.fill(); } }
+            else if (d.shape === 'pint') { fill('#f4efe6'); g.beginPath(); g.moveTo(-15, -14); g.lineTo(15, -14); g.lineTo(12, 22); g.lineTo(-12, 22); g.closePath(); g.fill(); fill(hex); g.fillRect(-15, -2, 30, 10); fill('#4a2c1a'); rr(g, -17, -20, 34, 7, 3); g.fill(); }
+            else if (d.shape === 'slice') { fill('#f6d27a'); g.beginPath(); g.moveTo(-20, -14); g.lineTo(20, -14); g.lineTo(0, 22); g.closePath(); g.fill(); fill('#c0392b'); for (const [x, y] of [[-8, -6], [6, -4], [0, 6]]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); } fill('#b9772b'); g.fillRect(-21, -19, 42, 6); }
+            else if (d.shape === 'burger') { fill('#d9963a'); g.beginPath(); g.ellipse(0, -6, 20, 11, 0, Math.PI, 0); g.fill(); fill('#4caf50'); g.fillRect(-21, -6, 42, 4); fill('#6d3b1e'); g.fillRect(-20, -2, 40, 8); fill('#d9963a'); rr(g, -19, 6, 38, 8, 3); g.fill(); }
+            else if (d.shape === 'fries') { fill('#f2c94c'); for (let i = -12; i <= 12; i += 5) g.fillRect(i, -22, 4, 22); fill('#d32f2f'); g.beginPath(); g.moveTo(-17, -6); g.lineTo(17, -6); g.lineTo(13, 22); g.lineTo(-13, 22); g.closePath(); g.fill(); }
+            else if (d.shape === 'bar') { fill('#5d3a1a'); rr(g, -22, -9, 44, 18, 3); g.fill(); fill('#f2f2f2'); g.fillRect(-8, -9, 16, 18); }
+            else if (d.shape === 'lolly') { fill('#eeeeee'); g.fillRect(-2, 0, 4, 24); fill(hex); g.beginPath(); g.arc(0, -8, 13, 0, 7); g.fill(); }
+            else if (d.shape === 'drinkcup') { fill('#f4f4f4'); g.beginPath(); g.moveTo(-14, -14); g.lineTo(14, -14); g.lineTo(10, 22); g.lineTo(-10, 22); g.closePath(); g.fill(); fill(hex); g.fillRect(-13, -2, 26, 12); fill('#dddddd'); rr(g, -16, -19, 32, 6, 3); g.fill(); fill('#e23b3b'); g.fillRect(2, -30, 3, 12); }
+            else if (d.shape === 'taco') { fill('#6cc04a'); g.fillRect(-16, -10, 32, 5); fill('#5a3218'); g.fillRect(-14, -7, 28, 4); fill(hex); g.beginPath(); g.ellipse(0, 8, 21, 16, 0, Math.PI, 0); g.fill(); }
+            else { for (const [x, y, c] of [[-10, -6, '#ff5252'], [8, -8, '#ffd740'], [-4, 8, '#69f0ae'], [11, 8, '#40c4ff']]) { fill(c); g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); } }
+            break;
+        }
+        case 'can': {
+            const hex = '#' + ((DRUGS[def.id] && DRUGS[def.id].color) || 0xd32f2f).toString(16).padStart(6, '0');
+            fill('#cfd8dc'); rr(g, -12, -22, 24, 44, 5); g.fill();
+            fill(hex); g.fillRect(-12, -14, 24, 30);
+            fill('rgba(255,255,255,0.7)'); g.fillRect(-12, -2, 24, 4);
+            break;
+        }
+        case 'tank': {
+            const hex = '#' + ((DRUGS[def.id] && DRUGS[def.id].color) || 0x2979ff).toString(16).padStart(6, '0');
+            // a big canister: a starry body, a band of the flavour's colour, a silver shoulder, valve and nozzle
+            const body = g.createLinearGradient(-14, 0, 14, 0);
+            body.addColorStop(0, '#1a1036'); body.addColorStop(0.5, '#3b2a7a'); body.addColorStop(1, '#120a26');
+            g.fillStyle = body; rr(g, -14, -14, 28, 38, 6); g.fill();
+            fill('#ffffff'); for (const [x, y] of [[-8, -8], [6, -4], [-3, 6], [8, 14], [-9, 17], [2, 19]]) g.fillRect(x, y, 2, 2);
+            fill(hex); g.fillRect(-14, 0, 28, 7);
+            fill('#cfd8dc'); g.beginPath(); g.ellipse(0, -14, 14, 6, 0, Math.PI, 0); g.fill();
+            fill('#b0bec5'); g.fillRect(-4, -26, 8, 8);
+            fill('#eceff1'); g.fillRect(-2, -30, 12, 3);
+            break;
+        }
         case 'bottle':
             fill('#5d3a12'); rr(g, -9, -6, 18, 30, 4); g.fill();                 // brown glass
             fill('#5d3a12'); g.fillRect(-4, -22, 8, 18);                         // neck
@@ -308,574 +382,37 @@ export function drawDrugIcon(g, def, w, h) {
 }
 
 // ================================================================================================
-// First-person models (built in the viewmodel's frame: camera at the origin looking down -Z)
+// First-person models and use animations: drugModels.js
 // ================================================================================================
-const SKIN = 0xffcc99;
-const _mats = new Map();
-function mat(color, opts = {}) {
-    const key = `${color}|${JSON.stringify(opts)}`;
-    if (!_mats.has(key)) {
-        _mats.set(key, opts.basic
-            ? new THREE.MeshBasicMaterial(Object.assign({ color }, opts.params))
-            : new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.6, metalness: 0.05 }, opts.params)));
-    }
-    return _mats.get(key);
-}
-function mesh(geo, material, x = 0, y = 0, z = 0) {
-    const m = new THREE.Mesh(geo, material);
-    m.position.set(x, y, z);
-    return m;
-}
-const glass = () => mat(0xdff3f5, { params: { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.1, depthWrite: false } });
-
-/** A loose fist around the thing held, the forearm running down and back out of view. */
-function hand(x = 0, y = -0.02, z = 0.015) {
-    const g = new THREE.Group();
-    const skin = mat(SKIN);
-    g.add(mesh(new THREE.BoxGeometry(0.046, 0.032, 0.046), skin, 0, 0, 0));
-    g.add(mesh(new THREE.BoxGeometry(0.014, 0.014, 0.03), skin, -0.024, 0.016, -0.006));
-    const arm = mesh(new THREE.BoxGeometry(0.046, 0.04, 0.2), mat(0x2b2b30), 0, -0.07, 0.07);
-    arm.rotation.x = 0.95;
-    g.add(arm);
-    g.position.set(x, y, z);
-    g.userData.hand = true;
-    return g;
-}
-
-function lighter(torch = false) {
-    const g = new THREE.Group();
-    g.add(mesh(new THREE.BoxGeometry(0.025, 0.06, 0.012), mat(torch ? 0x212121 : 0xe53935), 0, 0, 0));
-    g.add(mesh(new THREE.BoxGeometry(0.02, 0.012, 0.012), mat(0x9e9e9e, { params: { metalness: 0.8, roughness: 0.3 } }), 0, 0.036, 0));
-    const flame = new THREE.Group();
-    const outer = mesh(new THREE.ConeGeometry(torch ? 0.006 : 0.008, torch ? 0.045 : 0.028, 8), mat(torch ? 0x4fc3f7 : 0xffa726, { basic: true, params: { transparent: true, opacity: 0.85 } }), 0, 0.016, 0);
-    flame.add(outer);
-    flame.add(mesh(new THREE.ConeGeometry(0.004, 0.014, 6), mat(torch ? 0xe1f5fe : 0xfff59d, { basic: true }), 0, 0.008, 0));
-    flame.position.y = 0.045;
-    if (torch) flame.rotation.z = 0;
-    flame.visible = false;
-    g.add(flame);
-    g.add(hand(0, -0.03, 0.012));
-    g.userData.flame = flame;
-    return g;
-}
-
-function ember(r = 0.006) {
-    return mesh(new THREE.SphereGeometry(r, 8, 6), mat(0xff5722, { basic: true, params: { transparent: true, opacity: 0.0 } }));
-}
-
 /**
- * The first-person model for a drug: { group, main, aux, parts } where `main` is what the lead
- * hand holds and `aux` the other hand's thing (lighter, torch, syringe...) if any.
+ * The first-person model for a drug: { group, main, aux, parts, ... } where `main` is what the lead
+ * hand holds and `aux` the other hand's thing (lighter, torch, bottle, the other forearm) if any.
  */
 export function buildDrugViewmodel(id) {
-    const def = DRUGS[id];
-    const group = new THREE.Group();
-    group.name = `viewmodel_${id}`;
-    const main = new THREE.Group();
-    group.add(main);
-    let aux = null;
-    const parts = {};
-    switch (def.method) {
-        case 'cigarette':
-        case 'joint': {
-            const joint = def.method === 'joint';
-            const body = joint
-                ? mesh(new THREE.CylinderGeometry(0.0065, 0.0042, 0.085, 10), mat(0xf1ead2))
-                : mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.08, 10), mat(0xf5f5f5));
-            body.rotation.x = Math.PI / 2;
-            main.add(body);
-            if (!joint) {
-                const filter = mesh(new THREE.CylinderGeometry(0.0047, 0.0047, 0.024, 10), mat(0xe0a060), 0, 0, 0.03);
-                filter.rotation.x = Math.PI / 2;
-                main.add(filter);
-            }
-            parts.ember = ember(joint ? 0.0068 : 0.005);
-            parts.ember.position.z = -0.043;
-            main.add(parts.ember);
-            main.add(hand(0.01, -0.025, 0.02));
-            aux = lighter();
-            break;
-        }
-        case 'vape':
-        case 'dabpen': {
-            const pen = def.method === 'dabpen';
-            const body = pen
-                ? mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.12, 12), mat(0x212121, { params: { metalness: 0.6, roughness: 0.3 } }))
-                : mesh(new THREE.BoxGeometry(0.035, 0.012, 0.09), mat(0x263238, { params: { metalness: 0.5, roughness: 0.35 } }));
-            if (pen) body.rotation.x = Math.PI / 2;
-            main.add(body);
-            const tip = pen
-                ? mesh(new THREE.CylinderGeometry(0.0055, 0.0065, 0.02, 12), mat(0xffb300), 0, 0, -0.068)
-                : mesh(new THREE.BoxGeometry(0.018, 0.009, 0.02), mat(0x111111), 0, 0, -0.054);
-            if (pen) tip.rotation.x = Math.PI / 2;
-            main.add(tip);
-            parts.led = mesh(new THREE.SphereGeometry(pen ? 0.003 : 0.004, 6, 4), mat(pen ? 0x76ff03 : 0x29b6f6, { basic: true, params: { transparent: true, opacity: 0.25 } }), 0, pen ? 0.006 : 0.007, 0.03);
-            main.add(parts.led);
-            main.add(hand(0, -0.028, 0.03));
-            break;
-        }
-        case 'bong': {
-            const tinted = mat(0x80cbc4, { params: { transparent: true, opacity: 0.5, roughness: 0.05, metalness: 0.1, depthWrite: false } });
-            main.add(mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 16, 1, true), mat(0x26a69a), 0, -0.004, 0));
-            main.add(mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.24, 16, 1, true), tinted, 0, -0.12, 0));
-            main.add(mesh(new THREE.SphereGeometry(0.055, 16, 12), tinted, 0, -0.27, 0));
-            parts.water = mesh(new THREE.SphereGeometry(0.05, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0x4fc3f7, { params: { transparent: true, opacity: 0.65 } }), 0, -0.27, 0);
-            main.add(parts.water);
-            const stem = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 8), mat(0x90a4ae, { params: { metalness: 0.7 } }), 0, -0.24, -0.05);
-            stem.rotation.x = 0.9;
-            main.add(stem);
-            main.add(mesh(new THREE.CylinderGeometry(0.016, 0.008, 0.02, 10), mat(0x90a4ae, { params: { metalness: 0.7 } }), 0, -0.205, -0.088));
-            parts.bowl = ember(0.012);
-            parts.bowl.position.set(0, -0.196, -0.088);
-            main.add(parts.bowl);
-            parts.smoke = mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.22, 12), mat(0xeceff1, { params: { transparent: true, opacity: 0, depthWrite: false } }), 0, -0.12, 0);
-            main.add(parts.smoke);
-            main.add(hand(0.03, -0.2, 0.02));
-            aux = lighter();
-            break;
-        }
-        case 'line': {
-            // A pocket mirror with two lines and a rolled bill
-            main.add(mesh(new THREE.BoxGeometry(0.12, 0.004, 0.08), mat(0xb0bec5, { params: { metalness: 0.9, roughness: 0.1 } })));
-            parts.lines = [mesh(new THREE.BoxGeometry(0.07, 0.004, 0.008), mat(0xffffff, { basic: true }), -0.005, 0.004, -0.012),
-                mesh(new THREE.BoxGeometry(0.06, 0.004, 0.008), mat(0xffffff, { basic: true }), -0.005, 0.004, 0.012)];
-            for (const l of parts.lines) main.add(l);
-            main.add(hand(0.07, -0.02, 0.03));
-            aux = new THREE.Group();
-            const bill = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.07, 8), mat(0x81c784));
-            bill.rotation.z = Math.PI / 2;
-            aux.add(bill);
-            aux.add(hand(-0.01, -0.02, 0.012));
-            break;
-        }
-        case 'key': {
-            main.scale.setScalar(1.6);
-            main.add(mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.004, 14), mat(0xbdbdbd, { params: { metalness: 0.9, roughness: 0.25 } }), 0, 0, 0.025));
-            main.children[0].rotation.x = Math.PI / 2;
-            main.add(mesh(new THREE.BoxGeometry(0.009, 0.003, 0.05), mat(0xbdbdbd, { params: { metalness: 0.9, roughness: 0.25 } }), 0, 0, -0.01));
-            parts.powder = mesh(new THREE.SphereGeometry(0.006, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xfafafa), 0, 0.002, -0.028);
-            main.add(parts.powder);
-            main.add(hand(0, -0.025, 0.035));
-            break;
-        }
-        case 'stem': {
-            const tube = mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.1, 10, 1, true), glass());
-            tube.rotation.x = Math.PI / 2;
-            main.add(tube);
-            parts.rock = ember(0.004);
-            parts.rock.material = mat(0xe8dcc0, { params: { emissive: 0xff6d00, emissiveIntensity: 0 } }).clone();
-            parts.rock.position.z = -0.044;
-            main.add(parts.rock);
-            parts.smoke = mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.098, 8), mat(0xffffff, { params: { transparent: true, opacity: 0, depthWrite: false } }));
-            parts.smoke.rotation.x = Math.PI / 2;
-            main.add(parts.smoke);
-            main.add(hand(0, -0.022, 0.03));
-            aux = lighter(true);
-            break;
-        }
-        case 'bulb': {
-            const stem = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.1, 10, 1, true), glass());
-            stem.rotation.x = Math.PI / 2;
-            main.add(stem);
-            main.add(mesh(new THREE.SphereGeometry(0.02, 16, 12), glass(), 0, 0, -0.065));
-            parts.crystal = mesh(new THREE.OctahedronGeometry(0.006), mat(0xe1f5fe, { params: { transparent: true, opacity: 0.9 } }), 0, -0.012, -0.065);
-            main.add(parts.crystal);
-            parts.vapor = mesh(new THREE.SphereGeometry(0.018, 12, 10), mat(0xffffff, { params: { transparent: true, opacity: 0, depthWrite: false } }), 0, 0, -0.065);
-            main.add(parts.vapor);
-            main.add(hand(0, -0.022, 0.032));
-            aux = lighter(true);
-            break;
-        }
-        case 'foil': {
-            const foil = mesh(new THREE.BoxGeometry(0.03, 0.001, 0.13), mat(0xcfd8dc, { params: { metalness: 0.95, roughness: 0.25 } }));
-            main.add(foil);
-            parts.bead = mesh(new THREE.SphereGeometry(0.004, 8, 6), mat(0x4e342e), 0, 0.002, 0.03);
-            main.add(parts.bead);
-            parts.trail = mesh(new THREE.BoxGeometry(0.004, 0.001, 1), mat(0x3e2723), 0, 0.0012, 0.03);
-            parts.trail.scale.z = 0.001;
-            main.add(parts.trail);
-            main.add(hand(0.02, -0.015, 0.06));
-            // A straw for the smoke, held in the teeth (shown with the foil)
-            parts.straw = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.09, 8), mat(0xffffff), 0, 0.05, -0.02);
-            parts.straw.rotation.x = 1.0;
-            main.add(parts.straw);
-            aux = lighter();
-            break;
-        }
-        case 'syringe': {
-            const barrel = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.07, 10), mat(0xeceff1, { params: { transparent: true, opacity: 0.7 } }));
-            barrel.rotation.x = Math.PI / 2;
-            main.add(barrel);
-            parts.liquid = mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.05, 10), mat(0x8d6e63));
-            parts.liquid.rotation.x = Math.PI / 2;
-            parts.liquid.position.z = -0.008;
-            main.add(parts.liquid);
-            const needle = mesh(new THREE.CylinderGeometry(0.0008, 0.0008, 0.035, 6), mat(0xb0bec5, { params: { metalness: 0.9 } }), 0, 0, -0.052);
-            needle.rotation.x = Math.PI / 2;
-            main.add(needle);
-            parts.plunger = new THREE.Group();
-            const rod = mesh(new THREE.CylinderGeometry(0.002, 0.002, 0.05, 6), mat(0x607d8b));
-            rod.rotation.x = Math.PI / 2;
-            parts.plunger.add(rod);
-            parts.plunger.add(mesh(new THREE.BoxGeometry(0.02, 0.003, 0.003), mat(0x607d8b), 0, 0, 0.025));
-            parts.plunger.position.z = 0.045;
-            main.add(parts.plunger);
-            main.add(hand(0, -0.02, 0.05));
-            // The other forearm, sleeve pushed up, with a belt tied above the elbow
-            aux = new THREE.Group();
-            aux.add(mesh(new THREE.BoxGeometry(0.06, 0.05, 0.32), mat(SKIN)));
-            aux.add(mesh(new THREE.BoxGeometry(0.066, 0.056, 0.05), mat(0x5d4037), 0, 0, 0.12));
-            aux.add(mesh(new THREE.BoxGeometry(0.068, 0.058, 0.12), mat(0x2b2b30), 0, 0, 0.2));
-            break;
-        }
-        case 'tab': {
-            parts.tab = mesh(new THREE.BoxGeometry(0.02, 0.0015, 0.02), mat(0xff7043), 0, 0.02, -0.022);
-            main.add(parts.tab);
-            main.add(hand(0, -0.012, 0.02));
-            break;
-        }
-        case 'mushrooms': {
-            for (const [x, z, r] of [[-0.012, -0.012, 0.011], [0.01, -0.004, 0.009], [0, 0.01, 0.008]]) {
-                main.add(mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.022, 6), mat(0xefe6d8), x, 0.008, z));
-                main.add(mesh(new THREE.SphereGeometry(r, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xa1887f), x, 0.018, z));
-            }
-            main.add(hand(0, -0.018, 0.02));
-            break;
-        }
-        case 'cup': {
-            // Double styrofoam cup of purple drank
-            main.add(mesh(new THREE.CylinderGeometry(0.038, 0.028, 0.11, 18, 1, true), mat(0xfafafa, { params: { side: THREE.DoubleSide } })));
-            main.add(mesh(new THREE.CylinderGeometry(0.0395, 0.03, 0.09, 18, 1, true), mat(0xeeeeee, { params: { side: THREE.DoubleSide } }), 0, -0.012, 0));
-            parts.drank = mesh(new THREE.CircleGeometry(0.034, 18), mat(0x8e24aa), 0, 0.04, 0);
-            parts.drank.rotation.x = -Math.PI / 2;
-            main.add(parts.drank);
-            main.add(hand(0.0, -0.01, 0.04));
-            break;
-        }
-        case 'bottle': {
-            // A brown beer bottle, neck up
-            const brown = mat(0x4a2c0c, { params: { roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.92 } });
-            main.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 16), brown, 0, 0, 0));
-            main.add(mesh(new THREE.CylinderGeometry(0.012, 0.03, 0.04, 16), brown, 0, 0.08, 0));
-            main.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 12), brown, 0, 0.125, 0));
-            main.add(mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.008, 12), mat(0xcfd8dc, { params: { metalness: 0.8, roughness: 0.3 } }), 0, 0.152, 0));
-            main.add(mesh(new THREE.CylinderGeometry(0.0305, 0.0305, 0.05, 16, 1, true), mat(0xf2e3b3), 0, -0.005, 0));
-            main.add(hand(0.0, -0.03, 0.035));
-            break;
-        }
-        case 'shot': {
-            // A shot glass, filled
-            main.add(mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.06, 16, 1, true), glass()));
-            main.add(mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.012, 16), glass(), 0, -0.026, 0));
-            parts.drank = mesh(new THREE.CircleGeometry(0.02, 16), mat(def.liquid || 0xc07a28, { params: { transparent: true, opacity: 0.9 } }), 0, 0.016, 0);
-            parts.drank.rotation.x = -Math.PI / 2;
-            main.add(parts.drank);
-            main.add(hand(0.0, -0.02, 0.03));
-            break;
-        }
-        default:
-            break;
-    }
-    if (aux) group.add(aux);
-    group.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
-    return { group, main, aux, parts, method: def.method };
+    return buildDrugModel(id, DRUGS[id]);
 }
 
 /** The drug on its own, without the hand holding it (lying on the ground). */
 export function buildDrugWorldModel(id) {
-    const { main } = buildDrugViewmodel(id);
-    for (const c of main.children.filter((c) => c.userData.hand)) main.remove(c);
-    return main;
+    return stripForWorld(buildDrugModel(id, DRUGS[id]));
 }
 
-// ================================================================================================
-// Use animations: keyframed poses for the lead hand (main) and the other hand (aux)
-// ================================================================================================
-// Rest: held low on the lead side. Mouth: just under the centre of the view, close.
-const REST = { p: [0.19, -0.2, -0.36], r: [0.25, 0.4, 0.15] };
-const AUX_HIDE = { p: [-0.25, -0.45, -0.3], r: [0, 0, 0] };
-
-/** [time, main {p, r}, aux {p, r} | null, event?, look-down radians] */
-function kf(t, p, r, ap = null, ar = null, ev = null, lk = 0) {
-    return { t, p, r, ap, ar, ev, lk };
-}
-const MOUTH_STICK = [0.02, -0.085, -0.19];
-const ANIMS = {
-    cigarette: [
-        kf(0, REST.p, REST.r, AUX_HIDE.p, AUX_HIDE.r),
-        kf(0.7, MOUTH_STICK, [0.05, 0.1, 0.05], [-0.06, -0.16, -0.26], [0, 0, 0.2]),
-        kf(1.0, MOUTH_STICK, [0.05, 0.1, 0.05], [-0.015, -0.13, -0.2], [0, 0, 0.1], 'flick'),
-        kf(1.9, MOUTH_STICK, [0.05, 0.1, 0.05], [-0.015, -0.13, -0.2], [0, 0, 0.1], 'inhale'),
-        kf(2.3, MOUTH_STICK, [0.05, 0.1, 0.05], AUX_HIDE.p, AUX_HIDE.r, 'dose'),
-        kf(3.4, MOUTH_STICK, [0.05, 0.1, 0.05], AUX_HIDE.p, AUX_HIDE.r),
-        kf(4.0, [0.17, -0.17, -0.33], [0.2, 0.35, 0.1], AUX_HIDE.p, AUX_HIDE.r, 'exhale'),
-        kf(5.4, [0.18, -0.19, -0.35], REST.r, AUX_HIDE.p, AUX_HIDE.r)
-    ],
-    vape: [
-        kf(0, REST.p, REST.r),
-        kf(0.6, [0.01, -0.09, -0.18], [0.1, 0.0, 0.0], null, null, 'inhale'),
-        kf(0.8, [0.01, -0.09, -0.18], [0.1, 0.0, 0.0], null, null, 'dose'),
-        kf(2.4, [0.01, -0.09, -0.18], [0.1, 0.0, 0.0]),
-        kf(2.9, [0.17, -0.18, -0.33], REST.r, null, null, 'exhaleBig'),
-        kf(4.4, REST.p, REST.r)
-    ],
-    bong: [
-        kf(0, [0.16, -0.13, -0.48], [0.1, 0, 0.1], AUX_HIDE.p, AUX_HIDE.r),
-        kf(0.8, [0.0, -0.08, -0.2], [0.45, 0, 0], [-0.07, -0.33, -0.36], [0, 0, 0.3], null, 0.35),
-        kf(1.2, [0.0, -0.08, -0.2], [0.45, 0, 0], [-0.03, -0.3, -0.33], [0, 0, 0.6], 'flick', 0.35),
-        kf(1.4, [0.0, -0.08, -0.2], [0.45, 0, 0], [-0.03, -0.3, -0.33], [0, 0, 0.6], 'bubble', 0.35),
-        kf(3.8, [0.0, -0.08, -0.2], [0.45, 0, 0], [-0.03, -0.3, -0.33], [0, 0, 0.6], 'dose', 0.35),
-        kf(4.2, [0.0, -0.08, -0.2], [0.45, 0, 0], AUX_HIDE.p, AUX_HIDE.r, 'clear', 0.2),
-        kf(5.2, [0.16, -0.13, -0.48], [0.1, 0, 0.1], AUX_HIDE.p, AUX_HIDE.r, 'exhaleBig'),
-        kf(6.0, [0.16, -0.13, -0.48], [0.1, 0, 0.1], AUX_HIDE.p, AUX_HIDE.r, 'cough'),
-        kf(8.0, [0.16, -0.13, -0.48], [0.1, 0, 0.1], AUX_HIDE.p, AUX_HIDE.r)
-    ],
-    line: [
-        kf(0, [0.12, -0.24, -0.36], [0.5, 0, 0], AUX_HIDE.p, AUX_HIDE.r),
-        kf(0.7, [0.02, -0.15, -0.26], [0.75, 0, 0], [-0.04, -0.13, -0.26], [0, 0.6, 0], null, 0.5),
-        kf(1.2, [0.02, -0.14, -0.22], [0.75, 0, 0], [-0.02, -0.105, -0.2], [0, 0.6, 0.4], 'snort', 0.55),
-        kf(2.0, [0.02, -0.14, -0.22], [0.75, 0, 0], [-0.02, -0.105, -0.2], [0, 0.6, 0.4], 'dose', 0.45),
-        kf(2.6, [0.12, -0.24, -0.36], [0.5, 0, 0], AUX_HIDE.p, AUX_HIDE.r, 'sniff'),
-        kf(3.6, [0.12, -0.24, -0.36], [0.5, 0, 0], AUX_HIDE.p, AUX_HIDE.r)
-    ],
-    key: [
-        kf(0, REST.p, [0.3, 0.3, 0]),
-        kf(0.7, [0.0, -0.1, -0.16], [0.35, 0, 0], null, null, null, 0.25),
-        kf(0.9, [0.0, -0.095, -0.15], [0.35, 0, 0], null, null, 'snort', 0.25),
-        kf(1.2, [0.0, -0.095, -0.15], [0.35, 0, 0], null, null, 'dose', 0.1),
-        kf(1.9, REST.p, [0.3, 0.3, 0], null, null, 'sniff'),
-        kf(2.8, REST.p, [0.3, 0.3, 0])
-    ],
-    stem: [
-        kf(0, REST.p, REST.r, AUX_HIDE.p, AUX_HIDE.r),
-        kf(0.7, [0.025, -0.09, -0.19], [0.08, 0.15, 0], [-0.05, -0.17, -0.2], [0, 0, 0.5]),
-        kf(1.0, [0.025, -0.09, -0.19], [0.08, 0.15, 0], [-0.02, -0.135, -0.2], [0, 0, 0.9], 'torch'),
-        kf(1.4, [0.025, -0.09, -0.19], [0.08, 0.15, 0], [-0.02, -0.135, -0.2], [0, 0, 0.9], 'inhale'),
-        kf(3.0, [0.025, -0.09, -0.19], [0.08, 0.15, 0], [-0.02, -0.135, -0.2], [0, 0, 0.9], 'dose'),
-        kf(3.4, [0.025, -0.09, -0.19], [0.08, 0.15, 0], AUX_HIDE.p, AUX_HIDE.r, 'clear'),
-        kf(4.2, REST.p, REST.r, AUX_HIDE.p, AUX_HIDE.r, 'exhaleBig'),
-        kf(6.0, REST.p, REST.r, AUX_HIDE.p, AUX_HIDE.r)
-    ],
-    bulb: [
-        kf(0, REST.p, REST.r, AUX_HIDE.p, AUX_HIDE.r),
-        kf(0.7, [0.03, -0.085, -0.2], [0.0, 0.25, 0], [-0.07, -0.19, -0.24], [0, 0, 0.3]),
-        kf(1.0, [0.03, -0.085, -0.2], [0.0, 0.25, 0], [-0.035, -0.12, -0.23], [0, 0, 0], 'torch'),
-        kf(3.6, [0.03, -0.085, -0.2], [0.0, 0.25, 0], [-0.035, -0.12, -0.23], [0, 0, 0], 'inhale'),
-        kf(4.6, [0.03, -0.085, -0.2], [0.0, 0.25, 0], AUX_HIDE.p, AUX_HIDE.r, 'dose'),
-        kf(5.0, [0.03, -0.085, -0.2], [0.0, 0.25, 0], AUX_HIDE.p, AUX_HIDE.r, 'clear'),
-        kf(5.7, REST.p, REST.r, AUX_HIDE.p, AUX_HIDE.r, 'exhaleBig'),
-        kf(7.2, REST.p, REST.r, AUX_HIDE.p, AUX_HIDE.r)
-    ],
-    foil: [
-        kf(0, [0.12, -0.25, -0.36], [0.2, 0, 0], AUX_HIDE.p, AUX_HIDE.r),
-        kf(0.8, [0.02, -0.1, -0.22], [0.75, 0, 0], [-0.03, -0.2, -0.24], [0, 0, 0], null, 0.5),
-        kf(1.1, [0.02, -0.1, -0.22], [0.75, 0, 0], [0.0, -0.165, -0.22], [0, 0, 0], 'flick', 0.55),
-        kf(1.3, [0.02, -0.1, -0.22], [0.75, 0, 0], [0.0, -0.165, -0.22], [0, 0, 0], 'inhale', 0.55),
-        kf(4.2, [0.02, -0.1, -0.22], [0.75, 0, 0], [0.0, -0.165, -0.25], [0, 0, 0], 'dose', 0.55),
-        kf(4.6, [0.02, -0.1, -0.22], [0.75, 0, 0], AUX_HIDE.p, AUX_HIDE.r, 'clear', 0.3),
-        kf(5.3, [0.12, -0.25, -0.36], [0.2, 0, 0], AUX_HIDE.p, AUX_HIDE.r, 'exhale'),
-        kf(6.4, [0.12, -0.25, -0.36], [0.2, 0, 0], AUX_HIDE.p, AUX_HIDE.r)
-    ],
-    syringe: [
-        kf(0, REST.p, [0, 0.3, 0], AUX_HIDE.p, [0, 1.4, 0]),
-        kf(1.0, [0.12, -0.12, -0.28], [0.3, 0.9, 0.2], [-0.02, -0.21, -0.3], [0.1, 1.45, 0], null, 0.45),
-        kf(1.6, [0.05, -0.155, -0.29], [0.35, 1.0, 0.25], [-0.02, -0.21, -0.3], [0.1, 1.45, 0], 'pierce', 0.5),
-        kf(2.0, [0.05, -0.155, -0.29], [0.35, 1.0, 0.25], [-0.02, -0.21, -0.3], [0.1, 1.45, 0], 'push', 0.5),
-        kf(3.8, [0.05, -0.155, -0.29], [0.35, 1.0, 0.25], [-0.02, -0.21, -0.3], [0.1, 1.45, 0], 'dose', 0.5),
-        kf(4.4, [0.12, -0.12, -0.28], [0.3, 0.9, 0.2], [-0.02, -0.21, -0.3], [0.1, 1.45, 0], null, 0.3),
-        kf(5.4, REST.p, [0, 0.3, 0], AUX_HIDE.p, [0, 1.4, 0], 'sigh'),
-        kf(6.0, REST.p, [0, 0.3, 0], AUX_HIDE.p, [0, 1.4, 0])
-    ],
-    tab: [
-        kf(0, REST.p, [0.2, 0, 0]),
-        kf(0.6, [0.0, -0.08, -0.15], [0.1, 0, 0]),
-        kf(0.9, [0.0, -0.075, -0.13], [0.1, 0, 0], null, null, 'dose'),
-        kf(1.6, REST.p, [0.2, 0, 0]),
-        kf(2.2, REST.p, [0.2, 0, 0])
-    ],
-    mushrooms: [
-        kf(0, REST.p, [0.2, 0, 0]),
-        kf(0.7, [0.0, -0.085, -0.16], [0.2, 0, 0]),
-        kf(0.9, [0.0, -0.08, -0.14], [0.2, 0, 0], null, null, 'dose'),
-        kf(1.5, REST.p, [0.2, 0, 0], null, null, 'chew'),
-        kf(3.6, REST.p, [0.2, 0, 0])
-    ],
-    cup: [
-        kf(0, REST.p, [0, 0, 0.1]),
-        kf(0.8, [0.0, -0.11, -0.19], [-0.6, 0, 0]),
-        kf(1.0, [0.0, -0.105, -0.17], [-0.85, 0, 0], null, null, 'sip'),
-        kf(1.8, [0.0, -0.105, -0.17], [-0.85, 0, 0], null, null, 'dose'),
-        kf(2.3, [0.04, -0.12, -0.2], [-0.2, 0, 0]),
-        kf(2.8, [0.0, -0.105, -0.17], [-0.85, 0, 0], null, null, 'sip'),
-        kf(3.4, [0.0, -0.105, -0.17], [-0.85, 0, 0]),
-        kf(4.2, REST.p, [0, 0, 0.1], null, null, 'ahh'),
-        kf(4.6, REST.p, [0, 0, 0.1])
-    ]
-};
-// Swig from a bottle: up, tip it back, a couple of gulps
-ANIMS.bottle = [
-    kf(0, REST.p, [0, 0, 0.1]),
-    kf(0.7, [0.0, -0.1, -0.2], [-0.9, 0, 0]),
-    kf(1.0, [0.0, -0.09, -0.17], [-1.5, 0, 0], null, null, 'sip', -0.15),
-    kf(1.9, [0.0, -0.09, -0.17], [-1.7, 0, 0], null, null, 'dose', -0.25),
-    kf(2.4, [0.03, -0.12, -0.21], [-0.6, 0, 0], null, null, 'ahh'),
-    kf(2.9, REST.p, [0, 0, 0.1])
-];
-// Knock back a shot: quick up, head back, down
-ANIMS.shot = [
-    kf(0, REST.p, [0, 0, 0]),
-    kf(0.45, [0.0, -0.09, -0.17], [-0.3, 0, 0]),
-    kf(0.7, [0.0, -0.075, -0.14], [-1.9, 0, 0], null, null, 'dose', -0.3),
-    kf(1.0, [0.0, -0.075, -0.14], [-2.1, 0, 0], null, null, 'gulp', -0.3),
-    kf(1.5, [0.04, -0.14, -0.24], [0, 0, 0], null, null, 'ahh'),
-    kf(1.9, REST.p, [0, 0, 0])
-];
-ANIMS.joint = ANIMS.cigarette.map((k) => Object.assign({}, k, { t: k.t * 1.1 }));
-ANIMS.dabpen = ANIMS.vape;
-
-const smooth = (x) => x * x * (3 - 2 * x);
-
-/** Pose at the start of the method's animation (how the item sits in the hand when held). */
-export function restPose(vm) {
-    const k = ANIMS[vm.method][0];
-    vm.main.position.set(...k.p);
-    vm.main.rotation.set(...k.r);
-    if (vm.aux) {
-        vm.aux.position.set(...(k.ap || AUX_HIDE.p));
-        vm.aux.rotation.set(...(k.ar || AUX_HIDE.r));
+/** One item of every kind of model (all the shader programs they use), for game.html to build and compile at load. */
+export const DRUG_WARM_IDS = (() => {
+    const seen = new Set(), out = [];
+    for (const id of DRUG_IDS) {
+        const k = DRUGS[id].method + '|' + (DRUGS[id].shape || '');
+        if (!seen.has(k)) { seen.add(k); out.push(id); }
     }
-    resetParts(vm);
-}
+    return out;
+})();
 
-function resetParts(vm) {
-    const P = vm.parts;
-    if (P.ember) P.ember.material.opacity = 0;
-    if (P.led) P.led.material.opacity = 0.25;
-    if (P.bowl) P.bowl.material.opacity = 0;
-    if (P.smoke) P.smoke.material.opacity = 0;
-    if (P.water) P.water.position.y = -0.1;
-    if (P.lines) for (const l of P.lines) l.scale.x = 1;
-    if (P.powder) P.powder.visible = true;
-    if (P.rock) P.rock.material.emissiveIntensity = 0;
-    if (P.vapor) P.vapor.material.opacity = 0;
-    if (P.crystal) P.crystal.scale.setScalar(1);
-    if (P.bead) P.bead.position.z = 0.03;
-    if (P.trail) P.trail.scale.z = 0.001;
-    if (P.plunger) P.plunger.position.z = 0.045;
-    if (P.liquid) P.liquid.scale.y = 1;
-    if (P.tab) P.tab.visible = true;
-    if (P.drank) { P.drank.position.y = vm.method === 'shot' ? 0.016 : 0.04; P.drank.visible = true; }
-    if (vm.aux && vm.aux.userData.flame) vm.aux.userData.flame.visible = false;
-}
-
-/** One use of a drug: plays the animation and reports events ('dose', 'exhale', 'cough'...). */
-export class DrugUse {
-    constructor(vm, id) {
-        this.vm = vm;
-        this.id = id;
-        this.keys = ANIMS[vm.method];
-        this.t = 0;
-        this.duration = this.keys[this.keys.length - 1].t;
-        this.fired = new Set();
-        this.done = false;
-        this.flags = {};
-        this.look = 0;      // radians the head tips down to watch the hands
-        resetParts(vm);
-    }
-
-    /** Advances by dt; returns the events that happened. */
-    update(dt) {
-        const events = [];
-        this.t = Math.min(this.duration, this.t + dt);
-        const K = this.keys;
-        for (let i = 0; i < K.length; i++) {
-            if (K[i].ev && this.t >= K[i].t && !this.fired.has(i)) {
-                this.fired.add(i);
-                events.push(K[i].ev);
-                this.flags[K[i].ev] = this.t;
-            }
-        }
-        let i = 1;
-        while (i < K.length - 1 && K[i].t < this.t) i++;
-        const a = K[i - 1], b = K[i];
-        const k = smooth(Math.min(1, Math.max(0, (this.t - a.t) / Math.max(1e-4, b.t - a.t))));
-        const lerp3 = (out, u, v) => out.set(u[0] + (v[0] - u[0]) * k, u[1] + (v[1] - u[1]) * k, u[2] + (v[2] - u[2]) * k);
-        this.look = (a.lk || 0) + ((b.lk || 0) - (a.lk || 0)) * k;
-        const vm = this.vm;
-        lerp3(vm.main.position, a.p, b.p);
-        const r0 = a.r, r1 = b.r;
-        vm.main.rotation.set(r0[0] + (r1[0] - r0[0]) * k, r0[1] + (r1[1] - r0[1]) * k, r0[2] + (r1[2] - r0[2]) * k);
-        if (vm.aux) {
-            const ap0 = a.ap || AUX_HIDE.p, ap1 = b.ap || AUX_HIDE.p, ar0 = a.ar || AUX_HIDE.r, ar1 = b.ar || AUX_HIDE.r;
-            lerp3(vm.aux.position, ap0, ap1);
-            vm.aux.rotation.set(ar0[0] + (ar1[0] - ar0[0]) * k, ar0[1] + (ar1[1] - ar0[1]) * k, ar0[2] + (ar1[2] - ar0[2]) * k);
-        }
-        this._parts(dt);
-        if (this.t >= this.duration) this.done = true;
-        return events;
-    }
-
-    _since(ev) {
-        return this.flags[ev] === undefined ? -1 : this.t - this.flags[ev];
-    }
-
-    _parts(dt) {
-        const P = this.vm.parts;
-        const lit = this._since('flick') >= 0 || this._since('torch') >= 0;
-        const inhaling = this._since('inhale') >= 0 && this._since('exhale') < 0 && this._since('exhaleBig') < 0 && this._since('clear') < 0;
-        const flame = this.vm.aux && this.vm.aux.userData.flame;
-        if (flame) {
-            const on = lit && this._since('clear') < 0 && (this._since('dose') < 0 || this.vm.method === 'bulb' || this.vm.method === 'stem');
-            const flickOnly = this.vm.method === 'cigarette' || this.vm.method === 'joint';
-            flame.visible = flickOnly ? (this._since('flick') >= 0 && this._since('dose') < 0) : on;
-            if (flame.visible) flame.scale.set(1, 0.8 + Math.random() * 0.4, 1);
-        }
-        if (P.ember) P.ember.material.opacity = lit ? (inhaling ? 1 : 0.55) : 0;
-        if (P.led) P.led.material.opacity = this._since('inhale') >= 0 && this._since('exhaleBig') < 0 ? 1 : 0.25;
-        if (P.bowl) P.bowl.material.opacity = lit && this._since('clear') < 0 ? 0.6 + Math.random() * 0.4 : 0;
-        if (P.water) P.water.position.y = this._since('bubble') >= 0 && this._since('dose') < 0 ? -0.1 + Math.sin(this.t * 40) * 0.003 : -0.1;
-        if (P.smoke && this.vm.method === 'bong') {
-            const filling = this._since('bubble');
-            P.smoke.material.opacity = filling >= 0 && this._since('clear') < 0 ? Math.min(0.75, filling * 0.3) : Math.max(0, P.smoke.material.opacity - dt * 3);
-        }
-        if (P.lines && this._since('snort') >= 0) {
-            const k = Math.min(1, this._since('snort') / 0.7);
-            P.lines[0].scale.x = Math.max(0.001, 1 - k);
-            P.lines[1].scale.x = Math.max(0.001, 1 - Math.max(0, k - 0.3) / 0.7);
-        }
-        if (P.powder && this._since('snort') > 0.15) P.powder.visible = false;
-        if (P.rock) P.rock.material.emissiveIntensity = lit && this._since('clear') < 0 ? 1.5 + Math.random() : 0;
-        if (P.smoke && this.vm.method === 'stem') P.smoke.material.opacity = inhaling ? 0.6 : Math.max(0, P.smoke.material.opacity - dt * 2);
-        if (P.vapor) {
-            const heat = this._since('torch');
-            P.vapor.material.opacity = heat >= 0 && this._since('clear') < 0 ? Math.min(0.7, heat * 0.3) : Math.max(0, P.vapor.material.opacity - dt * 2);
-            if (P.crystal && heat >= 0) P.crystal.scale.setScalar(Math.max(0.2, 1 - heat * 0.25));
-            this.vm.main.rotation.z += heat >= 0 && this._since('clear') < 0 ? Math.sin(this.t * 4) * 0.15 : 0;
-        }
-        if (P.bead) {
-            const run = this._since('inhale');
-            if (run >= 0) {
-                const k = Math.min(1, run / 2.9);
-                P.bead.position.z = 0.03 - k * 0.075;
-                P.trail.scale.z = Math.max(0.001, k * 0.075);
-                P.trail.position.z = 0.03 - k * 0.0375;
-            }
-        }
-        if (P.plunger && this._since('push') >= 0) {
-            const k = Math.min(1, this._since('push') / 1.8);
-            P.plunger.position.z = 0.045 - k * 0.042;
-            P.liquid.scale.y = Math.max(0.02, 1 - k);
-            P.liquid.position.z = -0.008 - k * 0.024;
-        }
-        if (P.tab && this._since('dose') >= 0) P.tab.visible = false;
-        if (P.drank && this._since('sip') >= 0) P.drank.position.y = 0.04 - Math.min(0.02, this._since('sip') * 0.006);
-        if (P.drank && this.vm.method === 'shot') P.drank.visible = this._since('dose') < 0.15;
-    }
-}
+export { restPose, DrugUse, idleDrugViewmodel };
 
 // ================================================================================================
 // Effects in your system
 // ================================================================================================
+const smooth = (x) => x * x * (3 - 2 * x);
 const SCALAR = ['hueCycle', 'sat', 'contrast', 'bright', 'vignette', 'blur', 'wave', 'breathe', 'chroma', 'ghost', 'trail',
     'kaleido', 'flash', 'grain', 'paranoia', 'sway', 'roll', 'shake', 'fovAdd', 'mouseLag', 'regen', 'muffle', 'heartbeat', 'ring', 'nod',
     'stumble', 'spins', 'drunk', 'drift', 'pattern', 'edges', 'snow', 'glow', 'takeover', 'shroom', 'tracer',
@@ -995,6 +532,7 @@ export class DrugEffects {
         const d = DRUGS[id];
         if (!d) return;
         if (d.alcohol) { this.drink(d.alcohol); return; }
+        if (d.food && !d.fx) return;          // (food and soft drinks: nothing goes into your system)
         this.doses.push({ id, t: 0, strength: d.strength || 1 });
     }
 
@@ -1429,6 +967,22 @@ export class DrugAudio {
                 for (let i = 0; i < 3; i++) this._tone(t + i * 0.55, 120, 0.35, 0.12, 'sawtooth', 70);
                 this._noiseBurst(t + 1.7, 1.4, 500, 250, 0.35, 0.6, 'lowpass');
                 this._noiseBurst(t + 3.3, 0.8, 600, 300, 0.25, 0.6, 'lowpass');
+                break;
+            case 'sizzle':
+                // something melting and bubbling over a flame
+                for (let i = 0; i < 14; i++) this._noiseBurst(t + i * 0.11 + Math.random() * 0.05, 0.05 + Math.random() * 0.05, 4500 + Math.random() * 2500, 3500, 0.07, 3, 'highpass');
+                break;
+            case 'swallow':
+                this._tone(t, 150, 0.12, 0.07, 'sine', 95);
+                this._noiseBurst(t + 0.04, 0.1, 650, 380, 0.07, 2);
+                break;
+            case 'pour':
+                // glug, glug into the glass, the pitch rising as it fills
+                this._noiseBurst(t, 0.75, 900, 2100, 0.1, 1.2);
+                for (let i = 0; i < 5; i++) this._tone(t + i * 0.14, 240 + i * 45, 0.09, 0.07, 'sine', 330 + i * 55);
+                break;
+            case 'clear':
+                this._noiseBurst(t, 0.6, 500, 1600, 0.22, 0.8);
                 break;
             case 'pierce':
                 this._tone(t, 1800, 0.05, 0.03, 'triangle');

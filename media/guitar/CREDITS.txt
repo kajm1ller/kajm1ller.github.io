@@ -1,0 +1,4 @@
+Electric guitar samples from FreePats "Electric Guitar FSBS Direct" (a Fender, bridge pickup, recorded direct).
+Licence: CC0 1.0 (public domain dedication).
+https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+Baked by tools/buildStringSamples.mjs.

@@ -6,6 +6,7 @@
     "dev": "node server.js",
     "server": "node server.js",
     "start": "node server.js",
+    "admin": "node tools/admin.js",
     "build:nav": "node --max-old-space-size=8192 tools/buildCityNav.mjs"
   },
   "dependencies": {

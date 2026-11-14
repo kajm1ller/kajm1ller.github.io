@@ -29,6 +29,27 @@ import { DOOR_KIND, districtAt, districtProfile, pickTable, pickWeighted } from 
 import { SceneDirector, PROP_PARTS, PartyMusic } from './pedestrianScenes.js';
 import { lerpAngle } from './camera.js';
 import { resetRig } from './avatarPose.js';
+import { tieDyeTexture, ARM_LOOK } from './vmArms.js';
+
+/**
+ * Kaj (the player's own body, wherever it's drawn): a young man with messy blonde hair and a yellow beard in a tie-dye T-shirt and jeans. The shirt's
+ * torso and short sleeves are the renderer's `tieTorso` / `tieArm` parts (textured), the forearms bare.
+ */
+export const KAJ_LOOK = { skin: 0xd8b07c, hair: ARM_LOOK.hair, beard: 0xe8c23c, jeans: 0x2c3a52, shoes: 0x1c1c1c };
+export function dressAsKaj(rig) {
+    const B = rig.bindings;
+    for (let i = B.length - 1; i >= 0; i--) if (['skirt', 'backpack', 'hairLong', 'cap', 'hairShort', 'capBrim'].includes(B[i].part)) B.splice(i, 1);
+    for (const b of B) {
+        b.color = b.color.clone();   // (parts share one skin colour: painting the legs turned the face navy)
+        if (b.part === 'torso') { b.part = 'tieTorso'; b.color.setHex(0xffffff); }
+        else if (b.part === 'upperArm') { b.part = 'tieArm'; b.color.setHex(0xffffff); }
+        else if (b.part === 'forearm' || b.part === 'head' || b.part === 'hand') b.color.setHex(KAJ_LOOK.skin);
+        else if (b.part === 'pelvis' || b.part === 'thigh' || b.part === 'shin') b.color.setHex(KAJ_LOOK.jeans);
+        else if (b.part === 'shoe') b.color.setHex(KAJ_LOOK.shoes);
+    }
+    B.push({ part: 'hairMessy', joint: rig.neck, color: new THREE.Color(KAJ_LOOK.hair) }, { part: 'beard', joint: rig.neck, color: new THREE.Color(KAJ_LOOK.beard) });
+    return rig;
+}
 
 const HELD_MODES = ['', 'drag', 'neck', 'pin', 'mount'];
 const DOWN_POSES = ['back', 'front', 'side', 'wall'];
@@ -217,6 +238,28 @@ function makeLook(seed, style = 'adult') {
             shoes = pick(rand, [0xf2f2f2, 0xff3b30, 0x2a3d66, 0x1a1a1a]);
             pants = pick(rand, [0x111111, 0x2c3e50, 0x31476b, 0x555555]);
             break;
+        case 'snag':
+            // Snag drivers: red hoodie, black pants, a red bike helmet (snag.js)
+            shirt = 0xc8221d;
+            pants = 0x121212;
+            shoes = 0x1a1a1a;
+            longSleeves = true;
+            skirt = false;
+            shorts = false;
+            backpack = false;
+            hat = false;
+            break;
+        case 'medic':
+            // Paramedics (ambulance.js): navy uniform, black boots
+            shirt = 0x1d2c52;
+            pants = 0x161d30;
+            shoes = 0x111111;
+            longSleeves = false;
+            skirt = false;
+            shorts = false;
+            backpack = false;
+            hat = false;
+            break;
         case 'bouncer':
             shirt = 0x111111;
             pants = 0x111111;
@@ -235,6 +278,7 @@ function makeLook(seed, style = 'adult') {
         hair: old ? pick(rand, OLD_HAIR) : pick(rand, HAIR_COLORS),
         hairStyle,
         hat,
+        helmet: style === 'snag' ? 0xd32f2f : 0,
         cap: style === 'student' && rand() < 0.4 ? 0xfe5000 : pick(rand, ACCENT_COLORS),
         shirt,
         longSleeves,
@@ -249,24 +293,74 @@ function makeLook(seed, style = 'adult') {
     };
 }
 
-/** A uniformed police officer on the same body as everyone else (`armed`: gun in hand). */
-function makePoliceLook(seed, armed = true) {
+/**
+ * A uniformed officer on the same body as everyone else (`armed`: gun in hand).
+ * `unit` is the police tier's kit (police.js POLICE_UNITS): 'police' (cap, badge), 'swat' (black
+ * gear, helmet and goggles, plate carrier with SWAT on the back), 'soldier' (camo, helmet, vest),
+ * 'agent' (FBI windbreaker and cap); `gun` is what they carry ('pistol', 'rifle', 'smg',
+ * 'shotgun', 'tube', 'ray').
+ */
+const UNIT_LOOKS = {
+    police: { shirt: 0x142542, pants: 0x0f1828, shoes: 0x111111 },
+    swat: { shirt: 0x17191d, pants: 0x1b1d22, shoes: 0x0b0b0b, gloves: 0x111111 },
+    soldier: { shirt: 0x56613b, pants: 0x5b603d, shoes: 0x3a2c1e, gloves: 0x6b5d45 },
+    agent: { shirt: 0x14203f, pants: 0x9a8a63, shoes: 0x2a1d12 }   // navy raid jacket, khakis
+};
+function makePoliceLook(seed, armed = true, unit = 'police', gun = 'pistol') {
     const look = makeLook(seed);
+    const u = UNIT_LOOKS[unit] || UNIT_LOOKS.police;
     return Object.assign(look, {
         police: true,
+        unit: UNIT_LOOKS[unit] ? unit : 'police',
+        gun: gun || 'pistol',
+        gloves: u.gloves || null,
         armed,
-        hairStyle: look.hairStyle === 'long' ? 'none' : look.hairStyle, // tucked under the cap
+        hairStyle: look.hairStyle === 'long' || unit !== 'police' ? 'none' : look.hairStyle, // tucked under the cap / helmet
         hat: false,
-        shirt: 0x142542,
+        shirt: u.shirt,
         longSleeves: true,
-        pants: 0x0f1828,
+        pants: u.pants,
         skirt: false,
         shorts: false,
-        shoes: 0x111111,
+        shoes: u.shoes,
         backpack: false,
         height: 0.98 + (look.height - 0.93) * 0.6,
-        width: Math.max(1.0, look.width)
+        width: Math.max(1.0, look.width) * (unit === 'swat' ? 1.06 : 1)
     });
+}
+
+// Blocky 3 x 5 letters for the backs of vests and jackets (`#` = a filled cell)
+const GLYPHS = {
+    F: ['###', '#..', '##.', '#..', '#..'],
+    B: ['##.', '#.#', '##.', '#.#', '##.'],
+    I: ['###', '.#.', '.#.', '.#.', '###'],
+    S: ['###', '#..', '###', '..#', '###'],
+    W: ['#.#', '#.#', '#.#', '###', '#.#'],
+    A: ['.#.', '#.#', '###', '#.#', '#.#'],
+    T: ['###', '.#.', '.#.', '.#.', '.#.']
+};
+/**
+ * Letters as merged boxes on a plane facing +z (`dir` 1, read from the front) or -z (`dir` -1,
+ * read from behind), centred on (cx, cy) at depth z, each letter `h` tall.
+ */
+function letterGeo(text, cx, cy, z, h, dir = 1) {
+    const px = h / 5, gap = px;
+    const width = text.length * 3 * px + (text.length - 1) * gap;
+    const boxes = [];
+    // Read left to right: towards +x from the front, towards -x from behind
+    const xs = (u) => (dir > 0 ? cx - width / 2 + u : cx + width / 2 - u);
+    for (let i = 0; i < text.length; i++) {
+        const g = GLYPHS[text[i]];
+        if (!g) continue;
+        for (let r = 0; r < 5; r++) {
+            for (let c = 0; c < 3; c++) {
+                if (g[r][c] !== '#') continue;
+                const u = i * (3 * px + gap) + (c + 0.5) * px;
+                boxes.push(box(px * 1.02, px * 1.02, 0.008, xs(u), cy + (2 - r) * px, z));
+            }
+        }
+    }
+    return mergeGeometries(boxes);
 }
 
 // ================================================================================================
@@ -315,6 +409,28 @@ function buildPartGeometries() {
             box(0.236, 0.17, 0.05, 0, 0.255, -0.1),
             box(0.022, 0.09, 0.2, 0.118, 0.3, -0.01),
             box(0.022, 0.09, 0.2, -0.118, 0.3, -0.01)
+        ]),
+        // Kaj's: messy (tufts sticking up and out every which way, a ragged fringe) and a full beard
+        hairMessy: mergeGeometries([
+            box(0.242, 0.055, 0.252, 0, 0.345, 0),
+            box(0.242, 0.16, 0.05, 0, 0.26, -0.105),
+            box(0.026, 0.1, 0.21, 0.12, 0.3, -0.01),
+            box(0.026, 0.1, 0.21, -0.12, 0.3, -0.01),
+            ...[[0.06, 0.38, 0.05, 0.5, 0.3], [-0.05, 0.385, 0.02, -0.4, 0.5], [0.0, 0.39, -0.06, 0.3, -0.2], [0.09, 0.37, -0.07, 0.2, 0.9],
+                [-0.09, 0.372, -0.05, -0.3, -0.8], [0.03, 0.385, 0.09, 0.9, 0.1], [-0.07, 0.37, 0.08, 0.7, -0.5], [0.11, 0.35, 0.04, 0.1, 1.2],
+                [-0.115, 0.35, -0.02, -0.2, -1.2], [0.0, 0.33, -0.13, -0.9, 0.2], [0.07, 0.31, -0.13, -1.1, 0.6], [-0.06, 0.32, -0.13, -1.0, -0.4]]
+                .map(([x, y, z, rx, rz]) => { const g = new THREE.BoxGeometry(0.05, 0.075, 0.045); g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); return g; }),
+            // the fringe: uneven strands over the forehead
+            ...[[-0.08, 0.06], [-0.035, 0.085], [0.01, 0.05], [0.055, 0.09], [0.095, 0.065]]
+                .map(([x, len]) => { const g = new THREE.BoxGeometry(0.045, len, 0.03); g.rotateX(-0.35); g.rotateZ(x * 2); g.translate(x, 0.345 - len / 2, 0.112); return g; })
+        ]),
+        beard: mergeGeometries([
+            box(0.2, 0.075, 0.04, 0, 0.115, 0.12),        // chin
+            box(0.17, 0.035, 0.11, 0, 0.088, 0.075),      // under the jaw
+            box(0.032, 0.12, 0.13, 0.106, 0.15, 0.055),   // along the jaw, up to the ears
+            box(0.032, 0.12, 0.13, -0.106, 0.15, 0.055),
+            box(0.1, 0.024, 0.022, 0, 0.157, 0.126),      // moustache
+            box(0.05, 0.05, 0.03, 0, 0.085, 0.13)         // a little longer at the point
         ]),
         hairLong: mergeGeometries([
             box(0.24, 0.06, 0.25, 0, 0.345, 0),
@@ -392,6 +508,69 @@ function buildPartGeometries() {
             box(0.045, 0.2, 0.07, 0, -0.06, 0.0),     // slide/barrel along the forearm
             box(0.04, 0.05, 0.1, 0, 0.02, 0.045)      // grip
         ]),
+        // Higher tiers' kit (police.js POLICE_UNITS). Guns hang off the gun hand like the pistol:
+        // local -y is the muzzle end, -z is down while aiming.
+        rifle: mergeGeometries([
+            box(0.05, 0.42, 0.075, 0, -0.14, 0),      // receiver + handguard
+            box(0.024, 0.26, 0.024, 0, -0.46, 0.012), // barrel
+            box(0.045, 0.2, 0.095, 0, 0.16, -0.012),  // stock to the shoulder
+            box(0.036, 0.07, 0.13, 0, -0.08, -0.09),  // magazine
+            box(0.02, 0.1, 0.03, 0, -0.1, 0.05)       // optic rail
+        ]),
+        smg: mergeGeometries([
+            box(0.05, 0.3, 0.075, 0, -0.1, 0),
+            box(0.024, 0.08, 0.024, 0, -0.29, 0.01),
+            box(0.034, 0.06, 0.15, 0, -0.04, -0.1),
+            box(0.03, 0.14, 0.05, 0, 0.1, -0.01)
+        ]),
+        shotgun: mergeGeometries([
+            box(0.05, 0.62, 0.06, 0, -0.22, 0),
+            box(0.055, 0.18, 0.07, 0, -0.3, -0.03),   // pump
+            box(0.045, 0.22, 0.09, 0, 0.17, -0.015)
+        ]),
+        tube: mergeGeometries([                         // RPG launcher on the shoulder
+            box(0.12, 1.0, 0.12, 0, -0.18, 0.02),
+            box(0.16, 0.18, 0.16, 0, -0.62, 0.02),     // warhead
+            box(0.04, 0.12, 0.1, 0, -0.02, -0.08)
+        ]),
+        rayGun: mergeGeometries([                       // FBI ray gun: chunky body, cooling rings
+            box(0.07, 0.2, 0.09, 0, -0.07, 0),
+            box(0.1, 0.025, 0.1, 0, -0.12, 0),
+            box(0.1, 0.025, 0.1, 0, -0.17, 0),
+            box(0.1, 0.025, 0.1, 0, -0.22, 0),
+            box(0.045, 0.06, 0.1, 0, 0.03, 0.05)
+        ]),
+        rayTip: box(0.05, 0.06, 0.05, 0, -0.27, 0),    // its glowing emitter
+        helmet: mergeGeometries([
+            box(0.27, 0.11, 0.285, 0, 0.335, -0.005),
+            box(0.29, 0.06, 0.3, 0, 0.27, -0.01),
+            box(0.03, 0.09, 0.2, 0.14, 0.22, -0.02),
+            box(0.03, 0.09, 0.2, -0.14, 0.22, -0.02),
+            box(0.26, 0.05, 0.05, 0, 0.215, -0.13)
+        ]),
+        goggles: box(0.22, 0.055, 0.03, 0, 0.228, 0.122),
+        vest: mergeGeometries([
+            box(0.45, 0.36, 0.275, 0, 0.34, 0),
+            box(0.34, 0.09, 0.045, 0, 0.2, 0.148),     // mag pouches
+            box(0.1, 0.12, 0.04, 0.12, 0.42, 0.148)    // radio
+        ]),
+        swatBack: letterGeo('SWAT', 0, 0.36, -0.142, 0.075, -1),
+        fbiBack: letterGeo('FBI', 0, 0.36, -0.122, 0.12, -1),
+        fbiChest: letterGeo('FBI', 0, 0.42, 0.122, 0.065, 1),
+        fbiCapText: letterGeo('FBI', 0, 0.37, 0.13, 0.035, 1),
+        // Camouflage: two colours of blotches over the vest, sleeves and trouser legs
+        camoVestA: mergeGeometries([
+            box(0.14, 0.09, 0.01, 0.1, 0.43, 0.14), box(0.12, 0.1, 0.01, -0.12, 0.27, 0.14),
+            box(0.16, 0.08, 0.01, -0.05, 0.47, -0.14), box(0.1, 0.12, 0.01, 0.13, 0.25, -0.14)
+        ]),
+        camoVestB: mergeGeometries([
+            box(0.1, 0.07, 0.01, -0.13, 0.4, 0.141), box(0.09, 0.06, 0.01, 0.03, 0.3, 0.141),
+            box(0.12, 0.07, 0.01, 0.1, 0.36, -0.141), box(0.08, 0.08, 0.01, -0.12, 0.3, -0.141)
+        ]),
+        camoArmA: mergeGeometries([box(0.115, 0.08, 0.125, 0, -0.08, 0.003), box(0.03, 0.1, 0.09, 0.05, -0.2, 0)]),
+        camoArmB: box(0.116, 0.06, 0.06, 0, -0.17, 0.035),
+        camoLegA: mergeGeometries([box(0.16, 0.1, 0.175, 0, -0.1, 0), box(0.165, 0.08, 0.06, 0, -0.32, 0.06)]),
+        camoLegB: mergeGeometries([box(0.161, 0.07, 0.07, 0, -0.2, -0.06), box(0.05, 0.1, 0.176, 0.06, -0.38, 0)]),
         // Hand-held items and scene props (pedestrianScenes.js)
         ...Object.fromEntries(Object.entries(PROP_PARTS).map(([k, v]) => [k, v.geo()]))
     };
@@ -512,21 +691,59 @@ function buildRig(root, look) {
         ['shoe', kneeL, c(look.shoes)],
         ['shoe', kneeR, c(look.shoes)]
     ];
-    if (look.hairStyle === 'short' && !look.hat) b.push(['hairShort', neck, c(look.hair)]);
-    if (look.hairStyle === 'long') b.push(['hairLong', neck, c(look.hair)]);
+    if (look.hairStyle === 'short' && !look.hat && !look.helmet) b.push(['hairShort', neck, c(look.hair)]);
+    if (look.hairStyle === 'long' && !look.helmet) b.push(['hairLong', neck, c(look.hair)]);
+    if (look.helmet) b.push(['helmet', neck, c(look.helmet)]);          // (a Snag driver's bike helmet)
     if (look.hat) b.push(['cap', neck, c(look.cap)]);
     if (look.skirt) b.push(['skirt', hips, pants]);
     if (look.backpack) b.push(['backpack', torso, c(look.pack)]);
     let pistolJoint = null;
     if (look.police) {
-        b.push(['policeHat', neck, c(0x142542)]);
-        b.push(['capBrim', neck, c(0x0c0c0c)]);
-        b.push(['badge', torso, c(0xffd700)]);
+        const unit = look.unit || 'police';
+        if (look.gloves) {
+            for (const bnd of b) if (bnd[0] === 'hand') bnd[2] = c(look.gloves);
+        }
+        if (unit === 'police') {
+            b.push(['policeHat', neck, c(0x142542)]);
+            b.push(['capBrim', neck, c(0x0c0c0c)]);
+            b.push(['badge', torso, c(0xffd700)]);
+        } else if (unit === 'swat') {
+            b.push(['helmet', neck, c(0x15171a)]);
+            b.push(['goggles', neck, c(0x2a3138)]);
+            b.push(['vest', torso, c(0x24272d)]);
+            b.push(['swatBack', torso, c(0xf2f2f2)]);
+        } else if (unit === 'soldier') {
+            b.push(['helmet', neck, c(0x4b5320)]);
+            b.push(['vest', torso, c(0x5d6340)]);
+            const dark = c(0x2e3a1f), tan = c(0x8a7650);
+            b.push(['camoVestA', torso, dark], ['camoVestB', torso, tan]);
+            b.push(['camoArmA', shoulderL, dark], ['camoArmA', shoulderR, dark]);
+            b.push(['camoArmB', shoulderL, tan], ['camoArmB', shoulderR, tan]);
+            b.push(['camoLegA', legL, dark], ['camoLegA', legR, dark]);
+            b.push(['camoLegB', legL, tan], ['camoLegB', legR, tan]);
+        } else if (unit === 'agent') {
+            b.push(['cap', neck, c(0x121a2e)]);
+            b.push(['fbiCapText', neck, c(0xf2c614)]);
+            b.push(['fbiBack', torso, c(0xf2c614)]);
+            b.push(['fbiChest', torso, c(0xf2c614)]);
+        }
         if (look.armed !== false) {
             // Named so game/test code can find the officer's gun
             pistolJoint = joint(elbowR, 0, -0.3, 0.02);
             pistolJoint.name = 'officer_pistol';
-            b.push(['pistol', pistolJoint, c(0x1e1e1e)]);
+            const gun = look.gun || 'pistol';
+            if (gun.startsWith('ray')) {
+                // ray-green (ray gun), ray-blue (plasma), ray-lime (cancer ray), ray-violet (displacer)
+                const tips = { 'ray-blue': 0x33aaff, 'ray-lime': 0xc8ff2a, 'ray-violet': 0xc040ff };
+                b.push(['rayGun', pistolJoint, c(0xb8bec8)]);
+                b.push(['rayTip', pistolJoint, c(tips[gun] || 0x39ff14)]);
+            } else if (gun === 'tube') {
+                b.push(['tube', pistolJoint, c(0x4f5a2c)]);
+            } else if (gun === 'rifle' || gun === 'smg' || gun === 'shotgun') {
+                b.push([gun, pistolJoint, c(unit === 'soldier' ? 0x3b3a30 : 0x1a1a1a)]);
+            } else {
+                b.push(['pistol', pistolJoint, c(0x1e1e1e)]);
+            }
         }
     }
     // Where hand-held items go (PedestrianSystem.setProp)
@@ -548,13 +765,23 @@ function buildRig(root, look) {
 // Instanced renderers
 // ================================================================================================
 const PART_SLOTS = {
-    torso: 1, pelvis: 1, head: 1, eyes: 1, upperArm: 2, forearm: 2, hand: 2,
+    torso: 1, pelvis: 1, head: 1, eyes: 1, upperArm: 2, forearm: 2, hand: 2, tieTorso: 0.02, tieArm: 0.04, hairMessy: 0.02, beard: 0.02,
     thigh: 2, shin: 2, shoe: 2, hairShort: 1, hairLong: 1, cap: 1, skirt: 1, backpack: 1,
     policeHat: 1, capBrim: 1, badge: 1, pistol: 1,
+    rifle: 0.15, smg: 0.15, shotgun: 0.15, tube: 0.1, rayGun: 0.15, rayTip: 0.15,
+    helmet: 0.2, goggles: 0.15, vest: 0.2, swatBack: 0.15, fbiBack: 0.15, fbiChest: 0.15, fbiCapText: 0.15,
+    camoVestA: 0.15, camoVestB: 0.15, camoArmA: 0.3, camoArmB: 0.3, camoLegA: 0.3, camoLegB: 0.3,
     faceBlood: 1, faceSwell: 1, faceGash: 1, faceMash: 1, shirtBlood: 1, headGore: 1, skullStub: 1,
     limbStub: 1.5, boneStub: 1.5,
     ...Object.fromEntries(Object.entries(PROP_PARTS).map(([k, v]) => [k, v.slots]))
 };
+
+/** Marks the first n instances of an instanced attribute for upload (three.js otherwise sends the whole buffer, every frame). */
+function uploadFirst(attr, n) {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, n * attr.itemSize);
+    attr.needsUpdate = true;
+}
 
 class PedestrianRenderer {
     constructor(scene, capacity, lowSpec) {
@@ -562,12 +789,19 @@ class PedestrianRenderer {
         const geos = buildPartGeometries();
         this.material = lowSpec
             ? new THREE.MeshLambertMaterial({ color: 0xffffff })
-            : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 });
+            // (the sky's environment map at full strength lit people evenly from every side, their shade side as bright
+            // as their sun side; turned down, the sun's direction and the shadows on them read)
+            : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0, envMapIntensity: 0.3 });
         this.meshes = {};
         this.counts = {};
+        // (Kaj's tie-dye shirt: the torso and upper arms again, with the dye's texture)
+        const tie = tieDyeTexture();
+        const tieMat = tie ? this.material.clone() : this.material;
+        if (tie) tieMat.map = tie;
         for (const part of Object.keys(PART_SLOTS)) {
             const max = Math.max(4, Math.ceil(capacity * PART_SLOTS[part]));
-            const mesh = new THREE.InstancedMesh(geos[part], this.material, max);
+            const geo = part === 'tieTorso' ? geos.torso : part === 'tieArm' ? geos.upperArm : geos[part];
+            const mesh = new THREE.InstancedMesh(geo, part === 'tieTorso' || part === 'tieArm' ? tieMat : this.material, max);
             mesh.name = `pedestrian_${part}`;
             mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
@@ -583,19 +817,31 @@ class PedestrianRenderer {
         }
     }
 
-    render(peds, cx, cz, maxDist, extra = null) {
+    render(peds, cx, cz, maxDist, extra = null, view = null) {
         const counts = this.counts;
+        const tick = (this._tick = (this._tick || 0) + 1);
         for (const k in counts) counts[k] = 0;
         const max2 = maxDist * maxDist;
         const n = peds.length + (extra ? extra.length : 0);
         for (let i = 0; i < n; i++) {
             const ped = i < peds.length ? peds[i] : extra[i - peds.length];
             const rig = ped.mesh && ped.mesh.userData.rig;
-            if (!rig) continue;
+            if (!rig || ped.mesh.visible === false) continue;     // (hidden: eaten to the bones, burst)
             const p = ped.mesh.position;
             const dx = p.x - cx, dz = p.z - cz;
-            if (dx * dx + dz * dz > max2) continue;
-            ped.mesh.updateMatrixWorld(true);
+            const d2 = dx * dx + dz * dz;
+            if (d2 > max2) continue;
+            // (near people every frame; further off, or behind you, every few, each on their own beat so it never bunches up.
+            // Your own body, ragdolls and anyone falling always)
+            let every = 1;
+            if (i < peds.length && rig._drawn && d2 > 196 && ped.state !== 'ragdoll' && ped.state !== 'dying' && ped.state !== 'carjacked') {
+                every = d2 > 4900 ? 6 : d2 > 900 ? 3 : 2;
+                if (view && every < 4 && dx * view.x + dz * view.z > 0) every = 4;   // (dx points from them to you: they're behind)
+            }
+            if (every === 1 || ((tick + (ped.index | 0)) % every) === 0) {
+                ped.mesh.updateMatrixWorld(true);
+                rig._drawn = true;
+            }
             const bindings = rig.bindings;
             for (let j = 0; j < bindings.length; j++) {
                 const bnd = bindings[j];
@@ -612,20 +858,21 @@ class PedestrianRenderer {
             mesh.count = counts[k];
             mesh.visible = counts[k] > 0; // unused props cost no draw call
             if (counts[k] > 0) {
-                mesh.instanceMatrix.needsUpdate = true;
-                mesh.instanceColor.needsUpdate = true;
+                uploadFirst(mesh.instanceMatrix, counts[k]);
+                uploadFirst(mesh.instanceColor, counts[k]);
             }
         }
     }
 }
 
 class FurnitureRenderer {
-    constructor(scene, nav, lowSpec) {
+    constructor(scene, nav, lowSpec, sys) {
         this.nav = nav;
+        this.sys = sys;   // (its groundAt: terrain + kerbs)
         const geos = buildFurnitureGeometries();
         const mat = lowSpec
             ? new THREE.MeshLambertMaterial({ color: 0xffffff })
-            : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.05 });
+            : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.05, envMapIntensity: 0.3 });
         const MAX = 700;
         this.meshes = {};
         for (const k of Object.keys(geos)) {
@@ -663,7 +910,7 @@ class FurnitureRenderer {
             const mesh = this.meshes[key];
             const idx = counts[key];
             if (idx >= mesh.userData.max) return;
-            this._p.set(nav.furnX[i], 0, nav.furnZ[i]);
+            this._p.set(nav.furnX[i], this.sys.groundAt(nav.furnX[i], nav.furnZ[i]), nav.furnZ[i]);
             this._q.setFromAxisAngle(this._up, nav.furnYaw[i]);
             this._m.compose(this._p, this._q, this._s);
             mesh.setMatrixAt(idx, this._m);
@@ -695,8 +942,10 @@ class FurnitureRenderer {
         for (const k in this.meshes) {
             const mesh = this.meshes[k];
             mesh.count = counts[k];
-            mesh.instanceMatrix.needsUpdate = true;
-            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+            if (counts[k] > 0) {
+                uploadFirst(mesh.instanceMatrix, counts[k]);
+                if (mesh.instanceColor) uploadFirst(mesh.instanceColor, counts[k]);
+            }
         }
     }
 }
@@ -704,6 +953,14 @@ class FurnitureRenderer {
 // ================================================================================================
 // Pedestrian system
 // ================================================================================================
+const XF_JOINTS = ['body', 'torso', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'legL', 'legR', 'kneeL', 'kneeR'];
+const XF_TIME = 0.28;
+const FIDGETS = ['scratch', 'watch', 'stretchUp', 'handsHips', 'lookBack', 'crossArms', 'phoneCheck', 'yawn', 'shrug'];
+/** Every gesture `emote` knows (the cases of _applyEmote), for checking the line tables. */
+export const EMOTE_TYPES = new Set(['wave', 'nod', 'shake', 'laugh', 'shrug', 'facepalm', 'handsHead', 'coverMouth', 'point', 'fist', 'clap', 'cheer', 'handsUp', 'film', 'crossArms',
+    'scratch', 'watch', 'stretchUp', 'handsHips', 'lookBack', 'phoneCheck', 'yawn', 'stumble', 'sneeze', 'patPockets', 'duck', 'bob', 'lookUp',
+    'highFive', 'handshake', 'hug', 'thumbsUp', 'salute', 'flex', 'bow', 'airGuitar', 'fan', 'swat', 'shiver', 'beckon', 'dab', 'peace']);
+
 export class PedestrianSystem {
     /**
      * @param {Object} options
@@ -717,6 +974,8 @@ export class PedestrianSystem {
         this.nav = nav;
         this.pedestrians = pedestrians;
         this.lowSpec = lowSpec;
+        // The ground's height under a walker: kerbs and sidewalks (game.html sets it to sidewalks.heightAt)
+        this.groundAt = (x, z) => 0;
         // lowSpec 'lowest' is the super low graphics mode: a thin crowd, drawn only when close
         this.lowest = lowSpec === 'lowest';
         this.renderDistance = this.lowest ? 70 : PED_CONFIG.RENDER_DISTANCE;
@@ -728,7 +987,7 @@ export class PedestrianSystem {
         };
         // (room beyond CAPACITY for other players, people in cars and police ghosts)
         this.renderer = new PedestrianRenderer(scene, PED_CONFIG.CAPACITY + 270, lowSpec);   // + police, scene extras and the bar crowds (bars.js)
-        this.furniture = nav ? new FurnitureRenderer(scene, nav, lowSpec) : null;
+        this.furniture = nav ? new FurnitureRenderer(scene, nav, lowSpec, this) : null;
 
         this.seatOccupant = nav ? new Array(nav.seatCount).fill(null) : [];
         this.hangoutGroup = new Map(); // hangout spot -> group
@@ -788,7 +1047,7 @@ export class PedestrianSystem {
         group.name = options.police ? `police_officer_${seed}` : `pedestrian_${seed}`;
         group.userData.isPedestrian = !options.police;
         group.userData.isPoliceOfficer = !!options.police;
-        const look = options.police ? makePoliceLook(seed)
+        const look = options.police ? makePoliceLook(seed, true, options.unit, options.gun)
             : options.style === 'cop' ? makePoliceLook(seed, false) : makeLook(seed, options.style);
         const rig = buildRig(group, look);
         group.userData.rig = rig;
@@ -800,9 +1059,9 @@ export class PedestrianSystem {
         return group;
     }
 
-    /** Officer body for PoliceSystem (see PoliceSystem.createOfficerMesh). */
-    createPoliceOfficerMesh(seed) {
-        return this.createPedestrianMesh((seed * 104729 + 7) | 0, { police: true });
+    /** Officer body for PoliceSystem (see PoliceSystem.createOfficerMesh): `unit` police / swat / soldier / agent, `gun` what they hold. */
+    createPoliceOfficerMesh(seed, unit = 'police', gun = 'pistol') {
+        return this.createPedestrianMesh((seed * 104729 + 7) | 0, { police: true, unit, gun });
     }
 
     /** A new pedestrian at (x, z). `style` is who they are (districts.js looks; 'cop' for police on foot). */
@@ -810,7 +1069,7 @@ export class PedestrianSystem {
         const index = this._nextIndex++;
         const lookSeed = fixedSeed !== null ? fixedSeed : index * 7919 + ((Math.random() * 1e6) | 0);
         const mesh = this.createPedestrianMesh(lookSeed, { style });
-        mesh.position.set(x, 0, z);
+        mesh.position.set(x, this.groundAt(x, z), z);
         mesh.rotation.set(0, yaw, 0);
         const ped = {
             id: `ped_${index}`,
@@ -877,6 +1136,21 @@ export class PedestrianSystem {
             lookPitch: 0,
             speaking: false,
             crossArms: Math.random() < 0.25,
+            // How they walk: nobody moves quite like anyone else
+            gait: {
+                amp: 0.88 + Math.random() * 0.24,
+                swing: 0.75 + Math.random() * 0.5,
+                sway: 0.015 + Math.random() * 0.035 + (style === 'partier' ? 0.03 : 0),
+                hunch: Math.random() * 0.06 + (style === 'older' ? 0.05 : 0) - (style === 'athlete' ? 0.03 : 0),
+                bounce: 0.8 + Math.random() * 0.5
+            },
+            fidgetT: 3 + Math.random() * 14,
+            emote: null,
+            talk: null,
+            gazeT: 0,
+            gazeAt: null,
+            react: null,
+            xf: 1,
             // Roughly a third of people put their fists up and fight back when punched
             fighter: Math.random() < 0.35,
             flinch: 0,
@@ -995,6 +1269,7 @@ export class PedestrianSystem {
                 case 'following': this._updateFollowing(ped, dt); break;
                 default: this._updateWalking(ped, dt); break;
             }
+            this._attend(ped, dt, ctx);
             // People lying on the ground or kneeling in cuffs don't leap out of the way of cars
             const grounded = ped.state === 'activity' && ai.act && ai.act.stay;
             if (ped.state !== 'fleeing' && ped.state !== 'sitting' && ped.state !== 'bar' && ped.state !== 'downed' && ped.state !== 'held' && !grounded && !ped.barCtl) this._dodgeCars(ped, dt);
@@ -1016,6 +1291,7 @@ export class PedestrianSystem {
             const ped = peds[i];
             if (ped.ai && !ped.isDead && ped.state !== 'ragdoll' && ped.state !== 'carjacked' && !ped.isPoliceOfficer && ped.state !== 'bar') {
                 this._animate(ped, dt);
+                if (ped.ai.armed && ped.state === 'fighting') this._poseArmed(ped);
             }
         }
         this._updateOfficers(ctx.officers, dt);
@@ -1027,7 +1303,7 @@ export class PedestrianSystem {
         const sceneExtras = this.scenes.extras;
         for (let i = 0; i < sceneExtras.length; i++) extras.push(sceneExtras[i]);
         for (let i = 0; i < this.extraRigs.length; i++) extras.push(this.extraRigs[i]);
-        this.renderer.render(peds, ctx.center.x, ctx.center.z, this.renderDistance, extras);
+        this.renderer.render(peds, ctx.center.x, ctx.center.z, this.renderDistance, extras, ctx.viewDir);
         for (let i = 0; i < this.extraMusic.length; i++) this.scenes.music.push(this.extraMusic[i]);
         this.music.update(this.scenes.music, ctx.playerPos || ctx.center);
     }
@@ -1104,7 +1380,7 @@ export class PedestrianSystem {
         if (n.releasedAt !== undefined && this._time - n.releasedAt < 0.6) return;
         if (n.fresh) {
             n.fresh = false;
-            ped.mesh.position.set(s.x, 0, s.z);
+            ped.mesh.position.set(s.x, this.groundAt(s.x, s.z), s.z);
             ai.yaw = s.yaw;
         }
         const f = s.flags | 0;
@@ -1145,7 +1421,7 @@ export class PedestrianSystem {
         if (b && b[8] && ped.isDead && !ai.wallSlump) {
             // Sat dead against a wall where the owner has them
             this.slumpDead(ped);
-            ped.mesh.position.set(s.x, 0, s.z);
+            ped.mesh.position.set(s.x, this.groundAt(s.x, s.z), s.z);
             ped.mesh.rotation.set(0, s.yaw, 0);
             ai.yaw = s.yaw;
             return;
@@ -1296,20 +1572,49 @@ export class PedestrianSystem {
             ai.prevX = off.position.x;
             ai.prevZ = off.position.z;
             ai.moveSpeed = ai.moveSpeed * 0.8 + (dt > 0 ? moved / dt : 0) * 0.2;
-            ai.pose = ai.moveSpeed > 0.6 ? 'run' : 'stand';
+            // police.js says what they're doing (`stance`, `aiming`, `reloadT`); older callers only move them
+            const st = off.stance || (ai.moveSpeed > 0.6 ? 'run' : 'stand');
+            const moving = ai.moveSpeed > 0.4;
+            ai.pose = moving ? (st === 'walk' ? 'walk' : 'run') : 'stand';
             ai.phone = false;
             ai.speaking = false;
             ai.look = 0;
             this._animate(off, dt);
-            // Gun up: two-handed aim when standing, gun arm half-raised while running
-            if (ai.pose === 'run') {
-                rig.shoulderR.rotation.set(-1.0, 0, 0.1);
-                rig.elbowR.rotation.set(-0.5, 0, 0);
-            } else {
+            // Down on one knee (behind cover, or steadying a shot): the hips drop onto the back knee
+            const kneel = st === 'kneel' && !moving;
+            ai.kneelK = Math.max(0, Math.min(1, (ai.kneelK || 0) + (kneel ? dt : -dt) * 5));
+            if (ai.kneelK > 0) {
+                const k = ai.kneelK * ai.kneelK * (3 - 2 * ai.kneelK);
+                rig.body.position.y -= 0.46 * k;
+                rig.legL.rotation.x += (-1.5 - rig.legL.rotation.x) * k;
+                rig.kneeL.rotation.x += (1.88 - rig.kneeL.rotation.x) * k;
+                rig.legR.rotation.x += (0.15 - rig.legR.rotation.x) * k;
+                rig.kneeR.rotation.x += (1.5 - rig.kneeR.rotation.x) * k;
+                rig.torso.rotation.x += (0.06 - rig.torso.rotation.x) * k;
+            }
+            if (off.reloadT > 0) {
+                // Changing the magazine: gun in at the chest, the other hand at it
+                const b = Math.sin(this._time * 9 + ai.seed) * 0.08;
+                rig.shoulderR.rotation.set(-0.75, 0, 0.3);
+                rig.elbowR.rotation.set(-1.25, 0, 0);
+                rig.shoulderL.rotation.set(-0.85 + b, 0, -0.45);
+                rig.elbowL.rotation.set(-1.35 - b, 0, 0);
+            } else if (off.aiming || off.aiming === undefined && ai.pose === 'stand') {
+                // Gun up, two hands
                 rig.shoulderR.rotation.set(-1.52, 0, 0.18);
                 rig.elbowR.rotation.set(-0.05, 0, 0);
                 rig.shoulderL.rotation.set(-1.38, 0, -0.5);
                 rig.elbowL.rotation.set(-0.35, 0, 0);
+            } else if (ai.pose === 'run') {
+                // Running with it: half raised
+                rig.shoulderR.rotation.set(-1.0, 0, 0.1);
+                rig.elbowR.rotation.set(-0.5, 0, 0);
+            } else {
+                // Low ready: walking a search, or down behind cover
+                rig.shoulderR.rotation.set(-0.62, 0, 0.14);
+                rig.elbowR.rotation.set(-0.62, 0, 0);
+                rig.shoulderL.rotation.set(-0.55, 0, -0.38);
+                rig.elbowL.rotation.set(-0.95, 0, 0);
             }
         }
     }
@@ -1337,6 +1642,7 @@ export class PedestrianSystem {
             c.fx = -Math.sin(yaw) * sign;
             c.fz = -Math.cos(yaw) * sign;
             c.speed = Math.abs(spd);
+            c.v = v;
             cars.push(c);
         }
     }
@@ -1347,7 +1653,7 @@ export class PedestrianSystem {
         const peds = this.pedestrians;
         for (let i = 0; i < peds.length; i++) {
             const ped = peds[i];
-            if (ped.state !== 'crossing' || ped.isDead) continue;
+            if ((ped.state !== 'crossing' && !ped.medic) || ped.isDead) continue;     // (paramedics work in the road: ambulance.js)
             let o = this._obstaclePool[out.length];
             if (!o) {
                 o = { x: 0, z: 0 };
@@ -1382,7 +1688,7 @@ export class PedestrianSystem {
         const step = Math.min(dist, speed * dt);
         p.x += (dx / dist) * step;
         p.z += (dz / dist) * step;
-        p.y = ped.floorY || 0;
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
         this._turnTowards(ped, Math.atan2(dx, dz), dt);
         ped.ai.moveSpeed = speed;
         return dist - step <= arrive;
@@ -1861,11 +2167,179 @@ export class PedestrianSystem {
         ai.pose = 'stand';
         ai.moveSpeed = 0;
         ai.timer -= dt;
-        ai.look = Math.sin(this._time * 0.8 + ai.seed) * 0.7;
+        const w = ai.chatWith;
+        if (w) {
+            // Stopped to talk to someone they ran into
+            if (w.isDead || !w.mesh || w.state !== 'idle') ai.timer = 0;
+            else {
+                ai.pose = 'talk';
+                this._turnTowards(ped, Math.atan2(w.mesh.position.x - ped.mesh.position.x, w.mesh.position.z - ped.mesh.position.z), dt, 5);
+                ai.look = 0;
+            }
+        } else ai.look = Math.sin(this._time * 0.8 + ai.seed) * 0.7;
         if (ai.timer <= 0) {
             ped.state = 'walking';
             ai.look = 0;
+            ai.chatWith = null;
+            ai.chatKey = null;
         }
+    }
+
+    /** What's got their attention, over whatever their state decided: who's talking, you, something they're staring at. */
+    _attend(ped, dt, ctx) {
+        const ai = ped.ai;
+        if (ai.chatKey && ped.state !== 'idle') { ai.chatKey = null; ai.chatWith = null; }
+        if (ai.react && ped.state !== 'fleeing') this._endReact(ped);     // (punched out of it, say)
+        const p = ped.mesh.position;
+        const lookAt = (q) => { ai.look = Math.max(-1.25, Math.min(1.25, angleDiff(ai.yaw, Math.atan2(q.x - p.x, q.z - p.z)))); };
+        const cv = ai.talk;
+        if (cv) {
+            ai.speaking = cv.speaker === ped;
+            if (!ai.speaking && cv.speaker && cv.speaker.mesh) lookAt(cv.speaker.mesh.position);
+        }
+        if (ai.sayT > 0) { ai.sayT -= dt; ai.speaking = true; }
+        const sd = ai.sidestep;
+        if (sd) {
+            // (the sidewalk dance: one way, the other, the first way again)
+            sd.t += dt;
+            const v = Math.cos(sd.t * 5.2) * 1.15 * dt;
+            p.x += sd.ex * v;
+            p.z += sd.ez * v;
+            if (sd.t > 1.8 || ped.state !== 'idle') ai.sidestep = null;
+        }
+        if (ai.gazeT > 0) {
+            ai.gazeT -= dt;
+            const q = ai.gazeAt || ctx.playerPos;
+            if (q) lookAt(q);
+            if (ai.gazeT <= 0 && !cv) ai.look = 0;
+        }
+    }
+
+    /** A gesture over whatever else they're doing (see _applyEmote). */
+    emote(ped, type, dur = 1.5) {
+        if (!ped || !ped.ai || ped.isDead) return;
+        ped.ai.emote = { type, t: 0, dur };
+    }
+
+    /** A scene or a person wants to say something off BARKS (npcLines.js): npcLife.js decides whether it's heard. */
+    bark(ped, kind, o) {
+        if (this.onBark) this.onBark(ped, kind, o);
+    }
+
+    /**
+     * Something frightening at (x, z): they all get away from it in the end, but not like one machine. Most flinch and look
+     * first; some freeze, cower, phone it in or get their own phone out to film it; a friend goes to the body (`other`).
+     * @param {string} kind 'gunfire' | 'friend' | 'aim' | 'walkOff' | 'body'
+     * @returns {boolean} whether it's news to them
+     */
+    startle(ped, x, z, kind = 'gunfire', other = null) {
+        if (!ped || ped.isDead || !ped.mesh || ped.isPoliceOfficer) return false;
+        if (!ped.ai) this._initAI(ped);
+        const ai = ped.ai, st = ped.state;
+        if (st === 'ragdoll' || st === 'dying' || st === 'carjacked' || st === 'held' || st === 'downed' || (ai.armed && st === 'fighting')) return false;
+        const dx = ped.mesh.position.x - x, dz = ped.mesh.position.z - z, d = Math.hypot(dx, dz) || 0.01;
+        const news = st !== 'fleeing';
+        ped.speed = 0.18;
+        ped.fleeTimer = 240;
+        ped.velocity.set((dx / d) * ped.speed, 0, (dz / d) * ped.speed);
+        ped.state = 'fleeing';
+        if (ped.net || ped.barCtl) return news;       // (their owner, or bars.js, decides how they go)
+        if (!news) {
+            // Shots this close end the filming; nobody's a tourist at 10 m
+            if (ai.react && (ai.react.kind === 'film' || ai.react.kind === 'call') && d < 10) this._endReact(ped);
+            return false;
+        }
+        const r = Math.random();
+        let R;
+        if (kind === 'friend') R = { kind: 'help', pose: 'kneelHelp', t: 8 + Math.random() * 8, target: other, barkT: 2.5 };
+        else if (kind === 'aim') R = { kind: 'surrender', pose: 'handsUp', t: 2.5 + Math.random() * 3.5 };
+        else if (kind === 'walkOff' || (kind === 'body' && r < 0.5)) { ai.fleeSpeed = 3; ped.fleeTimer = 140; R = null; }
+        else if (kind === 'body') R = { kind: 'call', pose: 'phoneEar', t: 6 + Math.random() * 7, phone: true, barkT: 1 };
+        else if (kind === 'ambulance') { ai.fleeSpeed = 1.4; R = { kind: 'call', pose: 'phoneEar', t: 7 + Math.random() * 4, phone: true, barkT: 0.6, lines: 'callAmbulance' }; }
+        else if (r < 0.14) R = { kind: 'cower', pose: 'cower', t: 4 + Math.random() * 8, barkT: 1.5 };
+        else if (r < 0.22 + (ped.style === 'student' || ped.style === 'partier' ? 0.12 : 0) && d > 10) R = { kind: 'film', pose: 'film', t: 7 + Math.random() * 10, phone: true, barkT: 2 };
+        else if (r < 0.42 && d > 8) R = { kind: 'call', pose: 'phoneEar', t: 6 + Math.random() * 7, phone: true, barkT: 1 };
+        else if (r < 0.47) R = { kind: 'freeze', pose: 'handsUp', t: 1.5 + Math.random() * 2.5 };
+        else R = { kind: 'flinch', pose: d < 22 ? 'cower' : 'stand', t: 0.25 + Math.random() * 0.5 };
+        if (R) {
+            R.x = x;
+            R.z = z;
+            if (R.phone) this.setProp(ped, 'R', 'phone', 0x111111);
+        }
+        ai.react = R;
+        return true;
+    }
+
+    /**
+     * On the phone to 911 (game.html's witnesses, witnesses.js): the phone to their ear, facing what they're reporting
+     * (`R.x` / `R.z`, kept on you), backing off if you come at them, until `on` is false (then they run). Being hit,
+     * grabbed or knocked down ends it (the react goes). @returns the react, or null if they can't
+     */
+    phoneCall(ped, on, x = 0, z = 0) {
+        if (!ped || !ped.mesh) return null;
+        if (!ped.ai) this._initAI(ped);
+        const ai = ped.ai;
+        if (!on) {
+            if (ai.react && ai.react.kind === 'call911') { this._endReact(ped); ai.fleeSpeed = 4.5; ped.fleeTimer = 240; }
+            return null;
+        }
+        if (ped.isDead || ped.net || ped.barCtl) return null;
+        const st = ped.state;
+        if (st === 'ragdoll' || st === 'dying' || st === 'carjacked' || st === 'held' || st === 'downed') return null;
+        ped.state = 'fleeing';
+        ped.fleeTimer = 240;
+        const R = { kind: 'call911', pose: 'phoneEar', t: 1e9, phone: true, x, z };
+        if (ai.react && ai.react.phone) this.setProp(ped, 'R', null);
+        ai.react = R;
+        this.setProp(ped, 'R', 'phone', 0x111111);
+        return R;
+    }
+
+    _endReact(ped) {
+        const R = ped.ai.react;
+        ped.ai.react = null;
+        if (R && R.phone) this.setProp(ped, 'R', null);
+    }
+
+    /** Busy being frightened, before running. @returns {boolean} still at it */
+    _updateReact(ped, dt) {
+        const ai = ped.ai, R = ai.react;
+        if (R.kind === 'help' && (!R.target || !R.target.mesh)) { this._endReact(ped); return false; }
+        R.t -= dt;
+        if (R.t <= 0) { this._endReact(ped); return false; }
+        const p = ped.mesh.position;
+        ai.moveSpeed = 0;
+        if (R.kind === 'call911') {
+            // on the phone: an eye on you, and away if you come at them
+            const dx = p.x - R.x, dz = p.z - R.z, d = Math.hypot(dx, dz) || 0.01;
+            if (d < 11) {
+                ai.pose = 'run';
+                this._moveTo(ped, p.x + (dx / d) * 5, p.z + (dz / d) * 5, d < 6 ? 4.6 : 2.6, dt, 0.4);
+                return true;
+            }
+            this._turnTowards(ped, Math.atan2(R.x - p.x, R.z - p.z), dt, 5);
+            ai.look = 0;
+            ai.pose = 'phoneEar';
+            return true;
+        }
+        if (R.kind === 'help') {
+            const b = R.target.mesh.position, d = Math.hypot(b.x - p.x, b.z - p.z);
+            if (d > 1) {
+                ai.pose = 'run';
+                this._moveTo(ped, b.x, b.z, 4.2, dt, 0.8);
+                return true;
+            }
+            this._turnTowards(ped, Math.atan2(b.x - p.x, b.z - p.z), dt, 6);
+        } else {
+            this._turnTowards(ped, Math.atan2(R.x - p.x, R.z - p.z), dt, 8);
+            ai.look = Math.sin(this._time * 1.1 + ai.seed) * 0.15;
+        }
+        ai.pose = R.pose;
+        if (R.barkT !== undefined && (R.barkT -= dt) <= 0) {
+            R.barkT = 5 + Math.random() * 5;
+            this.bark(ped, R.lines || (R.kind === 'help' ? 'helpVictim' : R.kind === 'cower' ? 'cower' : R.kind === 'film' ? 'film' : 'callCops'), R.lines ? { force: true } : undefined);
+        }
+        return true;
     }
 
     _wanderWithoutNav(ped, dt) {
@@ -1997,6 +2471,7 @@ export class PedestrianSystem {
         ai.path = null;
         ai.direct = null;
         ai.dodgeReact = -1;
+        if (this.onNearMiss) this.onNearMiss(ped, c.v);
         if (ai.dodgeFreeze) {
             // Rooted to the spot
             ped.fleeTimer = 45;
@@ -2048,27 +2523,31 @@ export class PedestrianSystem {
             ai.moveSpeed = 0;
             ped.state = 'walking';
             ped.speed = 0.06;
+            ai.fleeSpeed = 0;
             ai.path = null; ai.goal = null; ai.stops = null; ai.direct = null;
             return true;
         }
         const node = ai.fleePath[ai.fleeIdx];
         ai.pose = 'run';
         ped.fleeTimer = Math.max(ped.fleeTimer, 30);
-        if (this._moveTo(ped, nav.nodeX[node], nav.nodeZ[node], 6.5, dt, 0.8)) ai.fleeIdx++;
+        if (this._moveTo(ped, nav.nodeX[node], nav.nodeZ[node], ai.fleeSpeed || (ped.hp < 45 ? 3.6 : 6.5), dt, 0.8)) ai.fleeIdx++;
         ai.pose = 'run';
         return true;
     }
 
     _updateFleeing(ped, dt) {
         const ai = ped.ai;
+        if (ai.react && this._updateReact(ped, dt)) return;
         const stepScale = dt / (1 / 60);
         ped.fleeTimer -= stepScale;
         const p = ped.mesh.position;
+        // A look back over the shoulder every so often
+        ai.look = Math.sin(this._time * 0.9 + ai.seed * 3) > 0.75 ? ((ai.seed % 2) < 1 ? 1.25 : -1.25) : 0;
         // Run along the sidewalk graph (not straight through buildings)
         if (this.nav && !ai.fleeStraight && this._fleeAlongNav(ped, dt)) return;
         p.x += ped.velocity.x * stepScale;
         p.z += ped.velocity.z * stepScale;
-        p.y = ped.floorY || 0;
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
         const vlen = Math.hypot(ped.velocity.x, ped.velocity.z);
         if (vlen > 1e-4) this._turnTowards(ped, Math.atan2(ped.velocity.x, ped.velocity.z), dt, 14);
         ai.pose = vlen > 1e-4 ? 'run' : 'stand'; // (frozen in the headlights)
@@ -2076,6 +2555,7 @@ export class PedestrianSystem {
         if (ped.fleeTimer <= 0) {
             ped.state = 'walking';
             ped.speed = 0.06;
+            ai.fleeSpeed = 0;
             ai.path = null;
             ai.goal = null;
             ai.stops = null;
@@ -2158,7 +2638,7 @@ export class PedestrianSystem {
             return;
         }
         const yaw = nav.seatYaw[seat];
-        ped.mesh.position.set(nav.seatX[seat] - Math.sin(yaw) * 0.1, 0, nav.seatZ[seat] - Math.cos(yaw) * 0.1);
+        ped.mesh.position.set(nav.seatX[seat] - Math.sin(yaw) * 0.1, this.groundAt(nav.seatX[seat] - Math.sin(yaw) * 0.1, nav.seatZ[seat] - Math.cos(yaw) * 0.1), nav.seatZ[seat] - Math.cos(yaw) * 0.1);
         ai.yaw = yaw;
         ped.mesh.rotation.set(0, yaw, 0);
         ai.seat = seat;
@@ -2394,6 +2874,7 @@ export class PedestrianSystem {
                 if (d < 0.7 && d > 1e-4) {
                     pa.x += (dx / d) * (0.7 - d);
                     pa.z += (dz / d) * (0.7 - d);
+                    if (this.onBumped) this.onBumped(a);
                 }
             }
         }
@@ -2429,7 +2910,7 @@ export class PedestrianSystem {
         const pinned = ped.state === 'held' && ai.held && (ai.held.mode === 'pin' || ai.held.mode === 'mount');
         if (hit.move) this.bruiseFace(ped, pinned ? 1 : 0.5);
         // Stagger back along the punch over a moment (not when lying down, or held against a wall)
-        const power = { jab: 0.6, cross: 1, hook: 1.1, uppercut: 1.2, stomp: 0 }[hit.move] ?? 1;
+        const power = { jab: 0.6, cross: 1, hook: 1.1, uppercut: 1.2, stomp: 0, haymaker: 1.6 }[hit.move] ?? 1;
         if (!grounded && ped.state !== 'held') {
             ai.shoveX = hit.dirX * 1.8 * power;
             ai.shoveZ = hit.dirZ * 1.8 * power;
@@ -2453,6 +2934,7 @@ export class PedestrianSystem {
             return { knockedOut: true, pinned };
         }
         if (ped.isPoliceOfficer) return { knockedOut: false };
+        if (this.onHurt) this.onHurt(ped, 'punch');
         if (grounded) {
             ai.downT = Math.max(ai.downT || 0, 1.2) + 0.5; // kept down by the beating
             ai.getUp = 0;
@@ -2491,7 +2973,7 @@ export class PedestrianSystem {
         const p = ped.mesh.position;
         const dx = pp.x - p.x, dz = pp.z - p.z;
         const dist = Math.hypot(dx, dz);
-        if (dist > 18 || ai.fightTime > 45) {
+        if (dist > (ai.armed ? 45 : 18) || ai.fightTime > 45) {
             // Lost interest
             ped.state = 'walking';
             ai.punching = 0;
@@ -2499,6 +2981,7 @@ export class PedestrianSystem {
         }
         this._turnTowards(ped, Math.atan2(dx, dz), dt, 10);
         ai.look = 0;
+        if (ai.armed) { this._fightArmed(ped, dt, ctx, dx, dz, dist); return; }
         if (dist > 1.05 && ai.punching <= 0) {
             // Close the distance, guard up
             const step = Math.min(dist - 1.0, 2.6 * dt);
@@ -2510,7 +2993,7 @@ export class PedestrianSystem {
             ai.moveSpeed = 0;
             ai.pose = 'fight';
         }
-        p.y = ped.floorY || 0;
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
 
         // Throw punches: wind up, strike, recover
         ai.punchCd -= dt;
@@ -2530,6 +3013,65 @@ export class PedestrianSystem {
                 ai.punchCd = (0.6 + Math.random() * 1.0) * (ai.punchSlow || 1);
             }
         }
+    }
+
+    /** Pulls a gun: a pistol in the right hand, and from here they shoot instead of swing (ai.armed). */
+    drawGun(ped) {
+        const rig = ped.mesh && ped.mesh.userData.rig;
+        if (!rig || !this.renderer.meshes.pistol) return false;
+        if (!ped.ai) this._initAI(ped);
+        const ai = ped.ai;
+        if (!ai.armed) rig.bindings.push({ part: 'pistol', joint: rig.handR, color: new THREE.Color(0x1e1e1e) });
+        this._releaseActivity(ped);
+        ai.armed = true;
+        ai.path = null;
+        ai.direct = null;
+        ai.punching = 0;
+        ai.fightTime = 0;
+        ai.fireCd = 0.7 + Math.random() * 0.6;
+        ai.strafe = Math.random() < 0.5 ? -1 : 1;
+        ped.state = 'fighting';
+        return true;
+    }
+
+    /** Sets someone running from where they stand. */
+    scare(ped) {
+        if (!ped || ped.isDead || !ped.mesh) return;
+        if (!ped.ai) this._initAI(ped);
+        this._releaseActivity(ped);
+        ped.ai.path = null;
+        ped.ai.direct = null;
+        ped.ai.punching = 0;
+        ped.ai.fleePath = null;
+        ped.ai.fleePlanned = false;
+        ped.fleeTimer = 480;
+        ped.state = 'fleeing';
+        if (ped.barCtl && ped.barCtl.onPanic) ped.barCtl.onPanic(ped);
+    }
+
+    /** Keeps their distance, sidesteps and fires. */
+    _fightArmed(ped, dt, ctx, dx, dz, dist) {
+        const ai = ped.ai, p = ped.mesh.position, ux = dx / (dist || 1), uz = dz / (dist || 1);
+        const want = dist > 13 ? 1 : dist < 5 ? -1 : 0, speed = want ? 2.8 : 1.1;
+        if (Math.random() < dt * 0.4) ai.strafe = -ai.strafe;
+        const mx = ux * want + (want ? 0 : -uz * ai.strafe), mz = uz * want + (want ? 0 : ux * ai.strafe);
+        p.x += mx * speed * dt;
+        p.z += mz * speed * dt;
+        ai.moveSpeed = speed;
+        ai.pose = 'walk';
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
+        ai.fireCd -= dt;
+        if (ai.fireCd <= 0 && ai.flinch < 0.3) {
+            ai.fireCd = 0.55 + Math.random() * 1.1;
+            if (typeof ctx.onPedFire === 'function') ctx.onPedFire(ped);
+        }
+    }
+
+    _poseArmed(ped) {
+        const rig = ped.mesh.userData.rig;
+        if (!rig) return;
+        rig.shoulderR.rotation.set(-1.52, 0, 0.18);
+        rig.elbowR.rotation.set(0, 0, 0);
     }
 
     // --------------------------------------------------------------------------------------------
@@ -2571,7 +3113,7 @@ export class PedestrianSystem {
             p.x += ai.fallDX * k * dt * 1.6;
             p.z += ai.fallDZ * k * dt * 1.6;
         }
-        p.y = ped.floorY || 0;
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
         ai.pose = 'downed';
         if (ai.getUp > 0) {
             ai.getUp += dt / 1.1;
@@ -2626,7 +3168,7 @@ export class PedestrianSystem {
         H.moving += (Math.min(1, moved / Math.max(dt, 1e-3) / 3) - H.moving) * Math.min(1, dt * 8);
         p.x = x;
         p.z = z;
-        p.y = ped.floorY || 0;
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
         ped.ai.yaw = yaw;
         H.mode = mode;
         if (mode === 'pin' || mode === 'neck') H.lying = false;
@@ -2723,6 +3265,7 @@ export class PedestrianSystem {
 
     /** A point-blank shot to the head: there's not much head left (they're killed separately). */
     goreHead(ped) {
+        if (this.onDeath) this.onDeath(ped, { head: true });
         const rig = ped && ped.mesh && ped.mesh.userData.rig;
         if (!rig || !rig.bindings || !rig.neck || ped.headGone) return;
         ped.headGone = true;
@@ -2854,7 +3397,7 @@ export class PedestrianSystem {
         ped.ragdollFace = face;
         ped.ragdollQuat.copy(q);
         ped.ragdollCom.set(0, 1.0, 0).applyQuaternion(q).add(ped.mesh.position);
-        ped.ragdollCom.y = (ped.floorY || 0) + 0.25;
+        ped.ragdollCom.y = (ped.floorY || this.groundAt(ped.ragdollCom.x, ped.ragdollCom.z)) + 0.25;
         ped.ragdollVel.set((hit.dirX || 0) * 0.15, 0, (hit.dirZ || 0) * 0.15);
         ped.ragdollAngVel.set(0, 0, 0);
         const rig = ped.mesh.userData.rig;
@@ -3332,6 +3875,7 @@ export class PedestrianSystem {
         ped.isDead = true;
         ped.hp = 0;
         ped.shotDeath = true;
+        if (this.onDeath) this.onDeath(ped, hit);
         ped.ai.deadPosed = false;
         ped.ai.moveSpeed = 0;
         const D = this._makeDeath(ped, hit, hit.explosive ? 'blast' : 'shot');
@@ -3354,6 +3898,7 @@ export class PedestrianSystem {
         if (!ped || !ped.mesh || !ped.mesh.userData.rig) return;
         if (!ped.ai) this._initAI(ped);
         this._releaseActivity(ped);
+        if (this.onDeath) this.onDeath(ped, { impact: true });
         const D = this._makeDeath(ped, { dirX, dirZ, y: ped.mesh.position.y + 1.1 }, 'impact');
         D.prof.flail = Math.min(1.8, 0.6 + impactSpeed * 0.06) * (0.7 + Math.random() * 0.6);
         this._prepareFallPose(D);
@@ -3411,7 +3956,7 @@ export class PedestrianSystem {
         D.stepPhase += Math.hypot(D.vx, D.vz) * dt * 9;
         ped.mesh.position.x += D.vx * dt;
         ped.mesh.position.z += D.vz * dt;
-        ped.mesh.position.y = ped.floorY || 0;
+        ped.mesh.position.y = ped.floorY || this.groundAt(ped.mesh.position.x, ped.mesh.position.z);
         ped.ai.yaw += D.spin * dt;
         ped.mesh.rotation.set(0, ped.ai.yaw, 0);
 
@@ -3472,7 +4017,7 @@ export class PedestrianSystem {
         if (!D || D.done || !ped.mesh.userData.rig) return;
         D.t += dt;
         const since = D.t - D.fallT;
-        const airborne = ped.state === 'ragdoll' && ped.ragdollCom && ped.ragdollCom.y > 0.55 && !ped.ragdollContact;
+        const airborne = ped.state === 'ragdoll' && ped.ragdollCom && ped.ragdollCom.y - (ped.floorY || this.groundAt(ped.ragdollCom.x, ped.ragdollCom.z)) > 0.55 && !ped.ragdollContact;
         D.air = airborne;
         let agitation = D.prof.flail * (airborne ? 1 : 0.3) * Math.exp(-since * 0.9);
         if (ped.state === 'dead') {
@@ -3508,7 +4053,29 @@ export class PedestrianSystem {
         const rig = ped.mesh.userData.rig;
         if (!rig) return;
         const ai = ped.ai;
+        // (a pose 30 m off can wait a frame or two; the same beat as the drawing's)
+        const C = this._lastCtx && this._lastCtx.center;
+        if (C && !ped.isPoliceOfficer) {
+            const ex = ped.mesh.position.x - C.x, ez = ped.mesh.position.z - C.z, e2 = ex * ex + ez * ez;
+            if (e2 > 900 && (((this._animBeat = (this._animBeat || 0) + 1) + (ped.index | 0) * 3) % (e2 > 4900 ? 6 : 3))) return;
+        }
         const t = this._time + ai.seed;
+
+        // Changing what they're doing: blends from the pose they were in, rather than snapping
+        const xfKey = ai.pose === 'walk' || ai.pose === 'run' ? (ai.moveSpeed > 0.05 ? ai.pose : 'stand') : ai.pose;
+        if (xfKey !== ai.xfKey) {
+            if (ai.xfKey !== undefined && xfKey !== 'downed' && xfKey !== 'held') {
+                const snap = ai.xfSnap || (ai.xfSnap = new Float32Array(XF_JOINTS.length * 3 + 2));
+                for (let i = 0; i < XF_JOINTS.length; i++) {
+                    const r = rig[XF_JOINTS[i]].rotation;
+                    snap[i * 3] = r.x; snap[i * 3 + 1] = r.y; snap[i * 3 + 2] = r.z;
+                }
+                snap[XF_JOINTS.length * 3] = rig.body.position.y;
+                snap[XF_JOINTS.length * 3 + 1] = rig.body.position.z;
+                ai.xf = 0;
+            } else ai.xf = 1;
+            ai.xfKey = xfKey;
+        }
 
         // Neutral
         rig.body.position.set(0, 0, 0);
@@ -3539,24 +4106,56 @@ export class PedestrianSystem {
             ped.walkPhase = ai.phase;
             const s = Math.sin(ai.phase);
             const c = Math.cos(ai.phase);
-            const amp = run ? 0.85 : 0.5 * Math.min(1.2, ai.moveSpeed / 1.3);
+            const G = ai.gait;
+            const amp = (run ? 0.85 : 0.5 * Math.min(1.2, ai.moveSpeed / 1.3)) * G.amp;
+            const limp = ped.hp < 55 ? 1 - ped.hp / 110 : 0;
             rig.legL.rotation.x = -s * amp;
-            rig.legR.rotation.x = s * amp;
+            rig.legR.rotation.x = s * amp * (1 - limp);
             // Knees bend as each leg swings through
             rig.kneeL.rotation.x = Math.max(0, c) * amp * 1.3 + 0.05;
-            rig.kneeR.rotation.x = Math.max(0, -c) * amp * 1.3 + 0.05;
-            rig.shoulderL.rotation.x = s * amp * 0.75;
-            rig.shoulderR.rotation.x = -s * amp * 0.75;
-            const elbow = run ? -1.35 : -0.25;
-            rig.elbowL.rotation.x = elbow;
-            rig.elbowR.rotation.x = elbow;
-            rig.body.position.y = Math.abs(c) * (run ? 0.06 : 0.03);
-            rig.torso.rotation.x = run ? 0.18 : 0.04;
-            rig.torso.rotation.y = s * (run ? 0.12 : 0.06);
+            rig.kneeR.rotation.x = Math.max(0, -c) * amp * 1.3 * (1 - limp * 0.7) + 0.05;
+            rig.shoulderL.rotation.x = s * amp * 0.75 * G.swing;
+            rig.shoulderR.rotation.x = -s * amp * 0.75 * G.swing;
+            const elbow = run ? -1.35 : -0.25 - 0.2 * Math.max(0, G.swing - 1);
+            rig.elbowL.rotation.x = elbow + c * 0.1 * G.swing;
+            rig.elbowR.rotation.x = elbow - c * 0.1 * G.swing;
+            rig.body.position.y = Math.abs(c) * (run ? 0.06 : 0.03) * G.bounce;
+            // Hips roll over the standing foot, the shoulders turn against them
+            rig.body.rotation.z = s * G.sway + (limp ? c * limp * 0.09 : 0);
+            rig.body.rotation.y = -s * (run ? 0.1 : 0.06);
+            rig.torso.rotation.x = (run ? 0.18 : 0.04) + G.hunch;
+            rig.torso.rotation.y = s * (run ? 0.24 : 0.13);
+            rig.torso.rotation.z = -s * G.sway * 0.6;
+            headPitch = c * 0.012 * G.bounce;
+            // Lean into a turn
+            const dy = angleDiff(ai.xfYaw === undefined ? ai.yaw : ai.xfYaw, ai.yaw);
+            ai.xfYaw = ai.yaw;
+            if (dt > 0) rig.body.rotation.z += Math.max(-0.14, Math.min(0.14, (dy / dt) * (run ? 0.07 : 0.03)));
+            if (ped.state === 'fleeing' && run) {
+                // Running for their life, not jogging: arms everywhere, some with their hands over their heads
+                if ((ai.seed % 3) < 1) {
+                    rig.shoulderL.rotation.set(-2.5, 0, -0.75);
+                    rig.shoulderR.rotation.set(-2.5, 0, 0.75);
+                    rig.elbowL.rotation.x = rig.elbowR.rotation.x = -2.1;
+                } else {
+                    rig.shoulderL.rotation.z = 0.3 + Math.sin(t * 5.3) * 0.18;
+                    rig.shoulderR.rotation.z = -0.3 + Math.sin(t * 6.1) * 0.18;
+                }
+                rig.torso.rotation.x += 0.1;
+            }
+            if (limp > 0 && ped.state !== 'fighting') {
+                // A hand clamped to the hurt side
+                rig.shoulderL.rotation.set(-0.35, 0, -0.25);
+                rig.elbowL.rotation.x = -1.9;
+            }
+            if (ai.speaking && !run) {
+                rig.shoulderR.rotation.x = -0.5 + Math.sin(t * 3.3) * 0.2;
+                rig.elbowR.rotation.x = -1.1 + Math.sin(t * 4.7) * 0.25;
+            }
             if (ai.phone && !run) {
                 rig.shoulderR.rotation.set(-0.55, 0, 0.1);
                 rig.elbowR.rotation.x = -1.35;
-                headPitch = 0.4;
+                headPitch += 0.4;
             }
         } else if (pose === 'fight') {
             // Boxing guard with a little bounce; one arm snaps out on a punch
@@ -3626,7 +4225,14 @@ export class PedestrianSystem {
             rig.torso.rotation.z = -Math.sin(t * 0.6) * 0.02;
             rig.shoulderL.rotation.x = Math.sin(t * 1.1) * 0.03;
             rig.shoulderR.rotation.x = -Math.sin(t * 1.1) * 0.03;
-            if (pose === 'talk' && ai.speaking) {
+            // Weight going from foot to foot
+            const w = Math.sin(t * 0.33);
+            rig.body.position.y = -Math.abs(w) * 0.008;
+            rig.legL.rotation.x = 0.03 * w;
+            rig.kneeL.rotation.x = Math.max(0, w) * 0.09;
+            rig.legR.rotation.x = -0.03 * w;
+            rig.kneeR.rotation.x = Math.max(0, -w) * 0.09;
+            if ((pose === 'talk' || pose === 'stand') && ai.speaking) {
                 rig.shoulderR.rotation.x = -0.55 + Math.sin(t * 3.3) * 0.25;
                 rig.elbowR.rotation.x = -1.05 + Math.sin(t * 4.7) * 0.3;
                 rig.shoulderL.rotation.x = -0.25 + Math.sin(t * 2.1 + 1) * 0.15;
@@ -3643,13 +4249,21 @@ export class PedestrianSystem {
                 headPitch = 0.4;
             }
             if (pose === 'talk' && !ai.speaking) headPitch += Math.max(0, Math.sin(t * 1.3)) * 0.05;
+            // Nobody stands perfectly still for long
+            if (!ai.emote && ped.state !== 'fleeing' && (ai.fidgetT -= dt) <= 0) {
+                ai.fidgetT = 7 + Math.random() * 16;
+                this.emote(ped, FIDGETS[Math.floor(Math.random() * FIDGETS.length)], 1.4 + Math.random() * 1.8);
+            }
         }
         // Dog leashes, shopping bags, drinks, stoops, staggers, handcuffs...
         if (custom === null) headPitch += this.scenes.overlay(ped, rig, t);
 
+        if (ai.emote) headPitch += this._applyEmote(ped, rig, t, dt, pose);
+
         // Getting punched: the reaction depends on the blow. Hooks whip the head round, uppercuts snap
         // it back, jabs just jolt it; the heavy ones buckle the knees and throw the arms out
-        let whip = 0;
+        let whip = ai.emoteYaw || 0;
+        ai.emoteYaw = 0;
         if (ai.flinch > 0) {
             ai.flinch = Math.max(0, ai.flinch - dt * 3.2);
             // fast out, slow back
@@ -3667,6 +4281,13 @@ export class PedestrianSystem {
                 headPitch -= 1.0 * f;
                 rig.torso.rotation.x -= 0.45 * f;
                 rig.body.position.y += 0.04 * f;
+            } else if (mv === 'haymaker') {
+                // a haymaker: the head snaps round and back, the whole body reels
+                whip = sd * 1.0 * f;
+                headPitch -= 0.7 * f;
+                rig.torso.rotation.y += sd * 0.45 * f;
+                rig.torso.rotation.x -= 0.4 * f;
+                rig.body.rotation.z += sd * 0.12 * f;
             } else if (mv === 'jab') {
                 headPitch -= 0.38 * f;
                 rig.torso.rotation.x -= 0.12 * f;
@@ -3691,9 +4312,136 @@ export class PedestrianSystem {
         const lookBase = lookNow - (ai.lastWhip || 0);
         rig.neck.rotation.set(headPitch, lookBase + (ai.look - lookBase) * Math.min(1, dt * 5) + whip, 0);
         ai.lastWhip = whip;
+        if (ai.xf < 1) {
+            ai.xf = Math.min(1, ai.xf + dt / XF_TIME);
+            const k = ai.xf * ai.xf * (3 - 2 * ai.xf), snap = ai.xfSnap;
+            for (let i = 0; i < XF_JOINTS.length; i++) {
+                const r = rig[XF_JOINTS[i]].rotation;
+                r.set(snap[i * 3] + (r.x - snap[i * 3]) * k, snap[i * 3 + 1] + (r.y - snap[i * 3 + 1]) * k, snap[i * 3 + 2] + (r.z - snap[i * 3 + 2]) * k);
+            }
+            const n = XF_JOINTS.length * 3;
+            rig.body.position.y = snap[n] + (rig.body.position.y - snap[n]) * k;
+            rig.body.position.z = snap[n + 1] + (rig.body.position.z - snap[n + 1]) * k;
+        }
         // Keep the body facing its heading (ragdoll/kill code may have touched the root)
         ped.mesh.rotation.set(0, ai.yaw, 0);
-        if (ped.state !== 'sitting' && pose !== 'sit') ped.mesh.position.y = ped.floorY || 0;
+        if (ped.state !== 'sitting' && pose !== 'sit') ped.mesh.position.y = ped.floorY || this.groundAt(ped.mesh.position.x, ped.mesh.position.z);
+    }
+
+    /**
+     * A gesture laid over the arms and head of whatever they're doing, easing in and out. @returns extra head pitch
+     * (a head shake goes in ai.emoteYaw). Lying and kneeling poses have their arms spoken for.
+     */
+    _applyEmote(ped, rig, t, dt, pose) {
+        const ai = ped.ai, E = ai.emote;
+        E.t += dt;
+        if (E.t >= E.dur) { ai.emote = null; return 0; }
+        if (pose === 'downed' || pose === 'held' || pose === 'kneel' || pose === 'cuff' || pose === 'lieBack' || pose === 'lieBackArms' || pose === 'lieFront' || pose === 'lieSide') return 0;
+        const k = Math.min(1, E.t / 0.18, (E.dur - E.t) / 0.22), u = E.t;
+        const arm = (sh, el, x, z, e) => {
+            const r = sh.rotation;
+            r.set(r.x + (x - r.x) * k, r.y * (1 - k), r.z + (z - r.z) * k);
+            el.rotation.x += (e - el.rotation.x) * k;
+        };
+        const R = (x, z, e) => arm(rig.shoulderR, rig.elbowR, x, z, e);
+        const L = (x, z, e) => arm(rig.shoulderL, rig.elbowL, x, z, e);
+        switch (E.type) {
+            case 'wave': R(-2.6, -0.5 + Math.sin(u * 9) * 0.3, -0.7); return -0.05 * k;
+            case 'nod': return Math.sin(u * 7) * 0.16 * k;
+            case 'shake': ai.emoteYaw = Math.sin(u * 8) * 0.28 * k; return 0;
+            case 'laugh': {
+                const b = Math.sin(u * 14);
+                L(-0.6, -0.1, -1.5);
+                rig.torso.rotation.x += (-0.1 + b * 0.05) * k;
+                return (-0.2 + b * 0.06) * k;
+            }
+            case 'shrug': L(-0.2, 0.4, -1.6); R(-0.2, -0.4, -1.6); return 0.05 * k;
+            case 'facepalm': R(-1.1, 0.45, -2.4); return 0.4 * k;
+            case 'handsHead': L(-2.4, -0.85, -2.2); R(-2.4, 0.85, -2.2); return 0.05 * k;
+            case 'coverMouth': R(-0.9, 0.5, -2.4); L(-0.5, -0.15, -1.3); rig.torso.rotation.x -= 0.1 * k; return 0.15 * k;
+            case 'point': R(-1.5, 0.05, -0.1); return 0;
+            case 'fist': R(-2.3 + Math.sin(u * 10) * 0.2, -0.2, -1.2 + Math.sin(u * 10) * 0.25); rig.torso.rotation.x += 0.06 * k; return -0.05 * k;
+            case 'clap': {
+                const c = Math.sin(u * 13);
+                L(-1, -0.3 - c * 0.18, -1.4);
+                R(-1, 0.3 + c * 0.18, -1.4);
+                return 0;
+            }
+            case 'cheer': {
+                const b = Math.abs(Math.sin(u * 7));
+                L(-2.75 + b * 0.3, 0.4, -0.35);
+                R(-2.75 + b * 0.3, -0.4, -0.35);
+                rig.body.position.y += b * 0.05 * k;
+                return -0.15 * k;
+            }
+            case 'handsUp': L(-2.3, 0.65, -0.8); R(-2.3, -0.65, -0.8); return 0.05 * k;
+            case 'film': R(-1.45, 0.25, -0.55); L(-1.2, -0.35, -0.9); return 0.05 * k;
+            case 'crossArms': L(-0.45, -0.3, -1.55); R(-0.45, 0.3, -1.55); return 0;
+            case 'scratch': R(-1, 0.6, -2.5 + Math.sin(u * 14) * 0.1); return 0.1 * k;
+            case 'watch': L(-0.9, -0.25, -1.7); return 0.4 * k;
+            case 'stretchUp': L(-3, -0.12, -0.2); R(-3, 0.12, -0.2); rig.torso.rotation.x -= 0.12 * k; return -0.2 * k;
+            case 'handsHips': L(0.25, 0.42, -1.55); R(0.25, -0.42, -1.55); return 0;
+            case 'lookBack': ai.emoteYaw = 1.05 * k * ((ai.seed % 2) < 1 ? 1 : -1); rig.torso.rotation.y += 0.25 * k * ((ai.seed % 2) < 1 ? 1 : -1); return 0;
+            case 'phoneCheck': R(-0.55, 0.1, -1.35); return 0.4 * k;
+            case 'yawn': R(-0.9, 0.45, -2.35); return -0.25 * k;
+            case 'stumble': {
+                // Catching themselves: pitched forward, arms out
+                const f = Math.sin(u * 16);
+                L(-1.5 + f * 0.5, 0.7, -0.4);
+                R(-1.5 - f * 0.5, -0.7, -0.4);
+                rig.torso.rotation.x += 0.5 * k;
+                rig.legR.rotation.x += -0.5 * k;
+                rig.kneeR.rotation.x += 0.5 * k;
+                rig.body.position.y -= 0.06 * k;
+                return 0.15 * k;
+            }
+            case 'sneeze': {
+                // A breath in, head back, then the whole top half goes
+                const hit = u < 0.5 ? -0.3 : 0.5 * Math.max(0, 1 - (u - 0.5) * 3);
+                R(-0.9, 0.5, -2.35);
+                rig.torso.rotation.x += hit * k;
+                return hit * k;
+            }
+            case 'patPockets': {
+                const a = Math.sin(u * 5), b = Math.sin(u * 7 + 1);
+                L(0.1 + a * 0.15, 0.1, -0.5 - Math.max(0, a) * 0.5);
+                R(0.1 + b * 0.15, -0.1, -0.5 - Math.max(0, b) * 0.5);
+                return 0.35 * k;
+            }
+            case 'duck': L(-2.4, -0.8, -2.2); R(-2.4, 0.8, -2.2); rig.body.position.y -= 0.35 * k; rig.kneeL.rotation.x += 1 * k; rig.kneeR.rotation.x += 1 * k; rig.legL.rotation.x -= 0.55 * k; rig.legR.rotation.x -= 0.55 * k; rig.torso.rotation.x += 0.35 * k; return 0.3 * k;
+            case 'bob': {
+                // Nodding along to your radio
+                const b = Math.abs(Math.sin(u * 5.2));
+                rig.body.position.y -= b * 0.03 * k;
+                rig.kneeL.rotation.x += b * 0.12 * k;
+                rig.kneeR.rotation.x += b * 0.12 * k;
+                L(-0.7, -0.1, -1.5);
+                return (b * 0.2 - 0.05) * k;
+            }
+            case 'lookUp': return -0.65 * k;
+            // ---- With someone else (npcActs.js) and on their own
+            case 'highFive': R(-2.75, -0.25, -0.3); return -0.1 * k;
+            case 'handshake': R(-0.85, 0.1, -0.55 + Math.sin(u * 9) * 0.12); return 0.05 * k;
+            case 'hug': L(-1.4, -0.3, -0.45); R(-1.4, 0.3, -0.45); rig.torso.rotation.x += 0.15 * k; return 0.05 * k;
+            case 'thumbsUp': R(-1.2, -0.2, -1.6); return 0;
+            case 'salute': R(-1.9, -0.55, -2.45); return -0.05 * k;
+            case 'flex': L(-1.55, 1.3, -2.1); R(-1.55, -1.3, -2.1); return -0.05 * k;
+            case 'bow': rig.torso.rotation.x += 0.7 * k; L(-0.2, 0.1, -0.2); R(-0.6, 0.1, -1.4); return 0.4 * k;
+            case 'airGuitar': {
+                const s = Math.sin(u * 14);
+                L(-1.05, 0.4, -1.3 + Math.sin(u * 3) * 0.15);
+                R(-0.5, 0.12, -1.5 + s * 0.35);
+                rig.torso.rotation.x -= 0.15 * k;
+                return -0.25 * k;
+            }
+            case 'fan': R(-1.25, 0.25, -2.0 + Math.sin(u * 16) * 0.35); return -0.1 * k;
+            case 'swat': R(-1.8 + Math.sin(u * 9) * 0.6, -0.35, -0.5); L(-0.6 + Math.cos(u * 8) * 0.4, 0.2, -1.2); return Math.sin(u * 5) * 0.2 * k;
+            case 'shiver': L(-0.45, -0.3, -1.55); R(-0.45, 0.3, -1.55); rig.body.rotation.z += Math.sin(u * 42) * 0.025 * k; return 0.1 * k;
+            case 'beckon': R(-1.3, -0.2, -1.0 + Math.sin(u * 8) * 0.5); return 0;
+            case 'dab': L(-2.3, 0.95, -0.15); R(-1.5, 0.55, -2.4); return 0.35 * k;
+            case 'peace': R(-2.2, -0.5, -1.2); return -0.05 * k;
+            default: return 0;
+        }
     }
 
     // --------------------------------------------------------------------------------------------
@@ -3798,7 +4546,7 @@ export class PedestrianSystem {
         const minR = initial ? 0 : PED_CONFIG.SPAWN_MIN;
         const maxR = PED_CONFIG.SPAWN_MAX;
         const streetHere = Object.keys(here.def.day.street).length + Object.keys(here.def.night.street).length;
-        const targetStreet = streetHere ? Math.round(PED_CONFIG.STREET_SCENE_PEOPLE * scale * density * coverage * (0.3 + 0.7 * night)) : 0;
+        const targetStreet = streetHere ? Math.round(PED_CONFIG.STREET_SCENE_PEOPLE * scale * density * coverage * (0.55 + 0.45 * night)) : 0;
 
         // Sitters on benches, lawn chairs and café patios
         if (sitters < targetSitters && budget > 0) {
@@ -3859,7 +4607,7 @@ export class PedestrianSystem {
                 const style = pickWeighted(table.looks) || 'adult';
                 scenePeople += this.scenes.spawnStreet(what, n, style, {
                     arrests: !!table.arrests,
-                    sit: district.type === 'PARKING',
+                    sit: !!table.sitOut,
                     doorKinds: [DOOR_KIND.BAR]
                 });
                 budget--;
@@ -3992,7 +4740,7 @@ export class PedestrianSystem {
                 p.z += (-side * sin * 1.4 + cos * 1.8) * k * dt;
             }
         }
-        p.y = ped.floorY || 0;
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
         ped.mesh.rotation.set(0, ai.yaw, 0);
 
         // ---- Pose: seated → ducking out of the door frame → standing ----
@@ -4088,7 +4836,7 @@ export class PedestrianSystem {
         const node = this.nav.nearestWalkNode(x, z, 80);
         if (node < 0) return null;
         const ped = this._spawnWalker(node, style, lookSeed);
-        ped.mesh.position.set(x, 0, z);
+        ped.mesh.position.set(x, this.groundAt(x, z), z);
         return ped;
     }
 
@@ -4121,7 +4869,7 @@ export class PedestrianSystem {
         for (let i = 0; i < g.members.length; i++) {
             const ped = g.members[i];
             const slot = this._slotPosition(g, i);
-            ped.mesh.position.set(slot.x, 0, slot.z);
+            ped.mesh.position.set(slot.x, this.groundAt(slot.x, slot.z), slot.z);
             ped.ai.yaw = Math.atan2(g.x - slot.x, g.z - slot.z);
             ped.mesh.rotation.set(0, ped.ai.yaw, 0);
             ped.state = 'hanging_out';

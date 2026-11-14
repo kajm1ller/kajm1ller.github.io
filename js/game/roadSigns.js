@@ -149,6 +149,9 @@ function doNotEnterTexture() {
     });
 }
 
+// The sign being built, if any: its instances are recorded on it (so a car can knock the whole sign over: knockSigns.js)
+let _sign = null;
+
 /** Collects instance transforms for one mesh kind, then builds the InstancedMesh. */
 class Batch {
     constructor(geometry, material, { castShadow = true } = {}) {
@@ -163,6 +166,7 @@ class Batch {
         _q.setFromEuler(_e);
         _m.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz));
         this.matrices.push(_m.clone());
+        if (_sign) _sign.parts.push({ batch: this, index: this.matrices.length - 1 });
         return this.matrices.length - 1;
     }
 
@@ -170,6 +174,7 @@ class Batch {
         if (this.matrices.length === 0) return null;
         const mesh = new THREE.InstancedMesh(this.geometry, this.material, this.matrices.length);
         mesh.name = name;
+        this.mesh = mesh;
         for (let i = 0; i < this.matrices.length; i++) mesh.setMatrixAt(i, this.matrices[i]);
         mesh.instanceMatrix.needsUpdate = true;
         mesh.castShadow = this.castShadow;
@@ -189,6 +194,8 @@ export class RoadSigns {
         this.net = net;
         this.edits = edits;       // roadSignEdits.json: { 'kind:x,z': { dx, dz, dyaw, deleted } } from the map editor
         this.entities = [];       // every placed sign, for the map editor
+        /** Signs a car can knock over: { posts: [...], signals: [...] }, each { x, z, kind, parts: [{ mesh, index }] } */
+        this.knockable = { posts: [], signals: [] };
         this.group = new THREE.Group();
         this.group.name = 'road_signs';
         this.heads = [];          // { ctrl, group, lamp } lamp = index of the head's red lamp
@@ -276,6 +283,8 @@ export class RoadSigns {
             return out;
         };
         const turned = (nx, nz, r) => [nx * Math.cos(r) + nz * Math.sin(r), -nx * Math.sin(r) + nz * Math.cos(r)];
+        const open = (list, kind, x, z) => { _sign = { x, z, kind, parts: [] }; list.push(_sign); };
+        const close = () => { _sign = null; };
 
         // ---- Traffic signals ----
         const signalJunctions = new Set();
@@ -315,6 +324,7 @@ export class RoadSigns {
             }
             // Pole, mast arm out over the lane, head hanging from the arm
             const armLen = Math.hypot(headX - poleX, headZ - poleZ);
+            open(this.knockable.signals, 'signal', poleX, poleZ);
             poles.add(poleX, 0, poleZ, 0, 1, 6.2, 1);
             arms.add(poleX, 5.75, poleZ, Math.atan2(-(headZ - poleZ), headX - poleX), Math.max(0.5, armLen + 0.2), 1, 1);
             const hy = 5.05;
@@ -328,6 +338,7 @@ export class RoadSigns {
                 visors.add(headX + fx * 0.25, ly + 0.02, headZ + fz * 0.25, yaw);
                 if (k === 0) red = idx;
             }
+            close();
             this.heads.push({ ctrl, group: piece.signalGroup, lamp: red, state: -1 });
             this.counts.signalHeads++;
         }
@@ -340,9 +351,11 @@ export class RoadSigns {
             const ed = edited('stop', curb.x, curb.z);
             if (ed.deleted) continue;
             const [nx, nz] = turned(-curb.dx, -curb.dz, ed.dyaw);
+            open(this.knockable.posts, 'stop', ed.x, ed.z);
             posts.add(ed.x, 0, ed.z, 0, 1, 2.55, 1);
             signOnPost(stops, stopBacks, ed.x, ed.z, nx, nz, 2.25);
             if (piece.junction.control === 'allway') signOnPost(allWay, plaqueBacks, ed.x, ed.z, nx, nz, 1.72);
+            close();
             this.counts.stop++;
         }
 
@@ -366,8 +379,10 @@ export class RoadSigns {
                 batch = new Batch(speedGeo, face(speedTexture(mph)));
                 speedBatches.set(mph, batch);
             }
+            open(this.knockable.posts, 'speed', ed.x, ed.z);
             posts.add(ed.x, 0, ed.z, 0, 1, 2.5, 1);
             signOnPost(batch, speedBacks, ed.x, ed.z, ...turned(-curb.dx, -curb.dz, ed.dyaw), 2.1);
+            close();
             this.counts.speed++;
         }
 
@@ -380,6 +395,7 @@ export class RoadSigns {
                 this._curb(piece, 3.0, curb);
                 const ed = edited('oneway', curb.x, curb.z);
                 const [rx, rz] = turned(-curb.dz, curb.dx, ed.dyaw);
+                if (!ed.deleted) open(this.knockable.posts, 'oneway', ed.x, ed.z);
                 if (!ed.deleted) posts.add(ed.x, 0, ed.z, 0, 1, 2.6, 1);
                 // Seen from the road (looking outward) travel runs to the viewer's left; from the
                 // sidewalk side, to the right
@@ -388,6 +404,7 @@ export class RoadSigns {
                     oneWayBack.add(ed.x + rx * 0.04, 2.3, ed.z + rz * 0.04, facingYaw(rx, rz));
                     this.counts.oneWay++;
                 }
+                close();
             }
             if ((lane.endDegree || 0) >= 3 && piece.junction) {
                 // DO NOT ENTER for drivers who would turn in at the wrong end: on their right,
@@ -397,8 +414,10 @@ export class RoadSigns {
                 const x = _p.x + _p.dz * left, z = _p.z - _p.dx * left;
                 const ed = edited('dne', x, z);
                 if (!ed.deleted) {
+                    open(this.knockable.posts, 'dne', ed.x, ed.z);
                     posts.add(ed.x, 0, ed.z, 0, 1, 2.5, 1);
                     signOnPost(dne, dneBacks, ed.x, ed.z, ...turned(_p.dx, _p.dz, ed.dyaw), 2.1);
+                    close();
                     this.counts.doNotEnter++;
                 }
             }
@@ -425,6 +444,11 @@ export class RoadSigns {
         oneWayBack.build(G, 'one_way_sign_backs');
         dne.build(G, 'do_not_enter_signs');
         dneBacks.build(G, 'do_not_enter_backs');
+        _sign = null;
+        // the recorded instances, now that they're in their meshes
+        for (const list of [this.knockable.posts, this.knockable.signals]) {
+            for (const s of list) s.parts = s.parts.filter((p) => p.batch.mesh).map((p) => ({ mesh: p.batch.mesh, index: p.index }));
+        }
     }
 
     /** Whether (x, z) lies on a street other than the one `piece` belongs to. */

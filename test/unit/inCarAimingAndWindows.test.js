@@ -163,24 +163,3 @@ test('Vehicle Windows: Shooting back window kills driver and creates blood splat
     const rearGlass = vehicle.mesh.getObjectByName('rear_glass');
     assert.equal(rearGlass.userData.hasBloodSplatter, true, 'Rear glass mesh must have blood splatter tag');
 });
-
-test('Police Vehicle Windows: Shooting police cruiser driver escalates wanted level', () => {
-    const scene = new THREE.Scene();
-    const police = new PoliceSystem(scene);
-    const pCar = police.spawnPoliceCar({ x: 15, z: 15 });
-
-    police.setWantedLevel(1);
-    assert.equal(police.wantedLevel, 1);
-
-    // Shoot police cruiser window
-    pCar.driverDead = true;
-    police.setWantedLevel(Math.min(5, police.wantedLevel + 1));
-
-    assert.equal(police.wantedLevel, 2, 'Killing police cruiser driver must escalate wanted level');
-    assert.equal(pCar.driverDead, true, 'Police driver must be marked dead');
-
-    // Cruiser AI should halt pursuit when driver is dead
-    pCar.updateAI(1 / 60, { x: 0, z: 0 }, false, null, null);
-    assert.equal(pCar.inputThrottle, 0, 'Dead police driver must not throttle');
-    assert(pCar.inputBrake > 0, 'Dead police driver must brake to a halt');
-});

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fishing UI</title>
+<style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: linear-gradient(#8fb6c9 0%, #6f98a8 38%, #2f5d57 39%, #24483f 100%); font-family: system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<script type="module">
+    // Dev page: fishing's screens without the game. ?view=idle|cast|wait|bite|fight|card|journal|creel|tackle|stats
+    // (&seed=n a different fish, &empty=1 a save with nothing in it). The fight plays itself; hold the mouse / A / D to play it.
+    import { FISH, rollCatch, BAITS } from '../js/game/fishSpecies.js';
+    import { FishFight, feelOf } from '../js/game/fishFight.js';
+    import { FishingUI } from '../js/game/fishingUI.js';
+
+    const q = new URLSearchParams(location.search), view = q.get('view') || 'fight', seed = +(q.get('seed') || 7);
+    let s = seed * 2654435761 >>> 0 || 1;
+    const rand = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+    const save = { caught: {}, creel: [], total: 0, earned: 0, lost: 0, bait: 'worm' };
+    if (!q.get('empty')) {
+        for (let i = 0; i < 260; i++) { const f = FISH[Math.floor(rand() * FISH.length)], c = rollCatch(f, rand); save.caught[f.id] = { n: 1 + Math.floor(rand() * 5), cm: c.cm, kg: c.kg, first: Date.now() - rand() * 6e9, last: Date.now() - rand() * 1e9 }; save.total += save.caught[f.id].n; }
+        for (let i = 0; i < 9; i++) { const f = FISH[Math.floor(rand() * FISH.length)], c = rollCatch(f, rand); save.creel.push({ id: f.id, ...c }); }
+        save.earned = 412.35; save.lost = 31;
+    }
+    const game = {
+        save, bait: 'minnow',
+        setBait(b) { this.bait = b; }, sellCreel(i) { i === undefined ? save.creel.splice(0) : save.creel.splice(i, 1); }, releaseCreel(i) { save.creel.splice(i, 1); },
+        toggleLog(open) { ui.toggle(open); }
+    };
+    const ui = new FishingUI(game);
+    window.__UI__ = ui;
+    const sp = FISH.filter((f) => f.tier >= 2)[seed % 200], roll = rollCatch(sp, () => 0.7);
+    if (view === 'idle') ui.idle(game.bait);
+    else if (view === 'cast') ui.cast(0.72, 21, !q.get('bank'));
+    else if (view === 'wait') ui.wait(game.bait, 2.3, 'dusk', 0.7);
+    else if (view === 'bite') ui.bite(innerWidth / 2, innerHeight * 0.45, 0.8);
+    else if (view === 'card') ui.showCard({ sp, roll, isNew: true, isRecord: false, best: { cm: sp.cm[0] + (sp.cm[1] - sp.cm[0]) * 0.4 }, perfect: true, found: 261 });
+    else if (view === 'fight') {
+        const m = new FishFight(sp, roll, 19, { rand });
+        ui.fightStart(feelOf(m.pull), 'It makes long runs');
+        let down = false, steer = 0;
+        addEventListener('mousedown', () => { down = true; }); addEventListener('mouseup', () => { down = false; });
+        addEventListener('keydown', (e) => { if (e.key === 'a') steer = -1; if (e.key === 'd') steer = 1; }); addEventListener('keyup', () => { steer = 0; });
+        const auto = !q.get('manual');
+        const bot = () => ({ reel: m.cue !== 'ease' && m.tension < (m.lo + m.hi) / 2 + 4, steer: m.cue === 'steerL' ? -1 : m.cue === 'steerR' ? 1 : 0 });
+        window.__STEP__ = (n = 1) => { for (let i = 0; i < n && !m.result; i++) m.step(1 / 60, auto ? bot() : { reel: down, steer }); ui.fight(m); return m.result || m.mode; };
+        if (!q.get('hold')) { const loop = () => { window.__STEP__(1); requestAnimationFrame(loop); }; loop(); } else window.__STEP__(+q.get('hold'));
+    } else { ui.tab = view; if (view === 'journal' && q.get('sel')) ui.sel = Object.keys(save.caught)[3] | 0; ui.toggle(true); }
+</script>
+</body>
+</html>

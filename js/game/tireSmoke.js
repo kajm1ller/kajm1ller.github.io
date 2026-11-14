@@ -2,6 +2,24 @@ import * as THREE from 'three';
 
 const _scratchTireOffset = new THREE.Vector3();
 const _upAxis = new THREE.Vector3(0, 1, 0);
+const _wheelWorld = new THREE.Vector3();
+
+/**
+ * Where tyre `name` ('rearLeft', 'frontRight'...) meets the road, in world space: under the model's own wheel pivot
+ * (carModels.js wheels) when the car is drawn with its own mesh, else a guess from the car's position.
+ */
+function contactPatch(vehicle, name, fallback, out) {
+    // (carModels.js: every wheel's roller sits on its axle; only the front ones have steering pivots)
+    const piv = (vehicle.wheels && vehicle.wheels[name]) || (vehicle.wheelPivots && vehicle.wheelPivots[name]);
+    if (piv && vehicle.mesh && vehicle.mesh.parent) {
+        piv.updateWorldMatrix(true, false);
+        out.setFromMatrixPosition(piv.matrixWorld);
+        out.y -= (vehicle.wheelRadius || 0.33) - 0.08;   // (the pivot is the axle: down to just above the tread's contact)
+        return out;
+    }
+    const yaw = vehicle.yaw || 0;
+    return out.set(fallback[0], 0.1, fallback[1]).applyAxisAngle(_upAxis, yaw).add(vehicle.position);
+}
 
 /**
  * High-performance, zero-garbage-collection tire smoke particle system.
@@ -120,7 +138,6 @@ export class TireSmokeSystem {
                     this.emitCooldown = 0.032; // ~30 puffs/second
 
                     const yaw = typeof vehicle.getYaw === 'function' ? vehicle.getYaw() : (vehicle.yaw || 0);
-                    const vPos = typeof vehicle.getPosition === 'function' ? vehicle.getPosition() : vehicle.position;
 
                     // Skid momentum / tire kickback
                     const sinYaw = Math.sin(yaw);
@@ -130,21 +147,20 @@ export class TireSmokeSystem {
                     const kickX = -fwdX * Math.sign(rawSpd || 1) * 0.35;
                     const kickZ = -fwdZ * Math.sign(rawSpd || 1) * 0.35;
 
-                    // Rear Left tire: local (-1.0, 0.15, 1.30)
-                    _scratchTireOffset.set(-1.0, 0.15, 1.30).applyAxisAngle(_upAxis, yaw).add(vPos);
+                    // the rear tyres' contact patches
+                    contactPatch(vehicle, 'rearLeft', [-0.85, 1.3], _scratchTireOffset);
                     this.emitAt(_scratchTireOffset.x, _scratchTireOffset.y, _scratchTireOffset.z, kickX, 0.65, kickZ);
 
-                    // Rear Right tire: local (1.0, 0.15, 1.30)
-                    _scratchTireOffset.set(1.0, 0.15, 1.30).applyAxisAngle(_upAxis, yaw).add(vPos);
+                    contactPatch(vehicle, 'rearRight', [0.85, 1.3], _scratchTireOffset);
                     this.emitAt(_scratchTireOffset.x, _scratchTireOffset.y, _scratchTireOffset.z, kickX, 0.65, kickZ);
 
                     // Hard drift or high-speed skid: also emit smoke from front tires
                     const steerAngle = Math.abs(vehicle.steerAngle || 0);
                     if (steerAngle > 0.18 || speed > 6.0) {
-                        _scratchTireOffset.set(-1.0, 0.15, -1.30).applyAxisAngle(_upAxis, yaw).add(vPos);
+                        contactPatch(vehicle, 'frontLeft', [-0.85, -1.3], _scratchTireOffset);
                         this.emitAt(_scratchTireOffset.x, _scratchTireOffset.y, _scratchTireOffset.z, kickX * 0.6, 0.5, kickZ * 0.6);
 
-                        _scratchTireOffset.set(1.0, 0.15, -1.30).applyAxisAngle(_upAxis, yaw).add(vPos);
+                        contactPatch(vehicle, 'frontRight', [0.85, -1.3], _scratchTireOffset);
                         this.emitAt(_scratchTireOffset.x, _scratchTireOffset.y, _scratchTireOffset.z, kickX * 0.6, 0.5, kickZ * 0.6);
                     }
                 }

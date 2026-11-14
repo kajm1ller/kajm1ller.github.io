@@ -43,3 +43,25 @@ test('seatbelt: you lean toward the tongue when looking at it, and settle back o
     for (let i = 0; i < 120; i++) { seat(); belt.lean(cam, true); }
     assert.ok(Math.abs(cam.position.x - e.x) < 0.01, 'back upright');
 });
+
+test('seatbelt: near the buckle the tongue is drawn onto the slot, and letting go there clicks it in', () => {
+    const car = { model: 'suv', mesh: new THREE.Group() };
+    const belt = new Seatbelt(car);
+    const cam = new THREE.PerspectiveCamera();
+    const e = cabinShape('suv').eye;
+    car.mesh.updateMatrixWorld();
+    const aim = (p) => { cam.position.set(e.x, e.y, e.z); cam.lookAt(p); cam.updateMatrixWorld(); };
+    aim(belt.rest);
+    assert.equal(belt.grab(cam), true);
+    aim(belt.buckle);
+    belt.update(cam, true);
+    assert.ok(belt.tongue.position.distanceTo(belt.entry) < 0.01, 'looking at it: the tongue waits at the slot');
+    // a little off (0.2 rad, about 11 degrees) still snaps and clicks
+    const eye = new THREE.Vector3(e.x, e.y, e.z);
+    const off = belt.buckle.clone().sub(eye).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.2).add(eye);
+    aim(off);
+    belt.update(cam, true);
+    assert.ok(belt.snap > 0.3, 'drawn toward the slot');
+    assert.equal(belt.release(cam), true);
+    assert.equal(belt.buckled, true);
+});

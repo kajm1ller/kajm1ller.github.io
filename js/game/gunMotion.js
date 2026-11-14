@@ -5,8 +5,15 @@
  * a walking bob, swung low and canted across the body at a sprint, raised to the eye to aim, trailing
  * the mouse and leaning into a strafe, kicking on a shot. Every part rides on springs, and heavier
  * guns are slower and swing more. Also the choreography of handling it:
- * - reloads (`reloadPlan` / `reloadPose`): tilt the gun, drop the magazine, bring the new one up and
- *   slap it home, rack the slide or charging handle when it ran empty; or shell by shell
+ * - reloads (`reloadPlan`): tilt the gun, the support hand thumbs the release and pulls the magazine (it drops away:
+ *   game.html lets it fall to the ground at `drop`), goes down for a fresh one, brings it up, slaps it home and racks the
+ *   slide / charging handle when it ran empty; break-open shotguns tip their barrels down (the shells fly out), two go
+ *   in, snap shut; a revolver's cylinder swings out, the cases tip out, a speed loader, flicked shut; or shell by shell
+ *   (each one brought from the belt to the loading port and thumbed in); a bolt rifle's bolt is lifted, drawn, pushed
+ *   home and turned down after each shot (`boltCycle`)
+ * - the support hand (`pose.hand`): where it is as a blend between two anchors on the gun (`a` -> `b` by `k`, plus
+ *   `off`): 'rest' (fore-end / under the grip), 'mag', 'slide', 'bolt', 'port', 'chamber', 'rocket', 'away' (down at
+ *   the belt, out of view); game.html knows where those are on each gun, `carry` says what's in the hand
  * - switching weapons (`startSwitch`): the one in hand is lowered out of sight, the next one drawn
  *   and brought up with a little overshoot
  *
@@ -43,14 +50,29 @@ export function gunWeight(gun) {
  * `seat` the new one is slapped home (the rounds go in then), `rack` the slide / charging handle /
  * bolt is worked (only after running dry), `done`. Shell-by-shell guns (reloadOne) don't use this.
  */
+/** How a gun reloads: 'mag', 'rocket', 'break' (double barrels), 'revolver'. */
+export function reloadKind(gun) {
+    const f = gun && gun.model ? gun.model.family : '';
+    if (f === 'launcher') return 'rocket';
+    if (f === 'revolver') return 'revolver';
+    if (f === 'shotgun' && gun.model.double) return 'break';
+    return 'mag';
+}
+
 export function reloadPlan(gun, empty) {
     const T = gun.reloadTime || 1.5;
+    const kind = reloadKind(gun);
+    if (kind === 'break' || kind === 'revolver') {
+        // open (the empties fly out at `out`), the new rounds in by `seat`, closed at `rack`
+        return { total: T, out: T * 0.22, seat: T * 0.72, rack: T * 0.84, done: T, empty: true, kind, drop: -1 };
+    }
     // A reload with one still chambered skips racking it and is quicker
     const total = empty ? T : T * 0.8;
     const out = total * (empty ? 0.16 : 0.2);
     const seat = total * (empty ? 0.62 : 0.78);
     const rack = empty ? total * 0.8 : -1;
-    return { total, out, seat, rack, done: total, empty, kind: gun.model && gun.model.family === 'launcher' ? 'rocket' : 'mag' };
+    // `drop`: the support hand lets go of the old magazine (it falls)
+    return { total, out, seat, rack, done: total, empty, kind, drop: kind === 'mag' ? out + Math.min(0.14, (seat - out) * 0.25) : -1 };
 }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -88,7 +110,8 @@ export class GunMotion {
         this.sw = null;           // a weapon switch in progress
         this._target = new Float32Array(6);
         this.lastFire = -1;
-        this.pose = { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, mag: null, slide: 0, bolt: 0, rocket: null, switchShow: 'to' };
+        this.pose = { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, mag: null, slide: 0, bolt: 0, boltLift: 0, barrels: 0, cylinder: 0, rocket: null, switchShow: 'to',
+            hand: { a: 'rest', b: 'rest', k: 0, off: [0, 0, 0], carry: null } };
     }
 
     /** The gun fired: kick the springs (on top of game.html's own recoil). */
@@ -180,9 +203,13 @@ export class GunMotion {
         T[3] += Math.cos(ph * 2) * 0.035 * runBob;
 
         // ---- Breathing when still
+        // (winded after a sprint, or badly hurt: faster, deeper, and it gets through the aim too)
         const still = 1 - clamp(s.speed / 1.2, 0, 1);
-        T[1] += Math.sin(t * 1.5) * 0.0025 * still * (1 - 0.6 * ads);
-        T[3] += Math.sin(t * 1.5 - 0.6) * 0.006 * still * (1 - 0.7 * ads);
+        const wind = clamp(s.winded || 0, 0, 1);
+        this._breathT = (this._breathT || 0) + dt * (1.5 + wind * 3);
+        const bt = this._breathT, bA = 1 + wind * 3.5, bK = Math.min(1, still + wind * 0.5);
+        T[1] += Math.sin(bt) * 0.0025 * bA * bK * (1 - 0.6 * ads * (1 - wind * 0.6));
+        T[3] += Math.sin(bt - 0.6) * 0.006 * bA * bK * (1 - 0.7 * ads * (1 - wind * 0.6));
         T[4] += Math.sin(t * 0.7) * 0.004 * still * hip;
 
         // ---- Trailing the mouse and leaning into a strafe (the gun has weight)
@@ -200,10 +227,13 @@ export class GunMotion {
 
         // ---- Reloading / working the action
         const P = this.pose;
-        P.mag = null; P.slide = 0; P.bolt = 0; P.rocket = null;
+        P.mag = null; P.slide = 0; P.bolt = 0; P.boltLift = 0; P.barrels = 0; P.cylinder = 0; P.rocket = null;
+        const H2 = P.hand;
+        H2.a = H2.b = 'rest'; H2.k = 0; H2.off[0] = H2.off[1] = H2.off[2] = 0; H2.carry = null;
         if (s.reload) this._reload(s.reload, T, P, w);
-        if (s.cycle > 0) {
-            // Pump / bolt: the gun rolls and the support hand works it
+        if (s.boltCycle > 0 && s.boltCycle < 1) this._boltCycle(s.boltCycle, T, P);
+        else if (s.cycle > 0) {
+            // Pump: the gun rolls and the support hand works it
             const c = s.cycle;
             T[5] += 0.22 * c;
             T[1] += -0.012 * c;
@@ -247,48 +277,98 @@ export class GunMotion {
         return P;
     }
 
+    /** Moves the support hand from anchor a to b over [t0, t1] of t (eased); returns how far along it is. */
+    _move(P, t, t0, t1, a, b) {
+        const k = smooth(span(t, t0, t1));
+        P.hand.a = a; P.hand.b = b; P.hand.k = k;
+        return k;
+    }
+
+    /** Working a bolt after a shot, p 0..1: reach for the knob, lift, draw back (the case flies at 0.45), push, turn down, back. */
+    _boltCycle(p, T, P) {
+        const H = P.hand;
+        if (p < 0.16) { H.a = 'rest'; H.b = 'bolt'; H.k = smooth(p / 0.16); }
+        else if (p < 0.82) { H.a = H.b = 'bolt'; H.k = 0; }
+        else { H.a = 'bolt'; H.b = 'rest'; H.k = smooth((p - 0.82) / 0.18); }
+        P.boltLift = smooth(span(p, 0.16, 0.28)) * (1 - smooth(span(p, 0.68, 0.8)));
+        P.bolt = smooth(span(p, 0.28, 0.45)) * (1 - smooth(span(p, 0.5, 0.66)));
+        // the gun cants a little toward the hand and dips as the bolt goes back
+        const c = Math.sin(clamp(p, 0, 1) * Math.PI);
+        T[5] += 0.16 * c;
+        T[3] += 0.04 * c;
+        T[1] += -0.01 * c;
+        T[2] += 0.012 * P.bolt;
+    }
+
     _reload(r, T, P, w) {
+        const H = P.hand;
         if (r.shell) {
-            // Shell by shell: rolled over to show the loading port, muzzle a little up
+            // Shell by shell: rolled over to show the loading port, muzzle a little up; each round the hand comes up
+            // from the belt with one and thumbs it in as it lands (game.html: every `each` s from 0.2 + each)
             const k = smooth(r.t / 0.25);
             T[5] += 0.6 * k;
             T[3] += 0.18 * k;
             T[1] += 0.06 * k;
             T[0] += -0.05 * k;
             T[2] += 0.03 * k;
+            const each = r.each || 0.5;
+            const into = r.t - 0.2;
+            if (into < 0) { this._move(P, r.t, 0, 0.2, 'rest', 'away'); return; }
+            const ph = (into % each) / each;
+            if (ph < 0.5) { H.a = 'away'; H.b = 'port'; H.k = smooth(ph / 0.5); H.off[1] = -0.02 * (1 - H.k); }
+            else if (ph < 0.88) { H.a = H.b = 'port'; H.k = 0; H.off[2] = -0.025 * smooth((ph - 0.5) / 0.38); }
+            else { H.a = 'port'; H.b = 'away'; H.k = smooth((ph - 0.88) / 0.12); }
+            H.carry = ph < 0.88 ? 'shell' : null;
             return;
         }
         const pl = r.plan, t = r.t;
         const back = pl.empty ? pl.rack : pl.seat;
         // Brought up and in, tilted to bring the magazine well round, held there, back once it's done
         const tilt = smooth(t / (pl.out * 0.9)) * (1 - smooth(span(t, back + 0.05, pl.done)));
-        T[5] += (0.45 - 0.15 * w) * tilt;
-        T[3] += 0.1 * tilt;
-        T[0] += -0.06 * tilt;
-        T[1] += 0.07 * tilt;
-        T[2] += 0.04 * tilt;
+        // (high enough that the mag well and the hand working it are on screen)
+        T[5] += (0.55 - 0.15 * w) * tilt;
+        T[3] += 0.16 * tilt;
+        T[0] += -0.08 * tilt;
+        T[1] += (0.1 + 0.04 * w) * tilt;
+        T[2] += 0.05 * tilt;
+        if (pl.kind === 'break' || pl.kind === 'revolver') { this._openAction(pl, t, T, P); return; }
         // Reaching down for the next magazine: the gun dips a little
         const reach = Math.sin(span(t, pl.out, pl.seat) * Math.PI);
         T[1] += -0.02 * reach;
         T[3] += -0.05 * reach;
         if (pl.kind === 'rocket') {
-            // A rocket slid into the front of the tube
+            // A rocket from the back, slid into the front of the tube
             const k = span(t, pl.out, pl.seat);
             P.rocket = t < pl.out ? 0 : { z: -0.35 * (1 - smooth(k)), y: -0.12 * (1 - smooth(k)) };
+            if (t < pl.out) this._move(P, t, 0, pl.out, 'rest', 'away');
+            else if (t < pl.seat + 0.1) { H.a = H.b = 'rocket'; H.k = 0; }
+            else this._move(P, t, pl.seat + 0.1, pl.done, 'rocket', 'rest');
             return;
         }
-        // The old magazine drops away; the new one comes up from below and is slapped in
+        const drop = pl.drop > 0 ? pl.drop : pl.out + 0.12;
+        const mid = (drop + pl.seat) / 2;
+        // the hand: to the magazine, pulls it, lets it drop, down to the belt, up with the new one, slaps it in
+        const racks = pl.empty && pl.rack > 0;
+        if (t < pl.out) this._move(P, t, 0, pl.out * 0.85, 'rest', 'mag');
+        else if (t < drop) { H.a = H.b = 'mag'; }
+        else if (t < mid) this._move(P, t, drop, mid, 'mag', 'away');
+        else if (t < pl.seat + 0.08) { H.a = H.b = 'mag'; H.carry = t < pl.seat ? 'mag' : null; }
+        else if (racks && t < pl.rack - 0.14) this._move(P, t, pl.seat + 0.08, pl.rack - 0.14, 'mag', 'slide');
+        else if (racks && t < pl.rack + 0.06) { H.a = H.b = 'slide'; }
+        else this._move(P, t, racks ? pl.rack + 0.06 : pl.seat + 0.08, pl.done, racks ? 'slide' : 'mag', 'rest');
+        // The magazine: eased out of the well, falls free at `drop`; the new one comes up from below and is slapped home
         if (t < pl.out) P.mag = { y: 0, rx: 0, visible: true };
-        else if (t < pl.out + 0.35) {
-            // (slides out, then drops)
-            const f = t - pl.out;
-            P.mag = { y: -0.15 * Math.min(f, 0.08) / 0.08 * 0.3 - 0.5 * 6 * Math.max(0, f - 0.08) ** 2, rx: f * 1.5, visible: true };
+        else if (t < drop) {
+            const f = smooth(span(t, pl.out, drop));
+            P.mag = { y: -0.06 * f, rx: 0.1 * f, visible: true };
+        } else if (t < mid) {
+            P.mag = { y: -0.15, rx: 0, visible: false, dropped: true };
         } else {
-            const k = span(t, (pl.out + 0.35 + pl.seat) / 2, pl.seat);
-            P.mag = { y: -0.22 * (1 - smooth(k)), rx: 0.4 * (1 - smooth(k)), visible: t > (pl.out + 0.35 + pl.seat) / 2 };
+            const k = span(t, mid, pl.seat);
+            P.mag = { y: -0.2 * (1 - smooth(k)), rx: k > 0.75 ? 0 : 0.5 * (1 - smooth(k)), visible: true };
         }
         // Racking it after an empty magazine: pulled back sharply, let fly forward
-        if (pl.empty && pl.rack > 0) {
+        if (racks) {
             const k = span(t, pl.rack - 0.12, pl.rack);
             const rel = span(t, pl.rack, pl.rack + 0.05);
             P.slide = k * (1 - rel);
@@ -296,6 +376,31 @@ export class GunMotion {
             T[4] += 0.25 * twist;
             T[5] += -0.25 * twist;
         }
+    }
+
+    /** Break-open shotgun / revolver: open, the empties out, the new rounds in, shut. */
+    _openAction(pl, t, T, P) {
+        const H = P.hand;
+        const open = smooth(span(t, pl.out - 0.12, pl.out)) * (1 - smooth(span(t, pl.rack - 0.08, pl.rack)));
+        if (pl.kind === 'break') P.barrels = open; else P.cylinder = open;
+        // muzzle up while the empties fall out, then down to load
+        const up = Math.sin(span(t, pl.out, pl.out + 0.35) * Math.PI);
+        T[3] += 0.22 * up;
+        T[1] += 0.02 * up;
+        const hold = pl.kind === 'break' ? 'rest' : 'chamber';
+        const half = (pl.out + pl.seat) / 2;
+        if (t < pl.out) this._move(P, t, 0, pl.out * 0.8, 'rest', hold);
+        else if (t < pl.out + 0.3) { H.a = H.b = hold; }
+        else if (t < half + 0.05) this._move(P, t, pl.out + 0.3, half, hold, 'away');
+        else if (t < pl.seat) {
+            this._move(P, t, half + 0.05, pl.seat - 0.05, 'away', 'chamber');
+            H.carry = pl.kind === 'break' ? 'shells2' : 'loader';
+        } else if (t < pl.rack) { H.a = H.b = 'chamber'; }
+        else this._move(P, t, pl.rack, pl.done, 'chamber', 'rest');
+        // snapping it shut: a flick of the wrist
+        const flick = Math.sin(span(t, pl.rack - 0.1, pl.rack + 0.1) * Math.PI);
+        T[3] += -0.12 * flick;
+        T[5] += (pl.kind === 'revolver' ? -0.3 : 0.1) * flick;
     }
 
     /** The slap of a magazine seating / the action snapping forward. */

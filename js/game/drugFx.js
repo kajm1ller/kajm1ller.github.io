@@ -698,6 +698,38 @@ export class DrugPostFX {
     }
 
     /**
+     * warm() without blocking the page: the programs compile on the driver's threads while the game runs
+     * (compileAsync reads the current render target when it creates them, so it's set around the call).
+     */
+    async warmAsync(renderer, scene, camera) {
+        if (typeof renderer.compileAsync !== 'function') return this.warm(renderer, scene, camera);
+        this._ensureTargets(renderer);
+        const at = (target, s, c) => {
+            const prev = renderer.getRenderTarget();
+            renderer.setRenderTarget(target);
+            try { return renderer.compileAsync(s, c); } finally { renderer.setRenderTarget(prev); }
+        };
+        await at(this.sceneRT, scene, camera);
+        this.quad.material = this.fx;
+        await at(this.out[0], this.quadScene, this.camera);
+        this.quad.material = this.blit;
+        await at(null, this.quadScene, this.camera);
+        this.hasPrev = false;
+    }
+
+    /**
+     * Compiles another scene's materials as they're drawn into the effects' target (the viewmodel scene: the hands and
+     * what they hold are drawn there too while something's in your system, and otherwise compiled the moment it kicks in).
+     */
+    compileOverlayAsync(renderer, scene, camera) {
+        if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
+        this._ensureTargets(renderer);
+        const prev = renderer.getRenderTarget();
+        renderer.setRenderTarget(this.sceneRT);
+        try { return renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(prev); }
+    }
+
+    /**
      * Renders the scene to the screen, through the drug effects when `state.active`.
      * @param {THREE.WebGLRenderer} renderer
      * @param {Object} state DrugEffects.state
@@ -821,6 +853,20 @@ export class SmokePuffs {
         this.max = max;
         this.puffs = [];
         this.light = 1;
+        this._free = [];        // sprites waiting to be used again (no new material / sprite per puff)
+        if (typeof document !== 'undefined') {
+            // (never seen; there so the scene's load-time compile and texture upload cover the smoke)
+            const keep = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTexture(), color: 0xe8eaed, transparent: true, opacity: 0, depthWrite: false }));
+            keep.scale.setScalar(0.001);
+            keep.position.set(0, -500, 0);
+            keep.renderOrder = 5;
+            scene.add(keep);
+        }
+    }
+
+    _drop(p) {
+        p.sprite.visible = false;
+        this._free.push(p.sprite);
     }
 
     /**
@@ -831,12 +877,16 @@ export class SmokePuffs {
         const tex = smokeTexture();
         for (let i = 0; i < count; i++) {
             if (this.puffs.length >= this.max) {
-                const old = this.puffs.shift();
-                this.scene.remove(old.sprite);
-                old.sprite.material.dispose();
+                this._drop(this.puffs.shift());
             }
-            const m = new THREE.SpriteMaterial({ map: tex, color: o.color ?? 0xe8eaed, transparent: true, opacity: 0, depthWrite: false });
-            const s = new THREE.Sprite(m);
+            let s = this._free.pop();
+            if (!s) {
+                s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: o.color ?? 0xe8eaed, transparent: true, opacity: 0, depthWrite: false }));
+                this.scene.add(s);
+            }
+            s.material.opacity = 0;
+            s.material.rotation = Math.random() * 6.28;
+            s.visible = true;
             const spread = 0.35;
             const speed = (o.speed ?? 1.2) * (0.6 + Math.random() * 0.6);
             const v = new THREE.Vector3(dir.x + (Math.random() - 0.5) * spread, dir.y + 0.1 + (Math.random() - 0.3) * spread, dir.z + (Math.random() - 0.5) * spread)
@@ -845,7 +895,6 @@ export class SmokePuffs {
             const size = (o.size ?? 0.18) * (0.7 + Math.random() * 0.6);
             s.scale.setScalar(size);
             s.renderOrder = 5;
-            this.scene.add(s);
             this.puffs.push({ sprite: s, v, life: 0, maxLife: 2.5 + Math.random() * 2.5, delay: i * 0.035, size, peak: o.opacity ?? 0.55, base: new THREE.Color(o.color ?? 0xe8eaed) });
         }
     }
@@ -861,8 +910,7 @@ export class SmokePuffs {
             p.life += dt;
             const k = p.life / p.maxLife;
             if (k >= 1) {
-                this.scene.remove(p.sprite);
-                p.sprite.material.dispose();
+                this._drop(p);
                 this.puffs.splice(i, 1);
                 continue;
             }
@@ -877,10 +925,7 @@ export class SmokePuffs {
     }
 
     clear() {
-        for (const p of this.puffs) {
-            this.scene.remove(p.sprite);
-            p.sprite.material.dispose();
-        }
+        for (const p of this.puffs) this._drop(p);
         this.puffs.length = 0;
     }
 }

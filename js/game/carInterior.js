@@ -19,12 +19,38 @@
  */
 
 import * as THREE from 'three';
+import { SteeringHands, HANDS } from './steeringHands.js';
+import { buildArm, orient, HAND_POSES, lerpPose, ARM_LOOK, FINGERS, THUMB, tieDyeTexture } from './vmArms.js';
+import { applyHandTweak, handOffset, fingersTweaked, applyFingerTweak, armOffsets, armBones, tweakVersion } from './handEditor.js';
 import { getCarModel, cabinShape, getWindowFrames, polySpanAt, pointInPoly, mergeGeometries } from './carModels.js';
+
+// the hand round the steering wheel's rim (vmArms.js pose)
+// Drumming on the rim (_stepTapping): `per` steps a beat; each step is the fingers that land on it, [hand, finger]
+// with fingers 0 index .. 3 pinky, 4 the thumb; an empty step is a rest
+export const TAP_PATTERNS = [
+    { per: 1, steps: [[['R', 0]], [['R', 1]], [['R', 2]], [['R', 1]]] },                                     // across and back
+    { per: 2, steps: [[['R', 3]], [['R', 2]], [['R', 1]], [['R', 0]], [['R', 3]], [['R', 2]], [['R', 1]], [['R', 0]]] },  // a roll, pinky to index
+    { per: 1, steps: [[['R', 0]], [['L', 0]], [['R', 1]], [['L', 1]]] },                                     // hands taking turns
+    { per: 1, steps: [[['L', 4], ['R', 4]], [['R', 0], ['R', 1]], [['L', 4], ['R', 4]], [['R', 1], ['R', 2]]] },     // thumbs on the beat, fingers between
+    { per: 2, steps: [[['R', 0]], [['R', 1]], [['R', 0]], [], [['R', 0]], [['R', 1]], [['R', 2]], []] },           // a gallop
+    { per: 1, steps: [[['L', 0]], [['L', 1]], [['L', 2]], [['L', 3]]] },                                     // the left hand across
+    { per: 2, steps: [[['R', 0]], [], [['L', 0]], [], [['R', 1]], [['R', 0]], [['L', 1]], []] },              // a little fill
+    { per: 1, steps: [[['R', 4]], [['R', 0]], [['R', 1]], [['R', 2]], [['R', 3]], [['R', 2]], [['R', 1]], [['R', 0]]] },  // thumb, then the fingers up and down
+    { per: 1, steps: [[['L', 1], ['R', 1]], [], [['L', 1], ['R', 1]], [['R', 0]]] }                           // both middles on 1 and 3
+];
+/** The rim grip with each finger (lifts[0..3], the thumb lifts[4]) up off the rim by its own amount, all of them by `open`. */
+function rimPose(lifts, open) {
+    const R0 = RIM_POSE, R1 = HAND_POSES.relaxed, m = (a, c, k) => a + (c - a) * k;
+    const ks = lifts.map((l) => Math.max(open, l * 0.9));
+    return { ...R0, f: R0.f.map((v, i) => m(v, R1.f[i] - 0.25, ks[i])), mid: R0.mid.map((v, i) => m(v, R1.f[i] - 0.2, ks[i])),
+        thumb: R0.thumb.map((v, i) => m(v, R1.thumb[i], ks[4])) };
+}
+const RIM_POSE = { f: [1.15, 1.2, 1.25, 1.3], mid: [1.1, 1.15, 1.2, 1.25], tip: 0.75, spread: 0.04, thumb: [-0.35, 0.4, 0.3, 0.9] };
 
 // Driver eye point of the Civic in car space; other models use vehicle.driverEye (cabinShape().eye)
 export const DRIVER_EYE = Object.freeze(Object.assign({}, cabinShape('civic').eye));
 
-const STEERING_RATIO = 4.4; // steering wheel turns per radian of front-wheel angle
+const STEERING_RATIO = 12; // steering wheel turns per radian of front-wheel angle (~1.1 turns to full lock, as a road car)
 
 // ================================================================================================
 // Themes
@@ -36,7 +62,12 @@ const CLUSTER_STYLES = {
     sport: { bg: '#020202', face: '#0a0a0a', ring: '#c81d25', tick: '#ffffff', num: '#ffffff', label: '#ff3b30', red: '#ff1a1a', info: 'SPORT+', infoColor: '#ff3b30', ringWidth: 5 },
     chrome: { bg: '#0d0c0a', face: '#efe6cf', ring: '#d9dde2', tick: '#1a1a1a', num: '#1a1a1a', label: '#7a1f1f', red: '#c21d1d', info: 'S/C', infoColor: '#ffb703', ringWidth: 7 },
     white: { bg: '#07090b', face: '#f2f4f5', ring: '#9aa3ab', tick: '#111418', num: '#111418', label: '#2c5d8f', red: '#d0021b', info: '4x4', infoColor: '#f5a623' },
-    amber: { bg: '#060504', face: '#0f0c08', ring: '#5a4a32', tick: '#ffb347', num: '#ffb347', label: '#ffb347', red: '#ff5a1f', info: 'CRUISE', infoColor: '#ffb347' }
+    amber: { bg: '#060504', face: '#0f0c08', ring: '#5a4a32', tick: '#ffb347', num: '#ffb347', label: '#ffb347', red: '#ff5a1f', info: 'CRUISE', infoColor: '#ffb347' },
+    luxury: { bg: '#0a0806', face: '#120e0a', ring: '#c9a96e', tick: '#f4e6c8', num: '#f4e6c8', label: '#c9a96e', red: '#d0402a', info: 'COMFORT', infoColor: '#c9a96e' },
+    retro: { bg: '#0d0c0a', face: '#f2e8d0', ring: '#3a3a3a', tick: '#2a2420', num: '#2a2420', label: '#8a2a1a', red: '#c21d1d', info: 'OD', infoColor: '#2a7a3a', ringWidth: 4 },
+    ev: { bg: '#f4f6f8', face: '#ffffff', ring: '#cfd6dd', tick: '#1a2028', num: '#1a2028', label: '#2a6df4', red: '#ff3b30', info: 'READY', infoColor: '#2a6df4' },
+    rally: { bg: '#050505', face: '#0c0c0c', ring: '#f2c200', tick: '#ffffff', num: '#ffffff', label: '#f2c200', red: '#ff3b30', info: 'GRAVEL', infoColor: '#f2c200', ringWidth: 5 },
+    super: { bg: '#020202', face: '#080808', ring: '#ff7a00', tick: '#ffffff', num: '#ffffff', label: '#ff7a00', red: '#ff1a1a', info: 'CORSA', infoColor: '#ff7a00', ringWidth: 6 }
 };
 
 const SCREEN_STYLES = {
@@ -44,7 +75,9 @@ const SCREEN_STYLES = {
     teal: { top: '#0f2a2a', bottom: '#041010', text: '#a7d8d4', title: '#ffffff', dim: '#5f8a87', bar: '#1f3b3a', accent: '#58b4ae', btn: '#1d3d3b', btnHover: '#2f6b67', btnPress: '#8fe3dc', edge: '#4f8f8a' },
     red: { top: '#1c0b0c', bottom: '#060202', text: '#d6a3a3', title: '#ffffff', dim: '#7a5454', bar: '#3a1d1f', accent: '#ff3b30', btn: '#3a1517', btnHover: '#6b2427', btnPress: '#ff8a80', edge: '#8f4a4d' },
     amber: { top: '#1d1305', bottom: '#080500', text: '#e8b766', title: '#ffd27a', dim: '#8a6a33', bar: '#3a2a10', accent: '#ffb347', btn: '#33240c', btnHover: '#5c4116', btnPress: '#ffd27a', edge: '#8a6a33' },
-    green: { top: '#0c1a10', bottom: '#030805', text: '#a6cfa9', title: '#ffffff', dim: '#5f7f62', bar: '#1d3322', accent: '#5fd16e', btn: '#1a3320', btnHover: '#2c5a35', btnPress: '#9ff0a8', edge: '#4f7f56' }
+    green: { top: '#0c1a10', bottom: '#030805', text: '#a6cfa9', title: '#ffffff', dim: '#5f7f62', bar: '#1d3322', accent: '#5fd16e', btn: '#1a3320', btnHover: '#2c5a35', btnPress: '#9ff0a8', edge: '#4f7f56' },
+    white: { top: '#f4f6f8', bottom: '#dfe4ea', text: '#3a4250', title: '#111418', dim: '#8a94a0', bar: '#cfd6dd', accent: '#2a6df4', btn: '#e4e9ef', btnHover: '#c8d6ee', btnPress: '#2a6df4', edge: '#aab4c0' },
+    purple: { top: '#1e0d2a', bottom: '#08030c', text: '#cfa6e8', title: '#ffffff', dim: '#7a5a8f', bar: '#341a48', accent: '#c060ff', btn: '#2e1640', btnHover: '#552a75', btnPress: '#e0a8ff', edge: '#7f4fa0' }
 };
 
 /**
@@ -96,6 +129,106 @@ const THEMES = {
         dash: 0x18191b, dashTop: 0x101113, trim: 0x2a2c30, accent: 0x0b0b0c, seat: 0x9a8a6a, seatInsert: 0x8a7a5c,
         headliner: 0x8a867e, carpet: 0x161616, doorCard: 0x2d2a26, glow: 0xffd84d,
         wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'amber', screen: 'amber', brand: 'KAJ CAB', maxMph: 120, extras: ['taxiMeter', 'beads']
+    },
+    wagon: {
+        dash: 0x1d1e20, dashTop: 0x141516, trim: 0x6a5a48, accent: 0x8a6a48, seat: 0x7a6550, seatInsert: 0x8c7660,
+        headliner: 0xb8b2a6, carpet: 0x221d18, doorCard: 0x4a3f34, glow: 0xffc87a,
+        wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'white', screen: 'green', brand: 'AURORA AUDIO', maxMph: 130, extras: ['wood']
+    },
+    roadster: {
+        dash: 0x1a1a1a, dashTop: 0x111111, trim: 0x2c2c2c, accent: 0xb8bcc2, seat: 0xa0522d, seatInsert: 0xb8683f,
+        headliner: 0x1e1e1e, carpet: 0x15100c, doorCard: 0x8a4524, glow: 0xffd27a,
+        wheel: 'sport', shifter: 'manual', seats: 'bucket', cluster: 'retro', screen: 'amber', brand: 'BRISA', maxMph: 150, extras: ['brushed', 'clutch']
+    },
+    supercar: {
+        dash: 0x0c0c0c, dashTop: 0x080808, trim: 0x1a1a1a, accent: 0xff7a00, seat: 0x101010, seatInsert: 0xff7a00,
+        headliner: 0x141414, carpet: 0x0a0a0a, doorCard: 0x121212, glow: 0xff8c1a,
+        wheel: 'sport', shifter: 'manual', seats: 'bucket', cluster: 'super', screen: 'amber', brand: 'VORTICE', maxMph: 230, extras: ['carbon', 'ambient']
+    },
+    luxury: {
+        dash: 0x2a1d14, dashTop: 0x1c130d, trim: 0x6b4a2f, accent: 0xc9a96e, seat: 0xd9cbb0, seatInsert: 0xcbbb9c,
+        headliner: 0xe6dfd2, carpet: 0x3a2a20, doorCard: 0xc8b89a, glow: 0xffe0a8,
+        wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'luxury', screen: 'white', brand: 'REGENT', maxMph: 160, extras: ['wood', 'ambient', 'brushed']
+    },
+    crossover: {
+        dash: 0x202326, dashTop: 0x16181a, trim: 0x4a5058, accent: 0x3e8ed0, seat: 0x3a3d42, seatInsert: 0x2f5f8f,
+        headliner: 0x9b978f, carpet: 0x1a1a1a, doorCard: 0x33373c, glow: 0x3e8ed0,
+        wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'modern', screen: 'blue', brand: 'TRAILFOX', maxMph: 130, extras: ['colorPanel', 'grabHandles']
+    },
+    minivan: {
+        dash: 0x3a3833, dashTop: 0x2b2925, trim: 0x8a857c, accent: 0x6a655c, seat: 0x7d786e, seatInsert: 0x6a665d,
+        headliner: 0xbab5ab, carpet: 0x2e2c28, doorCard: 0x8f8a80, glow: 0x9fd3ff,
+        wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'white', screen: 'blue', brand: 'FAMILIA', maxMph: 120, extras: ['grabHandles']
+    },
+    offroad: {
+        dash: 0x2f2a22, dashTop: 0x221e18, trim: 0x55503f, accent: 0xd17a22, seat: 0x5b5340, seatInsert: 0x4a4434,
+        headliner: 0x6a645a, carpet: 0x1e1b16, doorCard: 0x4a4536, glow: 0xffa040,
+        wheel: 'truck', shifter: 'manual', seats: 'standard', cluster: 'white', screen: 'amber', brand: 'BULLDOG', maxMph: 100, extras: ['grabHandles', 'clutch']
+    },
+    micro: {
+        dash: 0xe8e2d4, dashTop: 0xd0c8b8, trim: 0xf2b8c6, accent: 0xff7aa2, seat: 0xf0eadc, seatInsert: 0xff9ab8,
+        headliner: 0xf2efe8, carpet: 0x3a3a3a, doorCard: 0xe0d8c8, glow: 0xff7aa2,
+        wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'city', screen: 'purple', brand: 'PIP RADIO', maxMph: 90, extras: ['colorPanel']
+    },
+    ev: {
+        dash: 0xeceef0, dashTop: 0xd8dbde, trim: 0xffffff, accent: 0x2a6df4, seat: 0xf2f2f2, seatInsert: 0xe2e4e6,
+        headliner: 0xdedede, carpet: 0x2a2c30, doorCard: 0xe8eaec, glow: 0x4ea8ff,
+        wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'ev', screen: 'white', brand: 'ION OS', maxMph: 160, extras: ['ambient']
+    },
+    hothatch: {
+        dash: 0x121212, dashTop: 0x0b0b0b, trim: 0x232323, accent: 0xc81d25, seat: 0x1a1a1a, seatInsert: 0xa0161d,
+        headliner: 0x1d1d1f, carpet: 0x0e0e0e, doorCard: 0x1a1a1a, glow: 0xff2a2a,
+        wheel: 'sport', shifter: 'manual', seats: 'bucket', cluster: 'sport', screen: 'red', brand: 'VOLTA R', maxMph: 170, extras: ['clutch', 'carbon']
+    },
+    classic: {
+        dash: 0x7fc8c0, dashTop: 0x6ab4ac, trim: 0xe8e8e8, accent: 0xd9dde2, seat: 0xf2e3c6, seatInsert: 0x7fc8c0,
+        headliner: 0xf0ead8, carpet: 0x2f6f6a, doorCard: 0xe8dcc0, glow: 0xffd27a,
+        wheel: 'classic', shifter: 'column', seats: 'standard', cluster: 'retro', screen: 'amber', brand: 'BELLAIRE', maxMph: 120, extras: ['brushed']
+    },
+    rally: {
+        dash: 0x1b1b1b, dashTop: 0x121212, trim: 0x2a2a2a, accent: 0x1d4ed8, seat: 0x1a1a1a, seatInsert: 0x1d4ed8,
+        headliner: 0x2a2a2a, carpet: 0x101010, doorCard: 0x202020, glow: 0xf2c200,
+        wheel: 'sport', shifter: 'manual', seats: 'bucket', cluster: 'rally', screen: 'blue', brand: 'KAZE RALLY', maxMph: 160, extras: ['clutch', 'carbon', 'grabHandles']
+    },
+    gt: {
+        dash: 0x2b1a12, dashTop: 0x1d110b, trim: 0x3a2a20, accent: 0xb8bcc2, seat: 0x6b2f1a, seatInsert: 0x7d3a22,
+        headliner: 0x2a2420, carpet: 0x1e1612, doorCard: 0x5a2816, glow: 0xffd8a0,
+        wheel: 'sport', shifter: 'auto', seats: 'bucket', cluster: 'luxury', screen: 'amber', brand: 'MARQUIS', maxMph: 200, extras: ['wood', 'brushed']
+    },
+    minitruck: {
+        dash: 0x3a3d40, dashTop: 0x2a2c2f, trim: 0x5a5e62, accent: 0x8a9096, seat: 0x4a5a3a, seatInsert: 0x56663f,
+        headliner: 0x8a867e, carpet: 0x2a2a2a, doorCard: 0x45494d, glow: 0x8fdc5a,
+        wheel: 'truck', shifter: 'manual', seats: 'standard', cluster: 'modern', screen: 'green', brand: 'SCOUT', maxMph: 110, extras: ['clutch']
+    },
+    panelvan: {
+        dash: 0x45484c, dashTop: 0x34373a, trim: 0x6a6e73, accent: 0xff8c1a, seat: 0x2f3236, seatInsert: 0x3a3d41,
+        headliner: 0x9a9890, carpet: 0x1e1e1e, doorCard: 0x55595e, glow: 0xffb347,
+        wheel: 'truck', shifter: 'column', seats: 'standard', cluster: 'amber', screen: 'amber', brand: 'HAULER', maxMph: 100, extras: ['clipboard', 'grabHandles']
+    },
+    lowrider: {
+        dash: 0x5a1078, dashTop: 0x430c5a, trim: 0xe8e8e8, accent: 0xd9dde2, seat: 0x7a1fa2, seatInsert: 0x9a3fc2,
+        headliner: 0x6a1a8a, carpet: 0x2a0a3a, doorCard: 0x7a1fa2, glow: 0xd060ff,
+        wheel: 'classic', shifter: 'column', seats: 'standard', cluster: 'chrome', screen: 'purple', brand: 'BELLAIRE', maxMph: 120, extras: ['brushed', 'beads', 'ambient']
+    },
+    hearse: {
+        dash: 0x101010, dashTop: 0x0a0a0a, trim: 0x1a1a1a, accent: 0x5a0f12, seat: 0x2a0a0c, seatInsert: 0x3a0e12,
+        headliner: 0x1a1a1a, carpet: 0x0a0a0a, doorCard: 0x1c0a0b, glow: 0xb03040,
+        wheel: 'modern', shifter: 'column', seats: 'standard', cluster: 'luxury', screen: 'red', brand: 'ETERNAL REST', maxMph: 110, extras: ['wood']
+    },
+    fastback: {
+        dash: 0x101820, dashTop: 0x0a1016, trim: 0x22303c, accent: 0xb8bcc2, seat: 0x1c2a3a, seatInsert: 0x24384e,
+        headliner: 0x141c24, carpet: 0x0e141a, doorCard: 0x1c2a3a, glow: 0x7fd3ff,
+        wheel: 'classic', shifter: 'manual', seats: 'bucket', cluster: 'chrome', screen: 'blue', brand: 'STALLION 69', maxMph: 160, extras: ['gaugePod', 'clutch', 'brushed']
+    },
+    family: {
+        dash: 0x2a2b2d, dashTop: 0x1c1d1f, trim: 0x5a5d61, accent: 0x9aa0a6, seat: 0x8a8f96, seatInsert: 0x7a7f86,
+        headliner: 0xb0aca4, carpet: 0x252525, doorCard: 0x55585c, glow: 0x7fd3ff,
+        wheel: 'modern', shifter: 'auto', seats: 'standard', cluster: 'modern', screen: 'blue', brand: 'MERIDIAN', maxMph: 130, extras: ['brushed']
+    },
+    fullsize: {
+        dash: 0x2a1f18, dashTop: 0x1c1510, trim: 0x4a3a2c, accent: 0xc8ccd0, seat: 0x3a2a1e, seatInsert: 0x4a3626,
+        headliner: 0xa8a094, carpet: 0x241c16, doorCard: 0x3a2c22, glow: 0xffb870,
+        wheel: 'truck', shifter: 'column', seats: 'standard', cluster: 'white', screen: 'green', brand: 'GOLIATH', maxMph: 120, extras: ['wood', 'grabHandles', 'ambient']
     }
 };
 
@@ -122,8 +255,9 @@ function themeMaterials(themeId) {
         wheel: std(0x121212, 0.6),
         wood: std(0x5a3418, 0.45, 0.05),
         carbon: std(0x1c1d20, 0.3, 0.6),
-        skin: std(0xe0ac69, 0.75),
-        sleeve: std(0x2b2b30, 0.9),
+        skin: std(ARM_LOOK.skin, 0.75),
+        sleeve: std(ARM_LOOK.sleeve, 0.95),
+        tee: (() => { const m = std(0xffffff, 0.95), t = tieDyeTexture(); if (t) m.map = t; else m.color.setHex(ARM_LOOK.sleeve); return m; })(),
         belt: std(0x1e1f22, 0.9),
         mirror: std(0xcfd8de, 0.05, 1.0),
         red: new THREE.MeshBasicMaterial({ color: 0xc81e1e }),
@@ -402,9 +536,27 @@ class TaxiMeter {
 }
 
 const _v1 = new THREE.Vector3();
+const _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion();
+const _zAxis = new THREE.Vector3(0, 0, 1);
 const _v2 = new THREE.Vector3();
 const _s = new THREE.Vector3(), _h = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Vector3();
+const _pull = new THREE.Vector3();   // (where the elbow is pulled towards: _solveArm)
+const _wrapInv = new THREE.Matrix4(), _wp = new THREE.Vector3(), _wt = new THREE.Vector3();   // (_solveGrip)
+// where the rim's centre line sits in the hand (its canonical frame: palm -y, fingers -z): under the palm, just behind the knuckles
+const RIM_IN_HAND = new THREE.Vector3(0, -0.034, -0.05);
+const _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _az = new THREE.Vector3(), _aw = new THREE.Vector3(), _av = new THREE.Vector3(), _mb = new THREE.Matrix4();
+// the rim hand (_handFrame): where the elbow hangs from the shoulder (interior space, x towards the hand's own side),
+// which the wrist points back at, and how far the rim crosses the palm off square to the forearm
+const ELBOW_HANG = new THREE.Vector3(0.07, -0.3, -0.06);
+const GRIP_DIAG = 0.55;
+// a hand resting on the thigh, from the eye (x towards its own side)
+const REST_AT = new THREE.Vector3(0.17, -0.56, -0.3);
+const _rp = new THREE.Vector3(), _sp = new THREE.Vector3(), _rq = new THREE.Quaternion(), _sq = new THREE.Quaternion(), _re = new THREE.Euler();
+const _foreEnd = new THREE.Vector3();
 const _z = new THREE.Vector3(0, 0, 1);
+const _fa = [0, 0, 0], _pa = [0, 0, 0];
+const _rimUp = new THREE.Vector3(0, 0.5, -0.87);
 
 /**
  * Interior for one car. Built once per vehicle and reused whenever the player gets back in.
@@ -446,7 +598,7 @@ export class CarInterior {
      */
     _mergeStatic(group) {
         const keep = new Set([this.cluster, this.screenMesh]);
-        for (const arm of [this.armL, this.armR]) if (arm) keep.add(arm.handMesh).add(arm.fore).add(arm.upper).add(arm.upper.userData.elbow);
+        for (const arm of [this.armL, this.armR]) if (arm) keep.add(arm.fore).add(arm.upper).add(arm.upper.userData.elbow);
         const byMat = new Map();
         for (const o of group.children) {
             if (!o.isMesh || keep.has(o) || o.children.length || !o.material || o.material.map) continue;
@@ -588,6 +740,13 @@ export class CarInterior {
         wheelMount.add(wheel);
         this.wheelR = this._buildSteeringWheel(wheel, T.wheel, M);
         this.wheel = wheel;
+        this.wheelMount = wheelMount;
+        // the rim's thickness (its tube radius), for the fingers to close round (_solveGrip)
+        this.rimTube = 0.02;
+        wheel.traverse((o) => {
+            const P = o.geometry && o.geometry.type === 'TorusGeometry' && o.geometry.parameters;
+            if (P && Math.abs(P.radius - this.wheelR) < 0.002) this.rimTube = P.tube;
+        });
         // Hands grip at roughly 10 and 2 o'clock; they ride on the rim as the wheel turns
         const gr = this.wheelR;
         this.gripL = new THREE.Object3D();
@@ -595,6 +754,8 @@ export class CarInterior {
         this.gripR = new THREE.Object3D();
         this.gripR.position.set(Math.sin(1.0) * gr, Math.cos(1.0) * gr, 0.0);
         wheelMount.add(this.gripL, this.gripR);
+        // what the hands are doing on the rim: holding, going hand over hand, letting it slide back (steeringHands.js)
+        this.hands = new SteeringHands();
         if (T.shifter === 'column') {
             // Column shifter stalk on the right of the column
             const stalk = beam(R, M.trim, [ex + 0.05, Y(0.88), Z(-0.74)], [ex + 0.2, Y(0.84), Z(-0.68)], 0.018);
@@ -605,31 +766,40 @@ export class CarInterior {
         // Driver's arms (hand on the grip, forearm + upper arm back to the shoulder)
         const arm = (side) => {
             const g = new THREE.Group();
-            // a rounded fist round the rim: palm, curled fingers and a thumb along the top
-            const hand = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), M.skin);
-            hand.scale.set(0.034, 0.04, 0.03);
-            g.add(hand);
-            const knuckles = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.05, 4, 8), M.skin);
-            knuckles.rotation.z = Math.PI / 2;
-            knuckles.position.set(0, 0.012, -0.026);
-            const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.0095, 0.03, 4, 6), M.skin);
-            thumb.position.set(side * -0.02, 0.04, -0.01);
-            thumb.rotation.z = side * 0.5;
-            g.add(knuckles, thumb);
+            // Kaj's hand (vmArms.js) round the rim, the wrist straight: _aimHand turns it along the forearm every frame
+            const hand = buildArm({ side, forearm: false });
+            hand.root.scale.setScalar(1.08);
+            hand.setPose(RIM_POSE);
+            g.add(hand.root);
+            // where the sleeve meets the hand (in g's space): the forearm tube ends there (set by _aimHand)
+            g.userData.wrist = new THREE.Vector3(0, 0, 0.065);
+            g.userData.handZ = new THREE.Vector3(0, 0, 1);
+            g.userData.foreDir = new THREE.Vector3(0, 0, 1);
             // tapered sleeves (the +z end, the elbow / wrist, is the thin one) and a ball at the elbow
             const tube = (rTip, rBase) => new THREE.Mesh(new THREE.CylinderGeometry(rTip, rBase, 1, 10).rotateX(Math.PI / 2), M.sleeve);
-            const fore = tube(0.026, 0.034);
-            const upper = tube(0.034, 0.042);
-            const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), M.sleeve);
+            // (Kaj's in a T-shirt: bare forearms and elbows, the tie-dye sleeve over the upper arm)
+            const fore = tube(0.03, 0.04);
+            fore.material = M.skin;
+            const upper = tube(0.046, 0.056);
+            upper.material = M.tee;
+            const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.041, 12, 10), M.skin);
             upper.userData.elbow = elbow;
-            R.add(g, fore, upper, elbow);
-            // Pointing pose (index finger out), used when reaching for the screen
+            // where the shoulder is (set by _solveArm; the hand editor's handle sits on it)
+            const shoulder = new THREE.Object3D();
+            R.add(g, fore, upper, elbow, shoulder);
+            // (crash dents leave the driver's arms alone: carCrash.js _dent)
+            g.userData.noDent = fore.userData.noDent = upper.userData.noDent = elbow.userData.noDent = true;
+            // Pointing (index finger out, fingertip 5 cm ahead of the group), used when reaching for the screen
             const point = new THREE.Group();
-            box(point, M.skin, 0.055, 0.045, 0.07, 0, 0, 0);                    // fist
-            box(point, M.skin, 0.016, 0.016, 0.06, side * 0.016, 0.008, -0.06);  // index finger
+            const pointer = buildArm({ side, forearm: false });
+            pointer.setPose(HAND_POSES.point);
+            pointer.root.position.z = 0.097;
+            point.add(pointer.root);
+            point.userData.wrist = new THREE.Vector3(0, 0, 0.097 + 0.065);
             point.visible = false;
+            point.userData.noDent = true;
             R.add(point);
-            return { side, hand: g, handMesh: hand, fore, upper, point };
+            return { side, hand: g, arm: hand, fore, upper, elbow, shoulder, point, pose: -1 };
         };
         this.armL = arm(-1);
         this.armR = arm(1);
@@ -645,8 +815,53 @@ export class CarInterior {
         box(R, M.dash, 0.24, 0.03, 0.88, 0, Y(0.64), Z(-0.32));
         this._buildShifter(T.shifter, M, Y, Z);
         if (T.shifter !== 'column') {
-            box(R, M.trim, 0.045, 0.035, 0.22, 0.0, Y(0.69), Z(-0.18), -0.25);                           // handbrake lever
-            box(R, M.red, 0.012, 0.012, 0.012, 0.0, Y(0.72), Z(-0.08));
+            // handbrake lever, hinged at its front end: the right hand pulls it up while the handbrake is on
+            const lever = new THREE.Group();
+            lever.name = 'handbrake_lever';
+            lever.position.set(0.0, Y(0.663), Z(-0.29));
+            lever.rotation.x = -0.25;
+            box(lever, M.trim, 0.045, 0.035, 0.22, 0, 0, 0.11);
+            box(lever, M.red, 0.012, 0.012, 0.012, 0, 0.022, 0.2);                                       // release button
+            const grip = new THREE.Object3D();
+            grip.position.set(0, 0.03, 0.17);
+            lever.add(grip);
+            R.add(lever);
+            this.handbrake = { lever, grip, rest: -0.25, pulled: -0.72, k: 0 };
+        }
+        // Ignition barrel in the dash just right of the wheel (where you can see it past the rim); the key goes in
+        // the first time the engine's started
+        {
+            const ign = new THREE.Group();
+            ign.name = 'ignition';
+            ign.position.set(ex + 0.3, Y(0.795), Z(-0.8));
+            ign.rotation.set(-0.12, -0.45, 0);           // its +z faces the driver
+            const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.012, 18), M.chrome);
+            bezel.rotation.x = Math.PI / 2;
+            ign.add(bezel);
+            const slot = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.012, 0.002), M.piano);
+            slot.position.z = 0.007;
+            ign.add(slot);
+            // the key turns round its own length (+z); `turn` 0 off, ON, START
+            const key = new THREE.Group();
+            key.name = 'ignition_key';
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.0025, 0.007, 0.03), M.chrome);
+            blade.position.z = -0.008;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.032, 0.006), M.piano);
+            head.position.z = 0.012;
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0015, 6, 14), M.chrome);
+            ring.position.set(0, -0.02, 0.012);
+            const fobPivot = new THREE.Group();          // the fob swings on the ring
+            fobPivot.position.set(0, -0.026, 0.012);
+            const fob = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.012), M.piano);
+            fob.position.y = -0.024;
+            const fobBtn = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.003), M.red);
+            fobBtn.position.set(0, -0.016, 0.007);
+            fobPivot.add(fob, fobBtn);
+            key.add(blade, head, ring, fobPivot);
+            key.visible = false;
+            ign.add(key);
+            R.add(ign);
+            this.ignition = { ign, key, fobPivot, inserted: false, turn: 0, out: 0.05, swing: 0, swingVel: 0, job: null };
         }
         for (const cz of [0.08, 0.2]) cyl(R, M.piano, 0.038, 0.034, 0.01, 0.0, Y(0.655), Z(cz));          // cupholders
         box(R, M.seat, 0.24, 0.08, 0.3, 0, Y(0.7), Z(0.22));                                              // armrest
@@ -736,6 +951,29 @@ export class CarInterior {
         const rv = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.06), M.mirror);
         rv.position.set(0, mirY, mirZ + 0.016);
         R.add(rv);
+        // Something hanging off the rear-view mirror that swings with the car (update: _stepDangle): a little
+        // pine-tree air freshener, or the theme's bead strand
+        const dangle = new THREE.Group();
+        dangle.position.set(0.04, mirY - 0.04, mirZ + 0.012);
+        R.add(dangle);
+        const strMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.9 });
+        if (extras.has('beads')) {
+            for (let i = 0; i < 6; i++) {
+                const b = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 4), i % 2 ? M.red : M.glow);
+                b.position.set(0, -0.01 - i * 0.022, 0);
+                dangle.add(b);
+            }
+            box(dangle, strMat, 0.0015, 0.13, 0.0015, 0, -0.06, 0);
+        } else {
+            box(dangle, strMat, 0.0015, 0.07, 0.0015, 0, -0.035, 0);
+            const tint = [0x2f8f3a, 0xc23b3b, 0xe0b32a, 0x2a6fd1, 0x111111][(Math.random() * 5) | 0];
+            const tree = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.85, side: THREE.DoubleSide });
+            box(dangle, tree, 0.05, 0.03, 0.003, 0, -0.118, 0);
+            box(dangle, tree, 0.038, 0.026, 0.003, 0, -0.094, 0);
+            box(dangle, tree, 0.024, 0.022, 0.003, 0, -0.074, 0);
+            box(dangle, tree, 0.008, 0.012, 0.003, 0, -0.139, 0);
+        }
+        this.dangle = { g: dangle, ax: 0, vx: 0, az: 0, vz: 0, t: Math.random() * 10 };
         box(R, M.trim, 0.12, 0.03, 0.06, 0, roofY - 0.045, hlF + 0.28);                                 // dome light
         box(R, M.glow, 0.08, 0.005, 0.03, 0, roofY - 0.061, hlF + 0.28);
 
@@ -764,14 +1002,6 @@ export class CarInterior {
             const face = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.066), new THREE.MeshBasicMaterial({ map: this.taxiMeter.texture }));
             face.position.set(X(0.3), Y(1.01), mz + 0.051);
             R.add(face);
-        }
-        if (extras.has('beads')) {
-            // Bead strand hanging off the rear-view mirror
-            for (let i = 0; i < 6; i++) {
-                const b = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 4), i % 2 ? M.red : M.glow);
-                b.position.set(Math.sin(i * 0.5) * 0.02, mirY - 0.05 - i * 0.022, mirZ + 0.01);
-                R.add(b);
-            }
         }
         if (extras.has('clipboard')) box(R, M.trim, 0.22, 0.01, 0.3, X(0.45), Y(0.98), Z(-1.0), 0.08, 0.3);
         if (extras.has('policeGear')) {
@@ -932,6 +1162,7 @@ export class CarInterior {
 
     /** Shows the driver's arms on the wheel while the player is in this car, hides them otherwise. */
     setOccupied(occupied) {
+        if (occupied && !this.occupied && this.hands) this.hands.reset((this.vehicle.steerAngle || 0) * STEERING_RATIO);
         this.occupied = occupied;
         if (this.root) this.updateVisibility();
         for (const arm of [this.armL, this.armR]) {
@@ -952,26 +1183,80 @@ export class CarInterior {
     update(dt, info = {}) {
         const v = this.vehicle;
         const wheelRot = (v.steerAngle || 0) * STEERING_RATIO;
-        this.wheel.rotation.z = wheelRot;
-        // Hands turn with the wheel up to ~40 degrees, after that the rim slides through them
-        const handRot = Math.max(-0.7, Math.min(0.7, wheelRot));
+        // The rim buzzes in your hands with speed, chatters when the tyres slide, kicks over a bump
+        this._wt = (this._wt || 0) + dt;
+        const spd = Math.abs(v.speed || 0);
+        const buzz = (spd > 0.5 ? 0.0012 + Math.min(40, spd) * 0.00012 : (v.engineOn !== false ? 0.0006 : 0)) +
+            Math.min(1, v.tyreSlip || 0) * 0.018 + Math.min(0.05, Math.abs(v._bumpVel || 0) * 0.02);
+        const jit = (Math.sin(this._wt * 97) + Math.sin(this._wt * 61.7 + 1) * 0.7) * buzz;
+        this.wheel.rotation.z = wheelRot + jit;
+        this._stepDangle(dt);
+        // The right hand leaves the wheel to reach for the screen or the horn, or holds the seatbelt; the left
+        // holds the gun (Kaj is left-handed)
+        const reachTarget = info.reach ? 1 : 0;
+        this._reach = (this._reach || 0) + (reachTarget - (this._reach || 0)) * Math.min(1, dt * 12);
+        const honkTarget = info.honk ? 1 : 0;
+        this._honk = (this._honk || 0) + (honkTarget - (this._honk || 0)) * Math.min(1, dt * (honkTarget ? 16 : 9));
+        // a radio hotkey: the right hand goes to that button on the screen and presses it (pressButton)
+        const press = this._stepPress(dt);
+        // the key in the ignition (startIgnition / stopIgnition) and the handbrake lever also take the right hand
+        const ign = this._stepIgnition(dt);
+        const hbOn = !!info.handbrake && !!this.handbrake;
+        if (this.handbrake) {
+            const HB = this.handbrake;
+            HB.hand = Math.max(0, Math.min(1, (HB.hand || 0) + (hbOn ? dt / 0.12 : -dt / 0.22)));
+            // the lever comes up once the hand's on it, and drops (button pressed) as it lets go
+            HB.k += ((hbOn && HB.hand > 0.7 ? 1 : 0) - HB.k) * Math.min(1, dt * (hbOn ? 16 : 12));
+            HB.lever.rotation.x = HB.rest + (HB.pulled - HB.rest) * HB.k;
+        }
+        const hbHand = this.handbrake ? this.handbrake.hand : 0;
+        // The driver glances at what the hand's doing: down at the key while starting it, down at the lever when
+        // pulling it while slow (parking; never mid-slide). game.html turns the cockpit camera by glanceYaw / glancePitch
+        let gy = 0, gp = 0;
+        if (ign && ign.amount > 0.001) { gy = -0.42 * ign.amount; gp = -0.32 * ign.amount; }
+        else if (hbHand > 0.01 && Math.abs(v.speed || 0) < 3) { gy = -0.2 * hbHand; gp = -0.62 * hbHand; }
+        // Backing up: a look back over the right shoulder (not if you're already looking round with the mouse)
+        this._revT = (v.speed || 0) < -1.2 ? (this._revT || 0) + dt : 0;
+        const backing = this._revT > 0.45 && !info.lookingAround && !(info.aiming > 0.2);
+        if (backing && !(ign && ign.amount > 0.001)) { gy = -2.6; gp = -0.1; }
+        const gk = Math.min(1, dt * (backing || Math.abs(this.glanceYaw || 0) > 1 ? 3.2 : 7));
+        this.glanceYaw = (this.glanceYaw || 0) + (gy - (this.glanceYaw || 0)) * gk;
+        this.glancePitch = (this.glancePitch || 0) + (gp - (this.glancePitch || 0)) * gk;
+        const leftFree = !info.leftHandOff;
+        const rightFree = !info.rightHandOff && this._reach <= 0.02 && this._honk <= 0.02 && !press && !ign && hbHand <= 0.01;
+        // Hands on the rim: holding, hand over hand, sliding (steeringHands.js); a moving hand comes off the rim
+        // towards the driver, and further when it crosses over the other arm
+        // calm driving (no hard braking or speeding up, no handbrake) lets the hands relax: low on the wheel, then
+        // the right one on the thigh (steeringHands.js, after references/DrivingReference.mp4)
+        const sp = v.speed || 0;
+        this._acc = (this._acc || 0) + (((sp - (this._lastSp ?? sp)) / dt) - (this._acc || 0)) * Math.min(1, dt * 4);
+        this._lastSp = sp;
+        const calm = !v.inputHandbrake && !(v.inputBrake > 0.3) && !v.inputFloor && Math.abs(this._acc) < 2.2;
+        this.hands.update(dt, wheelRot, leftFree, rightFree, calm);
+        this._dt = dt;
         const gr = this.wheelR;
-        for (const [grip, base] of [[this.gripL, 1.0], [this.gripR, -1.0]]) {
-            const a = base + handRot;
-            grip.position.set(-Math.sin(a) * gr, Math.cos(a) * gr, 0.0);
-            grip.rotation.z = handRot;
+        for (const [grip, h] of [[this.gripL, this.hands.left], [this.gripR, this.hands.right]]) {
+            const rr = gr * (1 - 0.1 * h.cross) + 0.03 * h.lift;
+            grip.position.set(-Math.sin(h.phi) * rr, Math.cos(h.phi) * rr, 0.06 * h.lift + 0.07 * h.cross);
+            grip.userData.phi = h.phi;
+            grip.userData.rest = h.mode === 'rest';
+            grip.userData.open = h.open;
+            grip.userData.loose = h.loose;
         }
 
         // Gauges: speedometer and tachometer read the car's gearbox (vehicle.rpm)
         const mph = Math.abs(v.speed || 0) * 2.23694;
         const sweep = Math.PI * 1.5;
         // Dials start at 7:30 and sweep 270 degrees clockwise
-        this.speedNeedle.rotation.z = -Math.PI * 1.25 - Math.min(1, mph / this.clusterTex.maxMph) * sweep;
+        // (the needles sweep the dials and back as the key goes to ON, like a real cluster's self-test)
+        const selfTest = this._selfTest > 0 ? Math.sin(Math.PI * Math.min(1, 1 - this._selfTest / 0.9)) : 0;
+        if (this._selfTest > 0) this._selfTest -= dt;
+        this.speedNeedle.rotation.z = -Math.PI * 1.25 - Math.max(selfTest, Math.min(1, mph / this.clusterTex.maxMph)) * sweep;
         const running = v.engineOn !== false;
         let rpm = Number.isFinite(v.rpm) ? v.rpm : (running ? 800 : 0);
         if (!running) rpm = 0;
         this._rpm = this._rpm === undefined ? rpm : this._rpm + (rpm - this._rpm) * Math.min(1, dt * 12);
-        this.tachNeedle.rotation.z = -Math.PI * 1.25 - Math.min(1.02, this._rpm / this.clusterTex.maxRpm) * sweep;
+        this.tachNeedle.rotation.z = -Math.PI * 1.25 - Math.max(selfTest, Math.min(1.02, this._rpm / this.clusterTex.maxRpm)) * sweep;
         this.clusterTex.draw(v.gearLabel || (running ? 'D' : 'P'), running && !!v.beltWarning);
         if (this.taxiMeter && running) this.taxiMeter.add(Math.abs(v.speed || 0) * dt);
 
@@ -991,16 +1276,288 @@ export class CarInterior {
         this.armL.hand.visible = this.armL.fore.visible = !leftOff;
         this.armR.fore.visible = true;
 
-        const reachTarget = info.reach ? 1 : 0;
-        this._reach = (this._reach || 0) + (reachTarget - (this._reach || 0)) * Math.min(1, dt * 12);
-        if (this._reach > 0.01 && info.reachPoint) this._placeReach(this.armR, info.reachPoint, this._reach);
+        if (press && press.amount >= this._reach) this._placeReach(this.armR, press.point, press.amount);
+        else if (this._reach > 0.01 && info.reachPoint) this._placeReach(this.armR, info.reachPoint, this._reach);
         else this.armR.point.visible = false;
-        if (this._reach <= 0.01) this.armR.hand.visible = true;
+        if (this._reach <= 0.01 && !press) this.armR.hand.visible = true;
+        // Fingers: open as a hand comes off the rim; now and then tapping along to the radio's beat
+        const tap = this._stepTapping(dt, info, !!press);
+        for (const [arm, grip, lifts] of [[this.armL, this.gripL, tap.L], [this.armR, this.gripR, tap.R]]) {
+            const open = grip.userData.open || 0;
+            // the right hand makes a fist on the horn pad and pinches the key
+            const busy = arm !== this.armR ? null : this._honk > 0.3 && this._reach <= 0.01 ? HAND_POSES.fist
+                : ign && ign.amount > 0.3 ? HAND_POSES.pinch : null;
+            let key = busy ? (busy === HAND_POSES.fist ? -2 : -3) : Math.round(open * 20);
+            if (!busy) for (let i = 0; i < 5; i++) key = key * 21 + Math.round(Math.max(open, lifts[i]) * 20);
+            // (posed afresh every frame: the grip's wrap goes on top of it)
+            arm.pose = key;
+            const restK = arm.restK || 0;
+            arm.arm.setPose(busy || (restK > 0.002 ? lerpPose(rimPose(lifts, open), HAND_POSES.relaxed, restK) : rimPose(lifts, open)));
+            if (fingersTweaked(arm.side)) applyFingerTweak(arm.arm, arm.side);   // (the hand editor, F8: handEditor.js)
+            // closed round the rim (_solveGrip), easing off as a finger lifts to tap or the hand opens
+            if (!busy && arm.wrapX) {
+                const B = armBones(arm.arm), W = arm.wrapX;
+                for (let i = 0; i < 5; i++) {
+                    const w = (1 - Math.min(1, Math.max(open, lifts[i]) * 1.4)) * (1 - (arm.restK || 0));
+                    if (w <= 0) continue;
+                    for (let j = 0; j < 3; j++) if (W[i * 3 + j]) B[i * 3 + j].rotateX(W[i * 3 + j] * w);
+                }
+            }
+            // a tap is a little flick of the wrist too (from the seat you see the back of the hand)
+            const f = Math.max(lifts[0], lifts[1], lifts[2], lifts[3]);
+            if (f > 0.001 && arm.hand.visible) {
+                arm.hand.rotateX(-0.12 * f);
+                arm.hand.translateZ(0.005 * f);
+            }
+        }
+        // The key: the right hand on the ignition (it brings the key, turns it, lets it spring back)
+        if (ign && ign.amount > 0.001) this._placeOnto(this.armR, ign.point, ign.quat, ign.amount, ign.twist);
+        // The handbrake: the right hand comes down onto the lever's grip and pulls it with it
+        if (hbHand > 0.001) {
+            const HB = this.handbrake;
+            HB.lever.updateMatrixWorld(true);
+            HB.grip.getWorldPosition(_v3);
+            HB.lever.getWorldQuaternion(_q1);
+            const e = hbHand * hbHand * (3 - 2 * hbHand);
+            this._placeOnto(this.armR, _v3, _q1, e, -Math.PI / 2);
+        }
+        // The horn: the right hand comes off the rim and leans on the middle of the wheel while it's held
+        if (this._honk > 0.01 && this._reach <= 0.01) this._placeHonk(this.armR, this._honk);
+        // The right hand has the seatbelt tongue: off the wheel (its sleeve would hide the buckle by your hip)
+        if (info.rightHandOff) this.armR.hand.visible = this.armR.fore.visible = this.armR.point.visible = false;
         // Seen from outside (chase camera) there is no body attached to the arms
         if (info.showArms === false) {
             for (const arm of [this.armL, this.armR]) arm.hand.visible = arm.fore.visible = arm.point.visible = false;
         }
         for (const arm of [this.armL, this.armR]) arm.upper.visible = arm.upper.userData.elbow.visible = arm.fore.visible;
+    }
+
+    /**
+     * The air freshener / beads under the rear-view mirror: a pendulum the car's accelerations swing (forward and back
+     * under braking and acceleration, out in a corner), jiggled by the road.
+     */
+    _stepDangle(dt) {
+        const D = this.dangle;
+        if (!D) return;
+        const v = this.vehicle;
+        const d = Math.min(0.04, Math.max(1e-3, dt));
+        D.t += d;
+        const g = 9.81, L = 0.09, c = 1.6;
+        const aLong = Number.isFinite(v.accelLong) ? v.accelLong : 0, aLat = Number.isFinite(v.accelLat) ? v.accelLat : 0;
+        const spd = Math.abs(v.speed || 0);
+        const shake = (spd > 0.5 ? Math.min(30, spd) * 0.6 : 0) * (Math.sin(D.t * 37) + Math.sin(D.t * 23.3));
+        // (rotation.x > 0 swings it forward; accelerating throws it back. rotation.z > 0 swings it to +x)
+        D.vx += (-(g / L) * Math.sin(D.ax) - c * D.vx - aLong / L * 0.9 + shake * 0.3 - (v._bumpVel || 0) * 4) * d;
+        D.vz += (-(g / L) * Math.sin(D.az) - c * D.vz - aLat / L * 0.9 + shake * 0.2) * d;
+        D.ax = Math.max(-1.3, Math.min(1.3, D.ax + D.vx * d));
+        D.az = Math.max(-1.3, Math.min(1.3, D.az + D.vz * d));
+        D.g.rotation.set(D.ax, Math.sin(D.t * 0.7) * 0.4, D.az);
+    }
+
+    /** True while the hand is starting or stopping the engine with the key. */
+    get ignitionBusy() { return !!(this.ignition && this.ignition.job); }
+
+    /**
+     * Starting the engine: the right hand brings the key to the ignition (puts it in the first time), turns it to
+     * ON (the dials sweep), then to START and holds it there while the starter cranks: `onCrank()` is called then
+     * and returns how long the crank lasts (s); when it's done `onCatch()` runs (the engine's running) and the
+     * key springs back to ON. Returns false if it's already busy.
+     */
+    startIgnition({ onCrank = null, onCatch = null } = {}) {
+        const I = this.ignition;
+        if (!I || I.job) return false;
+        I.job = { kind: 'start', t: 0, phase: 0, onCrank, onCatch, crank: 0.8 };
+        return true;
+    }
+
+    /** Stopping the engine: the hand turns the key back to off; `onOff()` runs as it gets there. */
+    stopIgnition(onOff = null) {
+        const I = this.ignition;
+        if (!I || I.job) return false;
+        if (!I.inserted) { if (onOff) onOff(); return true; }
+        I.job = { kind: 'stop', t: 0, phase: 0, onOff };
+        return true;
+    }
+
+    /**
+     * Steps the key's job: moves the key and returns where the right hand goes ({ point, quat, amount, twist }),
+     * or null when the hand isn't needed.
+     */
+    _stepIgnition(dt) {
+        const I = this.ignition;
+        if (!I) return null;
+        const ON = -0.85, START = -1.35;
+        const ease = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+        const J = I.job;
+        let amount = 0;
+        if (J) {
+            J.t += dt;
+            // phases: [name, duration]
+            const plan = J.kind === 'start'
+                ? [['reach', I.inserted ? 0.28 : 0.34], ['insert', I.inserted ? 0 : 0.16], ['on', 0.2], ['pause', 0.18], ['start', 0.12], ['crank', J.crank], ['release', 0.1], ['back', 0.3]]
+                : [['reach', 0.28], ['off', 0.18], ['back', 0.3]];
+            let t = J.t, i = 0;
+            while (i < plan.length && t >= plan[i][1]) { t -= plan[i][1]; i++; }
+            const name = i < plan.length ? plan[i][0] : 'done';
+            const k = i < plan.length && plan[i][1] > 0 ? t / plan[i][1] : 1;
+            // things that happen as a phase begins
+            while (J.phase < i) {
+                const done = plan[J.phase][0];
+                J.phase++;
+                const next = J.phase < plan.length ? plan[J.phase][0] : 'done';
+                if (done === 'insert') I.inserted = true;
+                if (done === 'on') this._selfTest = 0.9;
+                if (next === 'crank' && J.onCrank) {
+                    const c = J.onCrank();
+                    if (Number.isFinite(c) && c > 0) { J.crank = c; plan[J.phase][1] = c; }
+                }
+                if (done === 'crank' && J.onCatch) J.onCatch();
+                if (done === 'off' && J.onOff) J.onOff();
+            }
+            switch (name) {
+                case 'reach': amount = ease(k); break;
+                case 'back': amount = 1 - ease(k); break;
+                case 'done': amount = 0; I.job = null; break;
+                default: amount = 1;
+            }
+            // the key: in the hand on the way, into the slot, turned
+            if (J.kind === 'start') {
+                if (!I.inserted) {
+                    I.key.visible = name !== 'reach' || k > 0.35;
+                    I.out = name === 'insert' ? 0.03 * (1 - ease(k)) : 0.03 + 0.03 * (1 - ease(k));
+                } else I.out = 0;
+                if (name === 'on') I.turn = ON * ease(k);
+                else if (name === 'pause') I.turn = ON;
+                else if (name === 'start' || name === 'crank') I.turn = name === 'start' ? ON + (START - ON) * ease(k) : START;
+                else if (name === 'release') I.turn = START + (ON - START) * ease(k);
+                else if (name === 'back' || name === 'done') I.turn = ON;
+            } else {
+                if (name === 'off') I.turn = ON * (1 - ease(k));
+                else if (name === 'back' || name === 'done') I.turn = 0;
+            }
+            if (name === 'crank') I.swingVel += (Math.random() - 0.5) * 30 * dt;   // the column shakes as it cranks
+        }
+        // the key and its swinging fob
+        I.key.position.z = I.out;
+        I.key.rotation.z = I.turn;
+        if (I.inserted) I.key.visible = true;
+        I.swingVel += (-40 * I.swing - 2.5 * I.swingVel) * dt + (I._lastTurn !== undefined ? (I.turn - I._lastTurn) * 6 : 0);
+        I.swing += I.swingVel * dt;
+        I._lastTurn = I.turn;
+        I.fobPivot.rotation.z = -I.turn + I.swing * 0.6;            // hangs down whatever the key's turned to
+        if (!J || amount <= 0.001) return J ? { amount: 0.001, point: this._keyPoint(_v4), quat: this._keyQuat(_q2), twist: I.turn } : null;
+        return { amount, point: this._keyPoint(_v4), quat: this._keyQuat(_q2), twist: I.turn };
+    }
+
+    /** Where the fingers pinch the key (world): its head, a little out towards the driver. */
+    _keyPoint(out) {
+        const I = this.ignition;
+        I.ign.updateMatrixWorld(true);
+        out.set(0, 0, I.out + 0.024);
+        return I.ign.localToWorld(out);
+    }
+
+    _keyQuat(out) {
+        return this.ignition.ign.getWorldQuaternion(out);
+    }
+
+    /**
+     * Right hand from its place on the rim (already set) to `point` (world), turned like `quat` (world) plus `twist`
+     * round its own z, by `amount` 0..1.
+     */
+    _placeOnto(arm, point, quat, amount, twist = 0) {
+        const R = this.root;
+        _v1.copy(point);
+        R.worldToLocal(_v1);
+        const g = arm.hand.position;
+        const e = amount;
+        const hx = g.x + (_v1.x - g.x) * e, hy = g.y + (_v1.y - g.y) * e, hz = g.z + (_v1.z - g.z) * e;
+        arm.hand.position.set(hx, hy, hz);
+        // turn from the rim grip to the target's orientation (in the cabin's frame)
+        R.getWorldQuaternion(_q3).invert();
+        _q3.multiply(quat);
+        _q3.multiply(_q4.setFromAxisAngle(_zAxis, twist));
+        arm.hand.quaternion.slerp(_q3, e);
+        arm.hand.visible = true;
+        arm.point.visible = false;
+        this._solveArm(arm, arm.hand);
+    }
+
+    /**
+     * The right hand reaches over and presses screen button `index` (a radio hotkey); `onPress` runs as the
+     * fingertip pushes the button in. Another press while one is under way queues behind it.
+     */
+    pressButton(index, onPress = null) {
+        const job = { index, onPress, t: 0, fired: false };
+        if (this._press) { (this._pressQueue = this._pressQueue || []).push(job); return; }
+        this._press = job;
+    }
+
+    /** Where button `index`'s middle is (world), pushed `push` m into the screen. */
+    _buttonPoint(index, push, out) {
+        const b = SCREEN_BUTTONS[index];
+        const u = (b.x0 + b.x1) / 2 / 256, vv = (BUTTON_Y0 + BUTTON_Y1) / 2 / 160;
+        out.set((u - 0.5) * 0.3, (0.5 - vv) * 0.1875, 0.002 - push);
+        return this.screenMesh.localToWorld(out);
+    }
+
+    /** Steps a hotkey press: { amount (0..1 of the reach), point (fingertip target) } while under way, else null. */
+    _stepPress(dt) {
+        const P = this._press;
+        if (!P) return null;
+        const IN = 0.22, PUSH = 0.07, HOLD = 0.06, OUT = 0.3;
+        P.t += dt;
+        const t = P.t;
+        let amount, push = 0;
+        const ease = (x) => x * x * (3 - 2 * x);
+        if (t < IN) amount = ease(t / IN);
+        else if (t < IN + PUSH) { amount = 1; push = 0.012 * ease((t - IN) / PUSH); }
+        else if (t < IN + PUSH + HOLD) { amount = 1; push = 0.012 * (1 - ease((t - IN - PUSH) / HOLD)); }
+        else amount = 1 - ease(Math.min(1, (t - IN - PUSH - HOLD) / OUT));
+        if (!P.fired && t >= IN + PUSH * 0.8) {
+            P.fired = true;
+            this.flashButton(P.index);
+            if (P.onPress) P.onPress();
+        }
+        if (t >= IN + PUSH + HOLD + OUT) {
+            this._press = this._pressQueue && this._pressQueue.length ? this._pressQueue.shift() : null;
+            return this._press ? { amount: 0.001, point: this._buttonPoint(this._press.index, 0, _v3) } : null;
+        }
+        return { amount: Math.max(0.001, amount), point: this._buttonPoint(P.index, push, _v3) };
+    }
+
+    /**
+     * While the radio plays and both hands hold a steady wheel, the driver drums on the rim to the song's beat (info.beat:
+     * { beat, frac } in its beat grid, beatTracker.js): one finger (or thumb) lands on each beat (or half beat) and the
+     * next one takes the next, in a pattern from TAP_PATTERNS, changed for another every couple of bars.
+     * Returns how far each finger is lifted (0..1): { L: [index, middle, ring, pinky, thumb], R: [...] }.
+     */
+    _stepTapping(dt, info, busy) {
+        const T = this._tap || (this._tap = { amp: 0, pat: TAP_PATTERNS[0], end: -1 });
+        const out = this._tapOut || (this._tapOut = { L: [0, 0, 0, 0, 0], R: [0, 0, 0, 0, 0] });
+        out.L.fill(0); out.R.fill(0);
+        const b = info.beat;
+        const H = this.hands;
+        const steady = !!b && !!info.radioPlaying && !busy && this._reach <= 0.02 && this._honk <= 0.02 &&
+            H.left.mode === 'hold' && H.right.mode === 'hold' && H.left.loose < 0.1 && H.right.loose < 0.1 &&
+            Math.abs(H._wheelVel) < 1.2 && !info.leftHandOff && !info.rightHandOff;
+        T.amp += ((steady ? 1 : 0) - T.amp) * Math.min(1, dt * 6);
+        if (T.amp < 0.01 || !b) return out;
+        // a new pattern every 8 or 16 beats, on the bar (never the same one twice running)
+        if (b.beat >= T.end && b.frac < 0.5) {
+            let next = T.pat;
+            while (next === T.pat) next = TAP_PATTERNS[Math.floor(Math.random() * TAP_PATTERNS.length)];
+            T.pat = next;
+            T.end = (Math.floor(b.beat / 4) + (Math.random() < 0.5 ? 2 : 4)) * 4;
+        }
+        const P = T.pat, n = P.per, len = P.steps.length;
+        // step k lands on its own beat: the finger for step k + 1 comes up through step k and smacks down on the next
+        const pos = (b.beat + b.frac) * n, k = Math.floor(pos), frac = pos - k;
+        const u = (frac - 0.4) / 0.6;
+        if (u <= 0) return out;
+        const lift = T.amp * (u < 0.7 ? Math.sin((u / 0.7) * Math.PI / 2) : Math.cos(((u - 0.7) / 0.3) * Math.PI / 2));
+        for (const tap of P.steps[((k + 1) % len + len) % len]) out[tap[0]][tap[1]] = lift;
+        return out;
     }
 
     /**
@@ -1050,35 +1607,207 @@ export class CarInterior {
         arm.point.rotateY(Math.PI); // finger along -Z of the fist faces the target
         arm.point.visible = true;
         arm.hand.visible = false;
-        this._solveArm(arm, hx, hy, hz);
+        this._solveArm(arm, arm.point);
+    }
+
+    /** Right hand from its grip on the rim (already placed) to the horn pad in the wheel's middle, pressing it in at the end. */
+    _placeHonk(arm, k) {
+        const R = this.root, mount = this.wheel.parent;
+        const press = Math.max(0, (k - 0.65) / 0.35);
+        _v1.set(0.01, -0.012, 0.08 - press * 0.035);            // over the hub, then pushed into it
+        this.wheel.localToWorld(_v1);
+        R.worldToLocal(_v1);
+        _v2.set(0, 0, 1).applyQuaternion(mount.quaternion);      // off the wheel, towards the driver
+        const e = k * k * (3 - 2 * k), lift = Math.sin(Math.PI * e) * 0.06;
+        const g = arm.hand.position;
+        const hx = g.x + (_v1.x - g.x) * e + _v2.x * lift, hy = g.y + (_v1.y - g.y) * e + _v2.y * lift, hz = g.z + (_v1.z - g.z) * e + _v2.z * lift;
+        arm.hand.position.set(hx, hy, hz);
+        arm.hand.quaternion.copy(mount.quaternion);
+        arm.hand.rotateZ(-1.45 * e);                                // the fist turns on its side, thumb across the pad
+        arm.hand.rotateX(0.35 * e);
+        this._solveArm(arm, arm.hand);
     }
 
     _placeArm(arm, grip) {
         const R = this.root;
-        const E = this.eye;
-        // Hand on the grip point (interior space), turned with the hands' share of the wheel
+        // the hand on the grip point (interior space), in the wheel mount's frame; its turn comes from where on the
+        // rim it is (_aimHand)
         grip.getWorldPosition(_v1);
         R.worldToLocal(_v1);
         arm.hand.position.copy(_v1);
         arm.hand.quaternion.copy(grip.parent.quaternion);
-        arm.hand.rotateZ(grip.rotation.z);
-        this._solveArm(arm, _v1.x, _v1.y, _v1.z);
+        // how the fingers close round this rim: again only when the rim or the hand editor's values change
+        const gk = this.rimTube * 1000 + tweakVersion() * 7;
+        if (arm.wrapKey !== gk) { arm.wrapKey = gk; this._solveGrip(arm); }
+        const phi = grip.userData.phi ?? -arm.side * HANDS.HOME;
+        this._aimHand(arm, phi, arm.hand.position);
+        // the palm opens as the hand comes off the rim, and a loose grip (the rim sliding through) eases off it
+        const open = grip.userData.open || 0, loose = grip.userData.loose || 0;
+        if (open > 0.001 || loose > 0.001) arm.arm.root.rotateX(-0.5 * open - 0.2 * loose);
+        // resting on the thigh (calm driving: steeringHands.js 'rest'), easing there and back
+        const want = grip.userData.rest ? 1 : 0;
+        arm.restK = (arm.restK || 0) + (want - (arm.restK || 0)) * Math.min(1, (this._dt || 0.016) * 3.2);
+        if (arm.restK > 0.002) this._restBlend(arm, arm.restK);
+        this._solveArm(arm, arm.hand);
     }
 
-    /** Two-bone arm from the body's shoulder to the hand, elbow out and down (matches the body in seatbelt.js). */
-    _solveArm(arm, hx, hy, hz) {
-        const E = this.eye;
+    /**
+     * Moves the hand from where _aimHand put it towards resting on the thigh by k (0..1): palm down, fingers forward
+     * and a little in, lifted over on the way so it doesn't drag through the rim. Leaves the hand's root at the group's
+     * origin, unturned.
+     */
+    _restBlend(arm, k) {
+        const g = arm.hand, root = arm.arm.root, U = g.userData, E = this.eye, s = arm.side;
+        // where the hand is on the rim (interior space)
+        _rp.copy(root.position).applyQuaternion(g.quaternion).add(g.position);
+        _rq.copy(g.quaternion).multiply(root.quaternion);
+        // on the thigh
+        _sp.set(E.x + s * REST_AT.x, E.y + REST_AT.y, E.z + REST_AT.z);
+        _sq.setFromEuler(_re.set(-0.2, s * 0.35, 0, 'YXZ'));
+        const e = k * k * (3 - 2 * k), arc = Math.sin(Math.PI * e);
+        g.position.copy(_rp).lerp(_sp, e);
+        g.position.y += 0.06 * arc;
+        g.position.z += 0.07 * arc;
+        g.quaternion.copy(_rq).slerp(_sq, e);
+        root.position.set(0, 0, 0);
+        root.quaternion.identity();
+        const kk = root.scale.x;
+        U.wrist.set(0, 0, 0.06 * kk);
+        U.handZ.set(0, 0, 1);
+        U.foreDir.set(0, 0, 1);
+    }
+
+    /**
+     * The hand's turn on the rim at angle phi (steeringHands.js: from 12 o'clock, + to the left), in the wheel
+     * mount's frame (x right, y up the wheel's face, +z to the driver), after references/DrivingReference.mp4: the
+     * knuckles run along the rim (thumbs towards the top at nine and three) and the wrist points back at the elbow
+     * (ELBOW_HANG under the shoulder), with the rim crossing the palm diagonally (GRIP_DIAG) and its centre line at
+     * RIM_IN_HAND. That one rule gives each grip the video shows: wrapped round the rim from outside at nine and
+     * three, palm down over the top at twelve (turning, hand over hand), hanging under the rim low down (relaxed).
+     * Nothing here depends on the arm, so it can't feed back and jitter. `at` is the grip in interior space.
+     */
+    _handFrame(arm, phi, at, out) {
+        const s = arm.side, M = this.wheelMount;
+        // round the rim anticlockwise (as the driver sees it); the thumb runs that way on the right hand, the other
+        // way on the left: the little finger's way is u
+        const u = _ax.set(Math.cos(phi), Math.sin(phi), 0).multiplyScalar(s);
+        // to the elbow, in the mount's frame, square to the rim
+        const E = this.eye, tw = armOffsets(s);
+        const v = _az.set(E.x + s * (0.21 + ELBOW_HANG.x) + tw.shoulder[0], E.y - 0.24 + ELBOW_HANG.y + tw.shoulder[1],
+            E.z + 0.14 + ELBOW_HANG.z + tw.shoulder[2]).sub(at).applyQuaternion(_q3.copy(M.quaternion).invert());
+        v.addScaledVector(u, -v.dot(u)).normalize();
+        const ca = Math.cos(GRIP_DIAG), sa = Math.sin(GRIP_DIAG);
+        const X = _ay.copy(u).multiplyScalar(ca).addScaledVector(v, -sa).multiplyScalar(s);
+        const Z = _aw.copy(u).multiplyScalar(sa).addScaledVector(v, ca);
+        const Y = _av.crossVectors(Z, X);
+        return out.setFromRotationMatrix(_mb.makeBasis(X, Y, Z));
+    }
+
+    /** Puts the hand on the rim at phi (see _handFrame), plus the hand editor's turn and offset. */
+    _aimHand(arm, phi, at) {
+        const g = arm.hand, root = arm.arm.root, U = g.userData, s = arm.side;
+        this._handFrame(arm, phi, at, root.quaternion);
+        // the rim (the grip's origin) in the hand
+        root.position.copy(RIM_IN_HAND).applyQuaternion(root.quaternion).negate();
+        applyHandTweak(root, s);   // (the hand editor, F8: handEditor.js)
+        const off = handOffset(s);
+        root.position.x += off[0]; root.position.y += off[1]; root.position.z += off[2];
+        // the hand's own wrist (the forearm ends there) and the way its forearm runs
+        const k = root.scale.x;
+        U.wrist.set(0, 0, 0.06 * k).applyQuaternion(root.quaternion).add(root.position);
+        U.handZ.set(0, 0, 1).applyQuaternion(root.quaternion);
+        U.foreDir.copy(U.handZ);
+    }
+
+    /**
+     * Where the elbow goes for a shoulder S and wrist H (upper arm 0.37, forearm 0.36): on the circle the two bones
+     * allow, low and a little out (side -1 left, 1 right), or the point of it nearest `pull` when given. Written into `out`.
+     */
+    _elbowAt(S, H, pull, out, side) {
         const L1 = 0.37, L2 = 0.36;
-        const S = _s.set(E.x + arm.side * 0.21, E.y - 0.24, E.z + 0.14);
-        const H = _h.set(hx, hy, hz);
         const dir = _d.subVectors(H, S);
         const d = Math.min(dir.length(), L1 + L2 - 0.005) || 0.01;
         dir.normalize();
         const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
         const hh = Math.sqrt(Math.max(0, L1 * L1 - a * a));
-        _p.set(arm.side * 0.45, -1, 0.15);
-        _p.addScaledVector(dir, -_p.dot(dir)).normalize();
-        _e.copy(S).addScaledVector(dir, a).addScaledVector(_p, hh);
+        _p.set(side * 0.12, -1, 0.3);
+        if (pull) _p.subVectors(pull, S).addScaledVector(dir, -a);
+        _p.addScaledVector(dir, -_p.dot(dir));
+        if (_p.lengthSq() < 1e-10) _p.set(0, -1, 0).addScaledVector(dir, -dir.y);
+        return out.copy(S).addScaledVector(dir, a).addScaledVector(_p.normalize(), hh);
+    }
+
+    /**
+     * How far each finger joint (and the thumb's last two) closes round the rim from RIM_POSE, into arm.wrapX: every
+     * segment curls until it rests on the rim, opening out if it's in it. Worked out in the grip's frame, where the rim
+     * is the same circle whatever the hand is doing (wheelR round its centre, rimTube thick), so the answer only changes
+     * with the car's rim or the hand editor's values: it's done again only then (_placeArm), never per frame.
+     */
+    _solveGrip(arm) {
+        const A = arm.arm, g = arm.hand, s = arm.side, R = this.wheelR, tube = this.rimTube, k = A.root.scale.x;
+        // the hand at its usual spot (the rim's tube is round, so the grip comes out the same anywhere on it)
+        const phi = -s * HANDS.HOME;
+        const cx = Math.sin(phi) * R, cy = -Math.cos(phi) * R;        // the wheel's centre, from the grip
+        _v1.set(-Math.sin(phi) * R, Math.cos(phi) * R, 0).applyQuaternion(this.wheelMount.quaternion).add(this.wheelMount.position);
+        this._aimHand(arm, phi, _v1);
+        A.setPose(RIM_POSE);
+        applyFingerTweak(A, s);
+        g.updateMatrixWorld(true);
+        _wrapInv.copy(g.matrixWorld).invert();
+        const gap = (bone, tip) => {
+            _wp.copy(tip).applyMatrix4(bone.matrixWorld).applyMatrix4(_wrapInv);
+            return Math.hypot(Math.hypot(_wp.x - cx, _wp.y - cy) - R, _wp.z) - tube;
+        };
+        const settle = (bone, tip, r) => {
+            let d = gap(bone, tip);
+            const dirn = d > r ? -1 : 1;              // (-1 curls in, towards the palm)
+            const max = dirn < 0 ? 1.6 : 0.6, done = (x) => (dirn < 0 ? x <= r : x >= r);
+            let step = 0.08, turned = 0;
+            while (step > 0.004 && Math.abs(turned) < max) {
+                bone.rotateX(step * dirn);
+                bone.updateMatrixWorld(true);
+                const nd = gap(bone, tip);
+                // turning this way only takes it further off: put it back and stop
+                if (dirn < 0 ? nd > d + 1e-6 : nd < d - 1e-6) { bone.rotateX(-step * dirn); bone.updateMatrixWorld(true); break; }
+                // would touch (or come out): back off and go on in smaller steps
+                if (done(nd)) { bone.rotateX(-step * dirn); bone.updateMatrixWorld(true); step *= 0.5; continue; }
+                d = nd;
+                turned += step * dirn;
+            }
+            return turned;
+        };
+        const W = arm.wrapX || (arm.wrapX = new Float32Array(15));
+        for (let i = 0; i < 4; i++) {
+            const [b1, b2, b3] = A.fingers[i], F = FINGERS[i];
+            W[i * 3] = settle(b1, b2.position, F.r[0] * k);
+            W[i * 3 + 1] = settle(b2, b3.position, F.r[1] * k);
+            W[i * 3 + 2] = settle(b3, _wt.set(0, 0, -F.len[2] * 0.85), F.r[2] * k);
+        }
+        const [, t2, t3] = A.thumb;
+        W[12] = 0;
+        W[13] = settle(t2, t3.position, THUMB.r[1] * k);
+        W[14] = settle(t3, _wt.set(0, 0, -THUMB.len[2] * 0.85), THUMB.r[2] * k);
+    }
+
+    /** Two-bone arm from the body's shoulder to the hand, elbow low and a little out (matches the body in seatbelt.js). */
+    _solveArm(arm, obj) {
+        const E = this.eye;
+        const L1 = 0.37, L2 = 0.36;
+        const tw = armOffsets(arm.side);     // (the hand editor, F8: handEditor.js)
+        const S = _s.set(E.x + arm.side * 0.21 + tw.shoulder[0], E.y - 0.24 + tw.shoulder[1], E.z + 0.14 + tw.shoulder[2]);
+        arm.shoulder.position.copy(S);
+        const U = obj.userData;
+        // (to the wrist of the hand that's showing, not its middle)
+        const H = _h.copy(U.wrist).applyQuaternion(obj.quaternion).add(obj.position);
+        // the elbow hangs at its spot under the shoulder (ELBOW_HANG, which the hand's wrist points at: _handFrame) as
+        // near as the arm's lengths allow, so even a hand over the top of the wheel has its forearm coming up from below
+        // (references/DrivingReference.mp4); moved on by the hand editor's offset
+        const eo = tw.elbow, moved = eo[0] !== 0 || eo[1] !== 0 || eo[2] !== 0;
+        let pull = null;
+        if (U.foreDir) pull = _pull.set(S.x + arm.side * ELBOW_HANG.x, S.y + ELBOW_HANG.y, S.z + ELBOW_HANG.z);
+        else if (moved) pull = this._elbowAt(S, H, null, _pull, arm.side);
+        if (pull && moved) { pull.x += eo[0]; pull.y += eo[1]; pull.z += eo[2]; }
+        this._elbowAt(S, H, pull, _e, arm.side);
         const bone = (m, A, B) => {
             _d.subVectors(B, A);
             const len = _d.length();
@@ -1088,7 +1817,10 @@ export class CarInterior {
         };
         arm.upper.userData.elbow.position.copy(_e);
         bone(arm.upper, S, _e);
-        bone(arm.fore, _e, H);
+        // the sleeve stops just short of the hand (the hand's own wrist shows between), so where the wrist bends the
+        // cuff doesn't cut into the back of the hand
+        if (U.handZ) bone(arm.fore, _e, _foreEnd.subVectors(_e, H).setLength(0.022).add(H));
+        else bone(arm.fore, _e, H);
     }
 }
 
@@ -1160,6 +1892,24 @@ export class GlassShatterSystem {
 
     isBroken(vehicle, which) {
         return !!(vehicle && vehicle.brokenWindows && vehicle.brokenWindows[which]);
+    }
+
+    /** New glass in every broken window (the auto shop): the jagged edges gone. @returns how many */
+    repairWindows(vehicle) {
+        if (!vehicle || !vehicle.mesh || !vehicle.brokenWindows) return 0;
+        let n = 0;
+        for (const which of Object.keys(vehicle.brokenWindows)) {
+            if (!vehicle.brokenWindows[which]) continue;
+            const w = getWindowFrames(vehicle.model || 'civic')[which];
+            const glass = w && vehicle.mesh.getObjectByName(w.glass);
+            if (glass) glass.visible = true;
+            n++;
+        }
+        vehicle.brokenWindows = {};
+        vehicle.driverWindowBroken = false;
+        vehicle.glassHits = {};
+        this.shards = this.shards.filter((s) => !(s.vehicle === vehicle && s.edge));
+        return n;
     }
 
     /**
@@ -1265,9 +2015,9 @@ export class GlassShatterSystem {
         return true;
     }
 
+    /** Physics (each simulation step); `place` draws them. */
     update(dt) {
         const list = this.shards;
-        let n = 0;
         for (let i = list.length - 1; i >= 0; i--) {
             const s = list[i];
             s.life -= dt;
@@ -1276,42 +2026,59 @@ export class GlassShatterSystem {
                 list.splice(i, 1);
                 continue;
             }
+            if (s.edge || s.resting) continue;
+            if (s.vehicle) {
+                // Inward shards: simulate in car space so they land inside as the car drives
+                const L = s.local;
+                const B = s.bounds;
+                L.vy -= 9.8 * dt;
+                L.x += L.vx * dt; L.y += L.vy * dt; L.z += L.vz * dt;
+                // Stay inside the cabin
+                if (Math.abs(L.x) > B.x) { L.x = Math.sign(L.x) * B.x; L.vx = 0; }
+                if (L.z < B.z0 || L.z > B.z1) { L.z = Math.max(B.z0, Math.min(B.z1, L.z)); L.vz = 0; }
+                s.rx += s.sx * dt; s.ry += s.sy * dt;
+                if (L.y <= s.floor) { L.y = s.floor; s.resting = true; s.rx = Math.PI / 2; }
+            } else {
+                s.vy -= 9.8 * dt;
+                s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+                s.rx += s.sx * dt; s.ry += s.sy * dt; s.rz += s.sz * dt;
+                if (s.y <= s.floor) {
+                    s.y = s.floor;
+                    if (Math.abs(s.vy) > 1.2) {
+                        s.vy = -s.vy * 0.25;
+                        s.vx *= 0.5; s.vz *= 0.5;
+                    } else {
+                        s.resting = true;
+                        s.rx = Math.PI / 2;
+                        s.ry = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes the shards' matrices from the cars as they're drawn this frame (each render, after the
+     * render-rate interpolation has moved them): glass on a car placed from the last simulation step
+     * lagged the interpolated car and shimmered along the window edges.
+     */
+    place() {
+        const list = this.shards;
+        const synced = this._synced || (this._synced = new Set());
+        synced.clear();
+        let n = 0;
+        for (let i = 0; i < list.length; i++) {
+            const s = list[i];
+            if (s.vehicle && !synced.has(s.vehicle)) { s.vehicle.mesh.updateMatrixWorld(true); synced.add(s.vehicle); }
             if (s.edge) {
                 this._m.compose(s.pos, s.quat, s.scale).premultiply(s.frame.matrixWorld);
                 this.mesh.setMatrixAt(n++, this._m);
                 continue;
             }
             if (s.vehicle) {
-                // Inward shards: simulate in car space so they land inside as the car drives
                 const L = s.local;
-                const B = s.bounds;
-                if (!s.resting) {
-                    L.vy -= 9.8 * dt;
-                    L.x += L.vx * dt; L.y += L.vy * dt; L.z += L.vz * dt;
-                    // Stay inside the cabin
-                    if (Math.abs(L.x) > B.x) { L.x = Math.sign(L.x) * B.x; L.vx = 0; }
-                    if (L.z < B.z0 || L.z > B.z1) { L.z = Math.max(B.z0, Math.min(B.z1, L.z)); L.vz = 0; }
-                    s.rx += s.sx * dt; s.ry += s.sy * dt;
-                    if (L.y <= s.floor) { L.y = s.floor; s.resting = true; s.rx = Math.PI / 2; }
-                }
                 this._p.set(L.x, L.y, L.z).applyMatrix4(s.vehicle.mesh.matrixWorld);
             } else {
-                if (!s.resting) {
-                    s.vy -= 9.8 * dt;
-                    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
-                    s.rx += s.sx * dt; s.ry += s.sy * dt; s.rz += s.sz * dt;
-                    if (s.y <= s.floor) {
-                        s.y = s.floor;
-                        if (Math.abs(s.vy) > 1.2) {
-                            s.vy = -s.vy * 0.25;
-                            s.vx *= 0.5; s.vz *= 0.5;
-                        } else {
-                            s.resting = true;
-                            s.rx = Math.PI / 2;
-                            s.ry = 0;
-                        }
-                    }
-                }
                 this._p.set(s.x, s.y, s.z);
             }
             const fade = Math.min(1, s.life / 1.5);

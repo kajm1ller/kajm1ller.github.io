@@ -90,6 +90,7 @@
     let dist = 9;
     let height = 2.5;
     let eye = null;
+    let heldBelt = null;      // ?held=1: the tongue follows the view like in the game
 
     if (!model) {
         // ?fleet=1 draws them through the traffic renderer (InstancedVehicleFleet) instead
@@ -122,13 +123,15 @@
             const interior = new CarInterior(vehicleLike);
             interior.setOccupied(true);
             if (view === 'interior') interior.setCockpitActive(true);
-            interior.update(1 / 60, { radioTitle: 'Cosmic Girl', radioPlaying: true, showArms: true });
+            // ?held=1 (with ?body=1): the seatbelt tongue in your right hand, as while buckling up
+            interior.update(1 / 60, { radioTitle: 'Cosmic Girl', radioPlaying: true, showArms: true, rightHandOff: !!params.get('held') });
             if (view === 'open') interior.exposeCabin();
             vehicleLike.interior = interior;
-            // ?body=1 adds the driver's body and seatbelt (?buckled=1 buckles it)
+            // ?body=1 adds the driver's body and seatbelt (?buckled=1 buckles it, ?held=1 holds the tongue)
             if (params.get('body')) {
                 const belt = new Seatbelt(vehicleLike);
                 if (params.get('buckled')) belt.buckled = true;
+                if (params.get('held')) { belt.held = true; heldBelt = belt; }
                 for (let i = 0; i < 30; i++) belt.update(camera, true);
             }
             if (view === 'interior') {
@@ -157,6 +160,7 @@
             camera.position.set(target.x + Math.sin(angle) * dist, height, target.z + Math.cos(angle) * dist);
             camera.lookAt(target.x, model ? 0.7 : 0, target.z);
         }
+        if (heldBelt) { camera.updateMatrixWorld(); heldBelt.update(camera, true); }
         renderer.render(scene, camera);
         requestAnimationFrame(frame);
     }

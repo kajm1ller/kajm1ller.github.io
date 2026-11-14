@@ -15,6 +15,9 @@
  * The planes are scripted (they follow 3D routes with a speed profile and bank into turns) rather
  * than flown by plane.js's flight model, and use its mesh. A shared propeller drone follows the
  * nearest one.
+ *
+ * Multiplayer: one game (the server's `sky` player) flies them and sends `snapshot()`; the others show
+ * that with `applySnapshot()` instead of running their own schedule, so everyone sees the same planes.
  */
 
 import * as THREE from 'three';
@@ -75,12 +78,18 @@ function ground(xz) {
 export class AirTraffic {
     constructor(scene) {
         this.scene = scene;
+        this.nextId = 1;
+        this._v = new THREE.Vector3();
+        this.audio = null;
+        this._reset();
+    }
+
+    /** The airport as a fresh game starts it: a few planes parked, both helicopters on their pads. */
+    _reset() {
         this.planes = [];
         this.spots = AIR_CONFIG.PARKING.map(() => null);
         this.arrivalT = between(15, 40);
         this.departureT = between(30, 70);
-        this._v = new THREE.Vector3();
-        this.audio = null;
         this.helis = [];
         this.heliT = between(10, 30);
         for (let i = 0; i < AIR_CONFIG.HELI_PADS.length; i++) this._makeHeli(i);
@@ -92,32 +101,31 @@ export class AirTraffic {
         }
     }
 
-    _makePlane() {
-        const color = PLANE_COLORS[(Math.random() * PLANE_COLORS.length) | 0];
-        const { root, propeller } = createPlaneMesh(color, `ai_${this.planes.length}_${(Math.random() * 1e4) | 0}`);
+    _makePlane(color = PLANE_COLORS[(Math.random() * PLANE_COLORS.length) | 0], netId = this.nextId++) {
+        const { root, propeller } = createPlaneMesh(color, `ai_${netId}`);
         root.rotation.order = 'YXZ';
         this.scene.add(root);
         const p = {
             mesh: root, propeller, propAngle: 0, rpm: 0,
             position: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, speed: 0,
             legs: [], legIdx: 0, s: 0, wait: 0, spot: -1, state: 'parked', timer: 0,
-            isPlane: true, isAirTraffic: true
+            isPlane: true, isAirTraffic: true, color, netId, type: 'cub'
         };
         this.planes.push(p);
         return p;
     }
 
-    _makeHeli(pad) {
-        const type = HELI_TYPES[(Math.random() * HELI_TYPES.length) | 0];
+    _makeHeli(pad, type = HELI_TYPES[(Math.random() * HELI_TYPES.length) | 0], color = null, netId = this.nextId++) {
         const colors = AIRCRAFT[type].colors;
-        const { root, spinners } = buildAircraft(type, colors[(Math.random() * colors.length) | 0], `ai_${pad}`);
+        if (color === null) color = colors[(Math.random() * colors.length) | 0];
+        const { root, spinners } = buildAircraft(type, color, `ai_heli_${netId}`);
         root.rotation.order = 'YXZ';
         this.scene.add(root);
         const [x, z] = AIR_CONFIG.HELI_PADS[pad];
         const h = {
             mesh: root, spinners, rotorAngle: 0, rpm: 0, pad,
             position: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(), yaw: Math.PI, pitch: 0, roll: 0,
-            state: 'parked', route: [], wp: 0, timer: 0, isHeli: true, isAirTraffic: true
+            state: 'parked', route: [], wp: 0, timer: 0, isHeli: true, isAirTraffic: true, color, netId, type
         };
         root.position.copy(h.position);
         root.rotation.y = h.yaw;
@@ -290,6 +298,11 @@ export class AirTraffic {
             return;
         }
         this.asleep = false;
+        if (this.replica) {
+            this._followNet(dt, ctx);
+            this._updateSound(ctx);
+            return;
+        }
         // Traffic schedule
         this.arrivalT -= dt;
         this.departureT -= dt;
@@ -323,14 +336,7 @@ export class AirTraffic {
                 p.done = false;
             }
             this._pose(p, dt);
-            const cam = ctx && ctx.cameraPos;
-            const d = cam ? Math.hypot(p.position.x - cam.x, p.position.z - cam.z) : 0;
-            p.mesh.visible = d < (p.position.y > 5 ? AIR_CONFIG.HIDE_DISTANCE_AIR : AIR_CONFIG.HIDE_DISTANCE);
-            const shadows = d < AIR_CONFIG.SHADOW_DISTANCE;
-            if (p.shadows !== shadows) {
-                p.shadows = shadows;
-                p.mesh.traverse((o) => { if (o.isMesh) o.castShadow = shadows; });
-            }
+            this._show(p, ctx, true);
         }
         this._updateHelis(dt, ctx);
         this._updateSound(ctx);
@@ -343,17 +349,113 @@ export class AirTraffic {
             const parked = this.helis.filter((h) => h.state === 'parked');
             if (parked.length) this._heliGo(parked[(Math.random() * parked.length) | 0]);
         }
-        const cam = ctx && ctx.cameraPos;
         for (const h of this.helis) {
             this._heliStep(h, dt);
-            const m = h.mesh;
-            m.position.copy(h.position);
-            m.rotation.set(h.pitch, h.yaw, -h.roll);
-            h.rotorAngle += h.rpm * dt;
-            for (const sp of h.spinners) sp.obj.rotation[sp.axis] = h.rotorAngle * sp.k;
-            const d = cam ? Math.hypot(h.position.x - cam.x, h.position.z - cam.z) : 0;
-            m.visible = d < (h.position.y > 5 ? AIR_CONFIG.HIDE_DISTANCE_AIR : AIR_CONFIG.HIDE_DISTANCE);
+            this._poseHeli(h, dt);
+            this._show(h, ctx, false);
         }
+    }
+
+    _poseHeli(h, dt) {
+        const m = h.mesh;
+        m.position.copy(h.position);
+        if (this.ground) m.position.y += this.ground(m.position.x, m.position.z);   // (flown over y = 0: set on the terrain)
+        m.rotation.set(h.pitch, h.yaw, -h.roll);
+        h.rotorAngle += h.rpm * dt;
+        for (const sp of h.spinners) sp.obj.rotation[sp.axis] = h.rotorAngle * sp.k;
+    }
+
+    /** Far ones aren't drawn (planes also drop their shadows past SHADOW_DISTANCE). */
+    _show(o, ctx, shadowsToo) {
+        const cam = ctx && ctx.cameraPos;
+        const d = cam ? Math.hypot(o.position.x - cam.x, o.position.z - cam.z) : 0;
+        o.mesh.visible = d < (o.position.y > 5 ? AIR_CONFIG.HIDE_DISTANCE_AIR : AIR_CONFIG.HIDE_DISTANCE);
+        if (!shadowsToo) return;
+        const shadows = d < AIR_CONFIG.SHADOW_DISTANCE;
+        if (o.shadows !== shadows) {
+            o.shadows = shadows;
+            o.mesh.traverse((m) => { if (m.isMesh) m.castShadow = shadows; });
+        }
+    }
+
+    // ---- Multiplayer ----
+    /** Every plane and helicopter as [id, type, colour, x, y, z, yaw, pitch, roll, rpm]. */
+    snapshot() {
+        const r = (v) => Math.round(v * 100) / 100;
+        return this.planes.concat(this.helis).map((o) => [o.netId, o.type, o.color, r(o.position.x), r(o.position.y), r(o.position.z),
+            r(o.yaw), r(o.pitch), r(o.roll), r(o.rpm)]);
+    }
+
+    /** Shows what the sky owner sent: our own schedule stops, its aircraft come and go as it says. */
+    applySnapshot(list) {
+        if (!Array.isArray(list)) return;
+        if (!this.replica) {
+            this._clear();
+            this.replica = true;
+        }
+        const now = performance.now();
+        const have = new Map(this.planes.concat(this.helis).map((o) => [o.netId, o]));
+        const seen = new Set();
+        for (const rec of list) {
+            if (!Array.isArray(rec) || rec.length < 10 || !rec.slice(3).every(Number.isFinite)) continue;
+            const [id, type, color, x, y, z, yaw, pitch, roll, rpm] = rec;
+            const heli = type !== 'cub';
+            if (heli && !HELI_TYPES.includes(type)) continue;
+            seen.add(id);
+            let o = have.get(id);
+            if (o && (o.color !== color || o.type !== type)) { this._drop(o); o = null; }
+            if (!o) {
+                o = heli ? this._makeHeli(0, type, color | 0, id) : this._makePlane(color | 0, id);
+                o.position.set(x, y, z);
+                o.yaw = yaw; o.pitch = pitch; o.roll = roll;
+                o.net = { x, y, z, vx: 0, vy: 0, vz: 0, at: now };
+            }
+            const n = o.net, dts = (now - n.at) / 1000;
+            // how fast it's going, so it carries on between reports instead of stepping
+            if (dts > 0.02 && dts < 0.6) { n.vx = (x - n.x) / dts; n.vy = (y - n.y) / dts; n.vz = (z - n.z) / dts; }
+            else if (dts >= 0.6) n.vx = n.vy = n.vz = 0;
+            Object.assign(n, { x, y, z, yaw, pitch, roll, rpm, at: now });
+            o.state = rpm > 0.05 ? 'flying' : 'parked';
+        }
+        for (const o of have.values()) if (!seen.has(o.netId)) this._drop(o);
+    }
+
+    /** Back to flying our own (we're the sky owner now, or offline). */
+    stopReplica() {
+        if (!this.replica) return;
+        this._clear();
+        this.replica = false;
+        this._reset();
+    }
+
+    _followNet(dt, ctx) {
+        const k = 1 - Math.exp(-dt * 10), now = performance.now();
+        for (const o of this.planes.concat(this.helis)) {
+            const n = o.net, age = Math.min(0.3, (now - n.at) / 1000);
+            const tx = n.x + n.vx * age, ty = n.y + n.vy * age, tz = n.z + n.vz * age;
+            if (Math.hypot(tx - o.position.x, tz - o.position.z) > 60) o.position.set(tx, ty, tz);
+            else o.position.set(o.position.x + (tx - o.position.x) * k, o.position.y + (ty - o.position.y) * k, o.position.z + (tz - o.position.z) * k);
+            o.yaw += angleDiff(o.yaw, n.yaw) * k;
+            o.pitch += (n.pitch - o.pitch) * k;
+            o.roll += (n.roll - o.roll) * k;
+            o.rpm = n.rpm;
+            if (o.isHeli) this._poseHeli(o, dt); else this._pose(o, dt);
+            this._show(o, ctx, !o.isHeli);
+        }
+    }
+
+    _drop(o) {
+        this.scene.remove(o.mesh);
+        const list = o.isHeli ? this.helis : this.planes;
+        const i = list.indexOf(o);
+        if (i >= 0) list.splice(i, 1);
+    }
+
+    _clear() {
+        for (const o of this.planes.concat(this.helis)) this.scene.remove(o.mesh);
+        this.planes = [];
+        this.helis = [];
+        this.spots = AIR_CONFIG.PARKING.map(() => null);
     }
 
     _fly(p, dt) {
@@ -441,6 +543,7 @@ export class AirTraffic {
     _pose(p, dt) {
         const m = p.mesh;
         m.position.copy(p.position);
+        if (this.ground) m.position.y += this.ground(m.position.x, m.position.z);
         m.rotation.y = p.yaw;
         m.rotation.x = p.pitch;
         m.rotation.z = -p.roll;
@@ -498,7 +601,7 @@ export class AirTraffic {
     }
 
     getStats() {
-        const out = { parked: 0, departing: 0, arriving: 0, helis: this.helis.length, helisFlying: 0, asleep: !!this.asleep };
+        const out = { parked: 0, departing: 0, arriving: 0, flying: 0, helis: this.helis.length, helisFlying: 0, asleep: !!this.asleep, replica: !!this.replica };
         for (const p of this.planes) out[p.state]++;
         for (const h of this.helis) if (h.state !== 'parked' && h.state !== 'cooldown') out.helisFlying++;
         return out;

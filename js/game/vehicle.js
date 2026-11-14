@@ -24,12 +24,19 @@ import {
     getCarModel, buildCarMesh, cabinShape, getModelGeometry,
     getPartMaterials, getPaintMaterial, DEFAULT_CAR_MODEL
 } from './carModels.js';
+import { randomPlateIndex } from './licensePlates.js';
+import { stepPlayerCar } from './carHandling.js';
 
 // Pre-allocated reusable scratch vectors for zero-allocation physics stepping
 const _scratchForward = new THREE.Vector3();
 const _scratchRight = new THREE.Vector3();
 const _scratchImpulse = new THREE.Vector3();
 const _scratchCollisionResults = [];
+
+// The car you drive (not traffic) is faster than the model's road numbers; its handling is carHandling.js
+// (tyres, weight transfer, drivetrain) instead of the kinematic model traffic uses
+const PLAYER_TOP_SPEED = 1.7;         // x the model's maxForwardSpeed (the Civic: 28 -> 48 m/s, ~107 mph)
+const PLAYER_ACCEL = 1.1;             // x the model's baseAccel, so the extra top end is reachable
 
 // Handling every model starts from (Kaj's Civic); models override what differs
 const BASE_PHYSICS = Object.freeze({
@@ -86,7 +93,12 @@ export function createOptimizedHondaCivic(color = 0x111111, id = 'civic', modelI
 export const createHondaCivic = (color = 0x111111, id = 'civic', modelId = DEFAULT_CAR_MODEL) => createOptimizedHondaCivic(color, id, modelId).root;
 export const createCarMesh = createHondaCivic;
 
+import { stepFlight } from './flyingCar.js';
+
 export class Vehicle {
+    /** The ground's height (x, z) -> y (game.html sets it from terrain.js); null: flat at y = 0. */
+    static ground = null;
+
     /**
      * @param {string|number} id Unique identifier
      * @param {number} [x=0] Initial X coordinate
@@ -159,20 +171,17 @@ export class Vehicle {
         this._brkIn = 0;
         this.accelLong = 0;
         this.accelLat = 0;
+        this.yawVel = 0;                        // player's car: yaw rate with the body's inertia (rad/s)
         this.bodyRoll = 0;
         this.bodyPitch = 0;
         this._rollVel = 0;
         this._bodyPitchVel = 0;
 
-        // Drift boost state (player only): drifting under handbrake charges a boost released with the handbrake
-        this.driftCharge = 0;                   // Accumulated drift charge (0..driftChargeMax)
-        this.driftChargeMax = 3.0;
-        this.handbrakeHeldTime = 0;             // Seconds the handbrake has been held continuously
-        this.driftCancelled = false;            // Set when held >3s or stopped; boost is lost until release
-        this.boostTimer = 0;                    // Seconds of boost remaining
-        this.boostAccel = 34.0;                 // Extra forward acceleration while boosting (m/s^2)
-        this.boostSpeedMultiplier = 1.7;        // Top speed multiplier while boosting
-        this._prevHandbrake = false;
+        // boostTimer > 0 while the car is floored out of a drift (Shift + W, see update): camera, engine sound, revs
+        this.floored = false;
+        this.inputFloor = false;
+        this.boostTimer = 0;
+        this.tyreSlip = 0;                      // how hard the tyres are sliding (carHandling.js): smoke, squeal
 
         // Collision scratch buffers (reusable across ticks)
         this.collisionCircles = [
@@ -183,16 +192,53 @@ export class Vehicle {
         this._syncCollisionCircles();
 
         // 3D car mesh
-        const carData = buildCarMesh(model.id, color, id);
+        // A random license plate (licensePlates.js), front and back; the fleet draws the same one
+        this.plate = randomPlateIndex();
+        const carData = buildCarMesh(model.id, color, id, this.plate);
         this.mesh = carData.root;
         this.mesh.userData.vehicle = this;
         this.wheelPivots = carData.wheelPivots;
         this.wheels = carData.wheels;
         this.leftDoorPivot = carData.leftDoorPivot || null;
+        this.rightDoorPivot = carData.rightDoorPivot || null;
         this.cabinAnchor = carData.cabinAnchor;
         this.doorOpenAngle = 0;
         this.wheelRoll = 0;
         this._updateMeshTransform(0);
+    }
+
+    /**
+     * Runs the car's insides (this.mech, a carSim.js CarBuild) for a step and applies what they say: the brakes, the
+     * grip, the brake balance, a pull on the steering, the rev limit; if the engine stops by itself it's switched off
+     * (`mechStalled` says why, for game.html's toast). Returns the build's `out`.
+     */
+    _stepMech(dt) {
+        const m = this.mech;
+        const o = m.step(dt, { engineOn: this.engineOn !== false, rpm: this.rpm, throttle: this.inputThrottle, brake: this.inputBrake, speed: this.speed, slip: this.tyreSlip || 0, lights: !!this.headlightsOn, nos: !!this.inputNos });
+        if (this._baseBrake === undefined) this._baseBrake = this.brakeDecel;
+        this.brakeDecel = this._baseBrake * o.brake;
+        this.brakeFront = o.brakeFront;
+        if (Math.abs((this.gripMul || 1) - o.grip) > 0.01) { this.gripMul = o.grip; this._handling = null; }
+        if (o.pull) this.inputSteer = Math.max(-1, Math.min(1, this.inputSteer + o.pull * 0.12 * Math.min(1, Math.abs(this.speed) / 6)));
+        if (o.misfire > 0.05 && this.engineOn !== false) this._rpmWobble += (Math.random() - 0.5) * o.misfire * 600;
+        if (this.engineSpec === this.model.engine) this.engineSpec = Object.assign({}, this.model.engine);
+        this.engineSpec.redline = o.redline;
+        if (o.dead && this.engineOn !== false) { this.engineOn = false; this.mechStalled = o.dead; }
+        this._rimSag(o);
+        return o;
+    }
+
+    /** A corner on its bare rim (or its hub, the wheel gone) sits lower by the tyre's sidewall: drop and tilt the body. */
+    _rimSag(o) {
+        if (!o.rims.length) { this.rimSag = null; return; }
+        const r = this.wheelRadius || 0.35, sag = this.rimSag || (this.rimSag = { dy: 0, pitch: 0, roll: 0 });
+        sag.dy = 0; sag.pitch = 0; sag.roll = 0;
+        for (const { c, hub } of o.rims) {
+            const s = r * (hub ? 0.72 : 0.3);
+            sag.dy -= s * 0.4;
+            sag.pitch += (c[0] === 'F' ? -1 : 1) * s / Math.max(2, this.wheelbase || 2.6) * 0.9;
+            sag.roll += (c[1] === 'L' ? 1 : -1) * s / 1.6 * 0.9;
+        }
     }
 
     /** Gear shown on the dash: 'P' with the engine off, 'R', 'N', or the gear number. */
@@ -213,6 +259,11 @@ export class Vehicle {
             // Positive Y rotation swings the front-hinged left door outward
             this.leftDoorPivot.rotation.y = -Math.abs(angle);
         }
+    }
+
+    /** The passenger's door, the same way round. */
+    setRightDoorAngle(angle = 0) {
+        if (this.rightDoorPivot) this.rightDoorPivot.rotation.y = Math.abs(angle);
     }
 
     /**
@@ -259,8 +310,10 @@ export class Vehicle {
      * @param {number|{left: boolean, right: boolean}} steer Steering demand [-1, 1] (negative = right, positive = left)
      * @param {boolean|number} brake Braking / reverse demand [0, 1]
      * @param {boolean} [handbrake=false] Handbrake state
+     * @param {boolean} [floor=false] Shift held: in a drift with the throttle down, floor it (see update)
      */
-    setInputs(throttle, steer, brake, handbrake = false) {
+    setInputs(throttle, steer, brake, handbrake = false, floor = false) {
+        this.inputFloor = !!floor;
         if (typeof steer === 'object' && steer !== null) {
             const left = !!steer.left;
             const right = !!steer.right;
@@ -308,25 +361,153 @@ export class Vehicle {
             );
         }
 
-        // 1. Speed-sensitive steering smoothing
         const speedMagnitude = Math.abs(this.speed);
-        if (this.isPlayer) this._shapePlayerInputs(dt, speedMagnitude);
+        const flying = !!(this.flight && this.flight.on);
+        if (flying) {
+            // on its lift fans (flyingCar.js) instead of its tyres; a car flying on modules (carSim.js) by their numbers,
+            // draining its flight core, its rocket boosters lit with the boost key
+            if (this.mech && !(this.model && this.model.flies)) {
+                const spec = this.mech.flightSpec();
+                this.flightSpec = spec;
+                this.flight.noPower = !spec || !this.mech.flyStep(dt, this.flight.load);
+            } else this.flightSpec = null;
+            this.flight.push = this.mech && this.isPlayer ? this.mech.rocket(dt, !!this.inputNos && this.engineOn !== false) : 0;
+            // the orbital drive, on the same key: straight up (spaceWorld.js takes over high enough)
+            this.flight.lift = 0;
+            if (this.mech && this.isPlayer && this.inputNos && this.engineOn !== false && this.mech.parts.spaceDrive) {
+                const why = this.mech.spaceWhy();
+                if (!why) this.flight.lift = this.mech.driveBurn(dt, 1);
+                else if (!this._spaceSaid) { this._spaceSaid = true; this.mech._event('Orbital drive: ' + why); }
+            } else { this._spaceSaid = false; if (this.mech) this.mech.driveOn = false; }
+            if (this.flight.lift) this.boostTimer = 0.1;
+            this.boostTimer = this.flight.push ? 0.1 : 0;
+            stepFlight(this, dt, Vehicle.ground);
+            if (this.isPlayer) this._updateDrivetrain(dt);
+        } else if (this.isPlayer) {
+            // The player's car: tyres, weight transfer and drivetrain (carHandling.js)
+            // Floored: Shift + W while drifting (handbrake on, or the car sliding) pins the pedal to the floor: full
+            // power past what the traction control would allow, the handbrake let go, the revs on the limiter and the
+            // exhaust popping (engineAudio.js boost); it holds as long as Shift and W do. boostTimer is what the
+            // camera, the engine sound and the gauges read.
+            const sY = Math.sin(this.yaw), cY = Math.cos(this.yaw);
+            const side = Math.abs(this.velocity.x * -cY + this.velocity.y * sY);
+            const drifting = this.inputHandbrake || (this.tyreSlip || 0) > 0.25 || (speedMagnitude > 4 && side / speedMagnitude > 0.14);
+            if (this.inputFloor && this.inputThrottle > 0 && !this.inputBrake && this.engineOn !== false && !this.isPlane && this.speed > -0.5) {
+                if (drifting) this.floored = true;
+            } else this.floored = false;
+            this._shapePlayerInputs(dt, speedMagnitude);
+            if (this.floored) this.inputThrottle = 1;
+            // what's under the bonnet (carSim.js, a car you've worked on in the garage): power, top speed, brakes, grip
+            const mech = this.mech ? this._stepMech(dt) : null;
+            stepPlayerCar(this, dt, this.maxForwardSpeed * PLAYER_TOP_SPEED * (this.floored ? 1.15 : 1) * (mech ? mech.top : 1), this.baseAccel * PLAYER_ACCEL * (this.floored ? 1.6 : 1) * (mech ? mech.accel : 1));
+            this.boostTimer = this.floored || (mech && (mech.nos || mech.rocket)) ? 0.1 : 0;
+            this._updateDrivetrain(dt);
+        } else {
+            this._stepTraffic(dt, speedMagnitude);
+        }
+
+        // 4. Integrate horizontal position
+        this.position.x += this.velocity.x * dt;
+        this.position.z += this.velocity.y * dt;
+
+        // 5. Collision detection & response against SpatialGrid obstacles
+        if (grid) {
+            this._resolveCollisions(grid);
+        } else {
+            this._syncCollisionCircles();
+        }
+
+        // 6. Hard world boundary clamping at the edge of the map
+        this._enforceWorldBounds();
+
+        // 7. Defensive validation & lastSafePosition recovery
+        this._validateState();
+
+        // 8. Update visual 3D mesh transforms (and onto the ground: _followGround)
+        this._updateMeshTransform(dt);
+    }
+
+    /**
+     * Sits the car on the ground (Vehicle.ground(x, z) -> y, set by game.html from terrain.js): its height from the
+     * ground under its axles and sides, pitch and roll from the slope (eased, so a bank isn't a jolt), and the grade
+     * along its heading (slopeFwd, rise per metre: carHandling.js feels it).
+     */
+    _followGround(dt) {
+        const g = Vehicle.ground;
+        if (!g) { this.groundPitch = this.groundRoll = this.slopeFwd = 0; return; }
+        if (this._water && this._water.t > 0) { this.slopeFwd = 0; return; }   // floating / sinking: game.html updateCarInWater holds its height
+        if (this.flight && this.flight.on) return;                               // up on its fans: stepFlight holds its height
+        if (this.psyFly || this.psyQuat || this.isPlane) return;                 // thrown / tumbling / lying where it fell (game.html, carCrash.js)
+        const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+        const fx = -s, fz = -c, rx = c, rz = -s;
+        const half = (this.wheelbase || 2.8) / 2, side = (this.width || 2) * 0.42;
+        const x = this.position.x, z = this.position.z;
+        // (with its height, so a car up on a bridge stays on the deck and one underneath on the road below)
+        const y = dt > 0 ? this.position.y : undefined;
+        const hf = g(x + fx * half, z + fz * half, y), hb = g(x - fx * half, z - fz * half, y);
+        const hr = g(x + rx * side, z + rz * side, y), hl = g(x - rx * side, z - rz * side, y);
+        const gy = (hf + hb + hl + hr) / 4;
+        const pitch = Math.atan2(hf - hb, 2 * half), roll = Math.atan2(hr - hl, 2 * side);
+        // Off the ground: the player's car (the only one with real momentum) follows the ground only while it curves
+        // down more gently than gravity can pull the car after it; over a crest or off a ramp's lip at speed it flies,
+        // nose dipping as it goes, and lands with the suspension taking it
+        const G = 9.81;
+        if (this.isPlayer && dt > 0 && !(dt > 0.25)) {
+            if (this.vy === undefined) this.vy = 0;
+            if (this.airborne) {
+                this.vy -= G * dt;
+                this.position.y += this.vy * dt;
+                this.airTime = (this.airTime || 0) + dt;
+                this.groundPitch = (this.groundPitch || 0) + Math.max(-0.5, Math.min(0.5, this.vy * 0.02)) * dt;   // the nose drops
+                if (this.position.y <= gy) {
+                    // landed: the drop's speed into the springs (and a jolt for the driver)
+                    const groundVy = (this.speed || 0) * (hf - hb) / (2 * half);
+                    const hit = Math.max(0, groundVy - this.vy);   // (how fast it meets the ground, as the ground slopes away)
+                    this.position.y = gy;
+                    this.airborne = false;
+                    this.landing = hit;
+                    this._bumpVel = (this._bumpVel || 0) - Math.min(4, hit * 0.45);
+                    this._pitchVel = (this._pitchVel || 0) + Math.min(2, hit * 0.12) * (this.groundPitch > pitch ? -1 : 1);
+                    this.vy = (this.speed || 0) * (hf - hb) / (2 * half);   // (riding the slope it came down on)
+                }
+                this.slopeFwd = 0;
+                return;
+            }
+            const vyNew = (gy - this.position.y) / dt;
+            const speed = Math.abs(this.speed || 0);
+            // (the ground falling away faster than gravity: lift off; a slow car or a small step just follows)
+            if (speed > 9 && vyNew < this.vy - G * dt * 1.15 && this.position.y - gy < 1.5 && this.vy > -2) {
+                this.airborne = true;
+                this.airTime = 0;
+                this.vy -= G * dt;
+                this.position.y += this.vy * dt;
+                this.slopeFwd = 0;
+                return;
+            }
+            this.vy = Math.max(-30, Math.min(30, vyNew));
+        }
+        this.airborne = false;
+        this.position.y = gy;
+        this.slopeFwd = (hf - hb) / (2 * half);
+        const k = dt > 0 ? Math.min(1, dt * 14) : 1;
+        this.groundPitch = (this.groundPitch || 0) + (pitch - (this.groundPitch || 0)) * k;
+        this.groundRoll = (this.groundRoll || 0) + (roll - (this.groundRoll || 0)) * k;
+    }
+
+    /** Traffic and cars nobody is driving: a kinematic bicycle model with strong lateral grip. */
+    _stepTraffic(dt, speedMagnitude) {
+        // 1. Speed-sensitive steering smoothing
         const speedSteerFactor = 1.0 / (1.0 + 0.05 * speedMagnitude);
         const effectiveMaxSteer = this.maxSteerAngle * speedSteerFactor;
-        const targetSteer = (this.isPlayer ? this._steerIn : this.inputSteer) * effectiveMaxSteer;
-
-        if (this.isPlayer) {
-            // The rack follows the (already eased) wheel input with a little lag: no instant snap to lock
-            this.steerAngle += (targetSteer - this.steerAngle) * (1 - Math.exp(-dt * 14));
-        } else {
-            const steerRate = (this.inputSteer === 0) ? this.steerCenterSpeed : this.steerSpeed;
-            const steerDelta = targetSteer - this.steerAngle;
-            const maxSteerStep = steerRate * dt;
-            this.steerAngle += Math.max(-maxSteerStep, Math.min(maxSteerStep, steerDelta));
-        }
+        const targetSteer = this.inputSteer * effectiveMaxSteer;
+        const steerRate = (this.inputSteer === 0) ? this.steerCenterSpeed : this.steerSpeed;
+        const steerDelta = targetSteer - this.steerAngle;
+        const maxSteerStep = steerRate * dt;
+        this.steerAngle += Math.max(-maxSteerStep, Math.min(maxSteerStep, steerDelta));
 
         // 2. Longitudinal acceleration & transmission state machine
         let accel = 0;
+        const top = this.maxForwardSpeed;
 
         if (this.inputHandbrake) {
             if (speedMagnitude > 0.1) {
@@ -339,7 +520,7 @@ export class Vehicle {
                 if (this.speed < -0.5) {
                     accel = this.brakeDecel;
                 } else {
-                    const speedRatio = Math.max(0, Math.min(1, this.speed / this.maxForwardSpeed));
+                    const speedRatio = Math.max(0, Math.min(1, this.speed / top));
                     const powerCurve = Math.max(0, 1.0 - Math.pow(speedRatio, 1.2));
                     accel = this.inputThrottle * this.baseAccel * powerCurve;
                 }
@@ -362,35 +543,11 @@ export class Vehicle {
             }
         }
 
-        // Drift boost: release (handbrake -> off) with enough charge fires the boost
-        if (this.isPlayer) {
-            if (this._prevHandbrake && !this.inputHandbrake) {
-                if (!this.driftCancelled && this.driftCharge >= 0.3 && this.speed > 1.0) {
-                    this.boostTimer = 0.5 + this.driftCharge * 0.6;
-                    this.speed += 6.0 + this.driftCharge * 2.0;
-                }
-                this.driftCharge = 0;
-                this.handbrakeHeldTime = 0;
-                this.driftCancelled = false;
-            }
-            this._prevHandbrake = this.inputHandbrake;
-        }
-
-        const boosting = this.boostTimer > 0;
-        if (boosting) {
-            this.boostTimer = Math.max(0, this.boostTimer - dt);
-            if (!this.inputHandbrake && this.speed >= 0) accel += this.boostAccel;
-        }
-        const speedCap = boosting ? this.maxForwardSpeed * this.boostSpeedMultiplier : this.maxForwardSpeed;
-
         // Integrate longitudinal speed
         const prevSpeed = this.speed;
         this.speed += accel * dt;
-
-        // Bleed off boost overspeed once the boost ends
-        if (!boosting && this.speed > this.maxForwardSpeed) {
-            this.speed = Math.max(this.maxForwardSpeed, this.speed - 14.0 * dt);
-        }
+        // (a car the player got out of at speed, or a crash, can be over the top speed: it bleeds off)
+        if (this.speed > top) this.speed = Math.max(top, this.speed - 14.0 * dt);
 
         // Zero-crossing snap when braking to prevent reverse oscillation
         if ((prevSpeed > 0 && this.speed < 0 && this.inputThrottle === 0 && this.inputBrake > 0 && prevSpeed < 2.0) ||
@@ -399,7 +556,7 @@ export class Vehicle {
         }
 
         // Clamp to physical speed limits
-        this.speed = Math.max(this.maxReverseSpeed, Math.min(speedCap, this.speed));
+        this.speed = Math.max(this.maxReverseSpeed, Math.min(Math.max(top, prevSpeed), this.speed));
 
         // Gearbox and engine revs follow the road speed
         this._updateDrivetrain(dt);
@@ -408,20 +565,13 @@ export class Vehicle {
         const tanDelta = Math.tan(this.steerAngle);
         const beta = Math.atan((this.halfWheelbase / this.wheelbase) * tanDelta);
 
-        let yawRate = 0;
         if (Math.abs(this.speed) > 0.01) {
-            yawRate = (this.speed / this.wheelbase) * Math.cos(beta) * tanDelta;
-            if (this.isPlayer) {
-                // Tyres only hold so many g: past that the nose washes wide (understeer) instead of
-                // the car pivoting on rails. The handbrake lets the tail come round.
-                const maxYaw = (this.inputHandbrake ? 19 : 13.5) / Math.max(1, Math.abs(this.speed));
-                yawRate = Math.max(-maxYaw, Math.min(maxYaw, yawRate)) * (this.inputHandbrake ? 1.3 : 1);
-            }
+            const yawRate = (this.speed / this.wheelbase) * Math.cos(beta) * tanDelta;
             this.yaw += yawRate * dt;
-
             while (this.yaw > Math.PI) this.yaw -= 2 * Math.PI;
             while (this.yaw < -Math.PI) this.yaw += 2 * Math.PI;
-        }
+            this.yawVel = yawRate;
+        } else this.yawVel = 0;
 
         // Unit heading vectors (Three.js standard: yaw=0 faces -Z)
         const sinYaw = Math.sin(this.yaw);
@@ -429,58 +579,15 @@ export class Vehicle {
         _scratchForward.set(-sinYaw, 0, -cosYaw);
         _scratchRight.set(cosYaw, 0, -sinYaw);
 
-        // Decompose velocity into longitudinal and lateral components
-        let vLong = this.speed;
+        // Decompose velocity into longitudinal and lateral components; lateral grip damps the slide
+        const vLong = this.speed;
         let vLat = this.velocity.x * _scratchRight.x + this.velocity.y * _scratchRight.z;
-
-        // Drift charge: sideways slip while the handbrake is held builds the boost
-        if (this.isPlayer && this.inputHandbrake) {
-            this.handbrakeHeldTime += dt;
-            if (this.handbrakeHeldTime > 3.0 || Math.abs(this.speed) < 0.3) {
-                this.driftCancelled = true;
-            }
-            if (this.driftCancelled) {
-                this.driftCharge = 0;
-            } else {
-                this.driftCharge = Math.min(this.driftChargeMax, this.driftCharge + Math.min(Math.abs(vLat), 12.0) * dt * 0.25);
-            }
-        }
-
-        // Lateral grip damping
-        // (the player's car keeps a sliver of slide so it carries weight through corners)
-        const gripFactor = this.inputHandbrake ? this.handbrakeGrip : (this.isPlayer ? Math.min(this.normalGrip, 11) : this.normalGrip);
-        vLat *= Math.max(0, 1.0 - gripFactor * dt);
-
-        // Felt accelerations (smoothed) for the body roll / pitch and the cameras
-        if (this.isPlayer) {
-            const k = 1 - Math.exp(-dt * 8);
-            this.accelLong += (((this.speed - prevSpeed) / dt) - this.accelLong) * k;
-            this.accelLat += ((this.speed * yawRate) - this.accelLat) * k;
-        }
+        vLat *= Math.max(0, 1.0 - (this.inputHandbrake ? this.handbrakeGrip : this.normalGrip) * dt);
+        this.tyreSlip = 0;
 
         // Reconstruct world velocity
         this.velocity.x = vLong * _scratchForward.x + vLat * _scratchRight.x;
         this.velocity.y = vLong * _scratchForward.z + vLat * _scratchRight.z;
-
-        // 4. Integrate horizontal position
-        this.position.x += this.velocity.x * dt;
-        this.position.z += this.velocity.y * dt;
-
-        // 5. Collision detection & response against SpatialGrid obstacles
-        if (grid) {
-            this._resolveCollisions(grid);
-        } else {
-            this._syncCollisionCircles();
-        }
-
-        // 6. Hard world boundary clamping at the edge of the map
-        this._enforceWorldBounds();
-
-        // 7. Defensive validation & lastSafePosition recovery
-        this._validateState();
-
-        // 8. Update visual 3D mesh transforms
-        this._updateMeshTransform(dt);
     }
 
     /**
@@ -490,7 +597,7 @@ export class Vehicle {
      */
     _shapePlayerInputs(dt, speedAbs) {
         const ease = (cur, want, rate) => cur + (want - cur) * (1 - Math.exp(-dt * rate));
-        this._thrIn = ease(this._thrIn, this.inputThrottle, this.inputThrottle > this._thrIn ? 7 : 12);
+        this._thrIn = ease(this._thrIn, this.inputThrottle, this.inputThrottle > this._thrIn ? 11 : 14);
         this._brkIn = ease(this._brkIn, this.inputBrake, this.inputBrake > this._brkIn ? 9 : 14);
         if (this._thrIn < 0.01 && !this.inputThrottle) this._thrIn = 0;
         if (this._brkIn < 0.01 && !this.inputBrake) this._brkIn = 0;
@@ -499,7 +606,7 @@ export class Vehicle {
         const s = Math.min(1, speedAbs / 25);
         const want = this.inputSteer;
         const centring = want === 0 || Math.sign(want) !== Math.sign(this._steerIn);
-        const rate = centring ? 7 + s * 5 : 7.5 - s * 3.5;
+        const rate = centring ? 8 + s * 5 : 9.5 - s * 3;
         this._steerIn = ease(this._steerIn, want, rate);
         if (Math.abs(this._steerIn) < 0.002 && want === 0) this._steerIn = 0;
     }
@@ -536,7 +643,7 @@ export class Vehicle {
         }
         const t = this.throttleSmoothed;
         const spd = this.speed;
-        const vTop = Math.max(1, this.maxForwardSpeed * 1.04);
+        const vTop = Math.max(1, this.maxForwardSpeed * (this.isPlayer ? PLAYER_TOP_SPEED : 1) * 1.04);
         const n = e.gears.length;
         let target;
         if (spd < -0.3 || (this.inputBrake > 0 && spd < 0.3)) {
@@ -583,6 +690,7 @@ export class Vehicle {
      * @param {SpatialGrid} spatialGrid
      */
     _resolveCollisions(spatialGrid) {
+        const flying = !!(this.flight && this.flight.on);
         const sinYaw = Math.sin(this.yaw);
         const cosYaw = Math.cos(this.yaw);
         const fwdX = -sinYaw;
@@ -610,10 +718,24 @@ export class Vehicle {
 
             // --- STATIC OBSTACLE (AABB) ---
             if (item.isStatic && item.box) {
+                if (item.userData && item.userData.knock) continue;   // a pole: poles.js collidePoles (it can go over)
+                // overhead: a room upstairs (the spawn house's bonus room over its garage), a soffit: the car passes under it
+                if (item.box.min && item.box.min.y > (this.position.y || 0) + (this.height || 1.5) + 0.15) continue;
                 const minX = item.minX;
                 const maxX = item.maxX;
                 const minZ = item.minZ;
                 const maxZ = item.maxZ;
+                // flying (flyingCar.js): only what reaches up to it. The map's collider boxes often stand well above the
+                // building drawn there, so where a real building stands its own roof height is the top (Vehicle.flyTop)
+                if (flying && item.box) {
+                    let top = item.box.max.y;
+                    if (Vehicle.flyTop && item.userData && item.userData.isBuilding) {
+                        const px = Math.max(minX, Math.min(this.position.x, maxX)), pz = Math.max(minZ, Math.min(this.position.z, maxZ));
+                        const t = Vehicle.flyTop(px, pz);
+                        if (t !== null && t !== undefined) top = Math.min(top, t);
+                    }
+                    if (this.position.y + 0.15 > top) continue;
+                }
 
                 for (let c = 0; c < 3; c++) {
                     const circle = this.collisionCircles[c];
@@ -655,6 +777,8 @@ export class Vehicle {
             // --- DYNAMIC VEHICLE (Circle vs Circle) ---
             else if (!item.isStatic && item.entityRef && item.entityRef.collisionCircles) {
                 const other = item.entityRef;
+                // not at the same height (flying over it, a bridge over a road): they miss each other
+                if (Math.abs((other.position.y || 0) - (this.position.y || 0)) > Math.max(this.height || 1.5, other.height || 1.5) + 0.3) continue;
                 const dxV = other.position.x - this.position.x;
                 const dzV = other.position.z - this.position.z;
                 const combinedRadius = this.radius + (other.radius || 2.25);
@@ -860,16 +984,20 @@ export class Vehicle {
     }
 
     _updateMeshTransform(dt) {
+        // on the ground: its height and the slope's pitch / roll (every path that moves a car ends here: the player's
+        // car, traffic.js agents, parked cars)
+        this._followGround(dt);
         if (!this.mesh) return;
 
         // Position & Heading rotation (plus any suspension jolt)
         this._updateBump(dt);
         this._updateBody(dt);
-        this.mesh.position.set(this.position.x, this.position.y + this.bumpHeave, this.position.z);
+        const sag = this.rimSag;      // (riding on a bare rim: that corner sits lower, _stepMech)
+        this.mesh.position.set(this.position.x, this.position.y + this.bumpHeave + (sag ? sag.dy : 0), this.position.z);
         this.mesh.rotation.order = 'YXZ'; // pitch / roll about the car's own axes, after the heading
         this.mesh.rotation.y = this.yaw;
-        this.mesh.rotation.x = this.bumpPitch + this.bodyPitch;
-        this.mesh.rotation.z = this.bodyRoll;
+        this.mesh.rotation.x = this.bumpPitch + this.bodyPitch + (this.waterPitch || 0) + (this.groundPitch || 0) + (sag ? sag.pitch : 0);   // (waterPitch: sinking nose-first, game.html)
+        this.mesh.rotation.z = this.bodyRoll + (this.groundRoll || 0) + (sag ? sag.roll : 0);
 
         // If this vehicle is rendered via InstancedVehicleFleet (not mounted directly in scene),
         // skip per-child group matrix updates to save CPU cycles.

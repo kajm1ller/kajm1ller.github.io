@@ -12,6 +12,8 @@
  *   queue                                 lines outside the bars, with a bouncer at the door
  *   fight -> arrest                       drunk fist fights, broken up by a cop who cuffs the winner
  *   arrest, patrol                        police on foot
+ *   troupes (TROUPES)                     everything else a district does: ball games, yoga, gardening, busking,
+ *                                         preaching, handing out flyers, cart wrangling, bonfires... (data below)
  *   dogs on leashes, walking groups, joggers in a pack, people heading into and out of
  *   buildings and to their parked cars (handled with PedestrianSystem's walking code)
  *
@@ -59,6 +61,18 @@ function cyl(rt, rb, h, x = 0, y = 0, z = 0, seg = 10) {
     return g;
 }
 
+/** A hand joint's +Y runs back up the forearm: a held tool built with +Y as "on past the fingers" is flipped to point that way. */
+function pastHand(g) {
+    g.rotateZ(Math.PI);
+    return g;
+}
+
+/** Undoes the tilt of the T slot's joint (setProp: rotation.x 0.8), so a chest prop can be built in the torso's own axes. */
+function chestGeo(g) {
+    g.rotateX(-0.8);
+    return g;
+}
+
 /** Ten red cups racked in a triangle, centred on the origin, pointing towards +Z. */
 function cupRack() {
     const cups = [];
@@ -96,6 +110,78 @@ export const PROP_PARTS = {
     syringe: { slots: 0.03, geo: () => mergeGeometries([cyl(0.011, 0.011, 0.1, 0, 0, 0.06, 6), cyl(0.002, 0.002, 0.05, 0, -0.075, 0.06, 4)]) },
     pipe: { slots: 0.03, geo: () => mergeGeometries([cyl(0.01, 0.01, 0.14, 0, -0.01, 0.06, 6), new THREE.SphereGeometry(0.028, 8, 6).translate(0, -0.09, 0.06)]) },
     baggie: { slots: 0.03, geo: () => box(0.06, 0.08, 0.012, 0, -0.03, 0.06) },
+    // Held in a hand (see pastHand) or across the chest (slot T: built facing forward, see chestGeo)
+    phone: { slots: 0.15, geo: () => box(0.07, 0.14, 0.012, 0, 0.03, 0.04) },
+    guitar: {
+        slots: 0.04,
+        geo: () => chestGeo(mergeGeometries([
+            box(0.36, 0.44, 0.09, -0.08, -0.1, 0.08),
+            box(0.07, 0.72, 0.03, 0.26, 0.2, 0.08, 0, -1.1),
+            box(0.11, 0.17, 0.03, 0.6, 0.38, 0.08, 0, -1.1)
+        ]))
+    },
+    sign: { slots: 0.05, geo: () => pastHand(mergeGeometries([box(0.03, 1.15, 0.03, 0, 0.45, 0.03), box(0.66, 0.46, 0.015, 0, 1.0, 0.03)])) },
+    arrowSign: { slots: 0.03, geo: () => mergeGeometries([box(1.2, 0.3, 0.018, 0.2, 0.08, 0.04), box(0.28, 0.44, 0.018, 0.8, 0.08, 0.04)]) },
+    flyers: { slots: 0.05, geo: () => box(0.15, 0.03, 0.2, 0, 0, 0.06) },
+    trowel: { slots: 0.04, geo: () => pastHand(mergeGeometries([box(0.02, 0.12, 0.02, 0, 0.05, 0.02), box(0.07, 0.15, 0.012, 0, 0.17, 0.03)])) },
+    spatula: { slots: 0.04, geo: () => pastHand(mergeGeometries([box(0.016, 0.3, 0.016, 0, 0.14, 0.02), box(0.09, 0.11, 0.008, 0, 0.32, 0.03)])) },
+    nozzle: { slots: 0.04, geo: () => pastHand(mergeGeometries([box(0.03, 0.15, 0.03, 0, 0.06, 0.03), box(0.05, 0.05, 0.05, 0, 0.16, 0.03)])) },
+    handBell: { slots: 0.02, geo: () => pastHand(mergeGeometries([box(0.02, 0.1, 0.02, 0, 0.04, 0.03), cyl(0.03, 0.06, 0.08, 0, 0.13, 0.03, 8)])) },
+    wand: { slots: 0.03, geo: () => pastHand(cyl(0.02, 0.025, 0.42, 0, 0.2, 0.02, 6)) },
+    binoculars: { slots: 0.04, geo: () => pastHand(mergeGeometries([cyl(0.028, 0.028, 0.12, 0.04, 0.05, 0.05, 6), cyl(0.028, 0.028, 0.12, -0.04, 0.05, 0.05, 6)])) },
+    broom: { slots: 0.03, geo: () => mergeGeometries([box(0.03, 0.03, 1.4, 0, -0.2, 0.68, 0.45), box(0.4, 0.08, 0.1, 0, -0.52, 1.34)]) },
+    carton: { slots: 0.04, geo: () => chestGeo(box(0.42, 0.34, 0.36, 0, -0.12, 0.2)) },
+    disc: { slots: 0.03, geo: () => cyl(0.135, 0.135, 0.025, 0, 0, 0, 12) },
+    football: { slots: 0.02, geo: () => new THREE.SphereGeometry(0.08, 8, 6).scale(1, 1, 1.7) },
+    soccerBall: { slots: 0.03, geo: () => new THREE.SphereGeometry(0.11, 8, 6) },
+    beanbag: { slots: 0.03, geo: () => box(0.13, 0.04, 0.13) },
+    horseshoe: { slots: 0.03, geo: () => box(0.15, 0.025, 0.17) },
+    basketball: { slots: 0.03, geo: () => new THREE.SphereGeometry(0.12, 8, 6) },
+    mic: { slots: 0.03, geo: () => pastHand(mergeGeometries([cyl(0.016, 0.012, 0.16, 0, 0.06, 0.03, 6), new THREE.SphereGeometry(0.03, 8, 6).translate(0, 0.16, 0.03)])) },
+    detector: { slots: 0.02, geo: () => pastHand(mergeGeometries([box(0.025, 1.0, 0.025, 0, 0.45, 0.05), cyl(0.13, 0.13, 0.02, 0, 0.96, 0.12, 12)])) },
+    easel: { slots: 0.02, geo: () => mergeGeometries([box(0.04, 1.6, 0.04, -0.3, 0.8, 0, 0, 0.12), box(0.04, 1.6, 0.04, 0.3, 0.8, 0, 0, -0.12), box(0.04, 1.5, 0.04, 0, 0.75, -0.35, 0.25), box(0.62, 0.48, 0.03, 0, 1.18, 0.04)]) },
+    balloons: { slots: 0.02, geo: () => mergeGeometries([box(0.01, 1.4, 0.01, 0, 0.7, 0), new THREE.SphereGeometry(0.16, 8, 6).translate(0, 1.5, 0), new THREE.SphereGeometry(0.15, 8, 6).translate(0.2, 1.38, 0.05), new THREE.SphereGeometry(0.15, 8, 6).translate(-0.18, 1.4, -0.06)]) },
+    volleyNet: { slots: 0.02, geo: () => mergeGeometries([box(0.05, 2.4, 0.05, -3.2, 1.2, 0), box(0.05, 2.4, 0.05, 3.2, 1.2, 0), box(6.4, 0.7, 0.01, 0, 2.05, 0)]) },
+    cooler: { slots: 0.03, geo: () => mergeGeometries([box(0.6, 0.38, 0.38, 0, 0.19, 0), box(0.62, 0.05, 0.4, 0, 0.4, 0)]) },
+    chessBoard: { slots: 0.02, geo: () => box(0.42, 0.03, 0.42, 0, 0.015, 0) },
+    // Standing props
+    cornholeBoard: { slots: 0.03, geo: () => box(0.6, 0.05, 1.2, 0, 0.17, 0, -0.27) },
+    stake: { slots: 0.03, geo: () => mergeGeometries([box(0.9, 0.04, 0.9, 0, 0.02, 0), cyl(0.012, 0.012, 0.42, 0, 0.21, 0, 6)]) },
+    hoop: {
+        slots: 0.03,
+        geo: () => mergeGeometries([
+            box(0.1, 3.05, 0.1, 0, 1.52, -0.55),
+            box(1.1, 0.72, 0.03, 0, 3.15, -0.5),
+            box(0.46, 0.03, 0.46, 0, 3.05, -0.25)
+        ])
+    },
+    yogaMat: { slots: 0.06, geo: () => box(0.62, 0.012, 1.75, 0, 0.006, 0) },
+    grill: { slots: 0.03, geo: () => mergeGeometries([box(0.6, 0.34, 0.4, 0, 0.9, 0), box(0.04, 0.74, 0.04, 0.24, 0.37, 0.14), box(0.04, 0.74, 0.04, -0.24, 0.37, 0.14), box(0.04, 0.74, 0.04, 0.24, 0.37, -0.14), box(0.04, 0.74, 0.04, -0.24, 0.37, -0.14)]) },
+    fireLogs: { slots: 0.02, geo: () => mergeGeometries([box(0.9, 0.12, 0.13, 0, 0.08, 0), box(0.13, 0.12, 0.9, 0, 0.08, 0), box(0.82, 0.11, 0.12, 0, 0.14, 0, 0, 0.3)]) },
+    flames: { slots: 0.02, geo: () => mergeGeometries([new THREE.ConeGeometry(0.34, 1.0, 7).translate(0, 0.55, 0), new THREE.ConeGeometry(0.2, 0.7, 6).translate(0.2, 0.38, 0.12), new THREE.ConeGeometry(0.18, 0.62, 6).translate(-0.18, 0.35, -0.12)]) },
+    foldTable: { slots: 0.04, geo: () => mergeGeometries([box(1.5, 0.04, 0.62, 0, 0.74, 0), box(0.03, 0.72, 0.5, 0.65, 0.36, 0), box(0.03, 0.72, 0.5, -0.65, 0.36, 0), box(1.2, 0.5, 0.012, 0, 0.47, 0.3)]) },
+    guitarCase: { slots: 0.03, geo: () => box(0.42, 0.18, 1.05, 0, 0.09, 0) },   // (taller than a real one: it has to show over the grass)
+    kettle: { slots: 0.02, geo: () => mergeGeometries([cyl(0.25, 0.22, 0.42, 0, 0.82, 0, 10), box(0.03, 0.62, 0.03, 0, 0.31, 0), box(0.5, 0.03, 0.03, 0, 0.02, 0), box(0.03, 0.03, 0.5, 0, 0.02, 0)]) },
+    cart: {
+        slots: 0.03,
+        geo: () => mergeGeometries([
+            box(0.54, 0.48, 0.82, 0, 0.72, 0.62),
+            box(0.03, 0.42, 0.03, 0.22, 0.25, 0.32), box(0.03, 0.42, 0.03, -0.22, 0.25, 0.32), box(0.03, 0.42, 0.03, 0.22, 0.25, 0.92), box(0.03, 0.42, 0.03, -0.22, 0.25, 0.92),
+            box(0.52, 0.03, 0.03, 0, 1.02, 0.14)
+        ])
+    },
+    foodCartBody: {
+        slots: 0.02,
+        geo: () => mergeGeometries([
+            box(1.5, 0.82, 0.72, 0, 0.72, 0),
+            box(0.04, 1.14, 0.04, 0.7, 1.7, 0), box(0.04, 1.14, 0.04, -0.7, 1.7, 0),
+            box(1.8, 0.06, 1.1, 0, 2.28, 0),
+            cyl(0.18, 0.18, 0.06, 0.62, 0.18, 0.42, 10)
+        ])
+    },
+    palletStack: { slots: 0.03, geo: () => mergeGeometries([box(1.1, 0.13, 1.1, 0, 0.065, 0), box(0.5, 0.42, 0.42, -0.25, 0.34, 0.24), box(0.5, 0.42, 0.42, 0.28, 0.34, -0.2), box(0.5, 0.42, 0.42, -0.1, 0.76, 0)]) },
+    bucket: { slots: 0.05, geo: () => cyl(0.16, 0.13, 0.36, 0, 0.18, 0, 10) },
+    tripodCam: { slots: 0.02, geo: () => mergeGeometries([box(0.14, 0.1, 0.14, 0, 1.42, 0), box(0.03, 1.38, 0.03, 0, 0.69, 0)]) },
     // Scene props
     pongTable: {
         slots: 0.06,
@@ -153,10 +239,11 @@ export const PROP_PARTS = {
 };
 
 /** A prop drawn by the pedestrian renderer: { mesh: Group, rig.bindings } like a ped. */
+let _propSys = null;   // the PedestrianSystem whose ground (groundAt: terrain.js) props stand on
 export function makeProp(parts, x, z, yaw = 0) {
     const root = new THREE.Group();
     root.userData.spec = parts.map((q) => q.slice());   // what a replica needs to build the same prop
-    root.position.set(x, 0, z);
+    root.position.set(x, _propSys && _propSys.groundAt ? _propSys.groundAt(x, z) : 0, z);
     root.rotation.y = yaw;
     const bindings = [];
     for (const [part, color, px = 0, py = 0, pz = 0, ry = 0] of parts) {
@@ -218,6 +305,135 @@ const BLANKET_COLORS = [0xc0392b, 0x2e86c1, 0xf4d03f, 0x7d3c98, 0x229954, 0xe67e
 const TOWEL_COLORS = [0xf06292, 0x4fc3f7, 0xffeb3b, 0xffffff, 0xff7043, 0x81c784, 0xba68c8];
 const MOWER_COLORS = [0xc0392b, 0x2e7d32, 0xf39c12];
 
+/**
+ * Everything else people get up to, as data. `where`: on a hangout spot ('spot') or beside the sidewalk ('street').
+ * `lead` is one person who runs it, in the middle: { pose, R, L, T: props by slot [part, colour], style, pace: walks about, bark: their
+ * lines, every barkGap s }. `crowd`: { n: [min, max], r, arc (radians in front of the lead, else all round), pose, talk, drink, R, L, T,
+ * style, bark, emotes (what they do now and then) }. `toss`: they play catch or throw at something (see _tickToss).
+ * `props`: [part, colour, x, y, z, yaw] in the scene's frame. `only`: 'day' or 'night' (ends as that passes).
+ */
+const COL = { steel: 0x6d6f73, wood: 0x8d6e43, red: 0xc0392b, blue: 0x2e6fb0, white: 0xf2f2f2, black: 0x1c1c1c, orange: 0xf26a1b, yellow: 0xf4c430, green: 0x3a7d44 };
+export const TROUPES = {
+    frisbee: { where: 'spot', only: 'day', time: [140, 360], crowd: { n: [2, 4], r: 4.4, pose: 'stand' }, toss: { part: 'disc', color: COL.orange, dur: 1.15, arc: 0.7, y: 1.2 } },
+    football: { where: 'spot', only: 'day', time: [140, 360], crowd: { n: [2, 4], r: 5, pose: 'stand' }, toss: { part: 'football', color: 0x6b3a1e, dur: 1.2, arc: 2.1, y: 1.4 } },
+    soccer: { where: 'spot', only: 'day', time: [140, 360], crowd: { n: [2, 5], r: 3.8, pose: 'kick' }, toss: { part: 'soccerBall', color: COL.white, dur: 0.85, arc: 0.12, y: 0.11, kick: true } },
+    hacky: { where: 'spot', only: 'day', time: [90, 240], crowd: { n: [3, 5], r: 1.05, pose: 'kick' }, toss: { part: 'beanbag', color: 0xd14fa0, dur: 0.75, arc: 0.85, y: 0.28, kick: true, miss: 0.25 } },
+    cornhole: { where: 'spot', time: [180, 480], layout: 'ends', span: 3.2, props: [['cornholeBoard', COL.red, 0, 0, 2.5], ['cornholeBoard', COL.blue, 0, 0, -2.5, Math.PI]], crowd: { n: [2, 4], pose: 'stand', talk: true, R: ['cup', COL.red] }, toss: { part: 'beanbag', color: 0xd9c9a3, dur: 0.85, arc: 1.05, fixed: true, y: 0.32, make: 0.3 } },
+    horseshoes: { where: 'spot', time: [180, 480], layout: 'ends', span: 4, props: [['stake', 0x6e6a58, 0, 0, 3.4], ['stake', 0x6e6a58, 0, 0, -3.4]], crowd: { n: [2, 4], pose: 'stand', talk: true, L: ['bottle', 0x5d4037] }, toss: { part: 'horseshoe', color: COL.steel, dur: 0.95, arc: 1.2, fixed: true, y: 0.1, make: 0.22 } },
+    hoop: { where: 'spot', only: 'day', time: [150, 400], layout: 'hoop', props: [['hoop', COL.steel, 0, 0, 3.8, Math.PI]], crowd: { n: [2, 3], pose: 'stand' }, toss: { part: 'basketball', color: 0xc8551d, dur: 0.95, arc: 1.8, fixed: true, y: 3.08, make: 0.42 } },
+    yoga: { where: 'spot', only: 'day', time: [140, 380], crowd: { n: [2, 5], r: 2.3, pose: 'yoga', mats: true, style: 'athlete' } },
+    taichi: { where: 'spot', only: 'day', time: [140, 380], crowd: { n: [2, 5], r: 1.9, pose: 'taichi', style: 'older', faceOut: true } },
+    guitarCircle: { where: 'spot', time: [150, 420], lead: { pose: 'strumSit', T: ['guitar', 0x8a5a2b] }, crowd: { n: [2, 4], r: 1.3, pose: 'sitGround', talk: true, drink: true, R: ['cup', COL.red], emotes: ['nod', 'clap'] } },
+    garden: { where: 'spot', only: 'day', time: [160, 460], lead: { pose: 'garden', R: ['trowel', COL.steel], style: 'older', pace: 'garden' } },
+    hose: { where: 'spot', only: 'day', time: [120, 320], lead: { pose: 'hose', R: ['nozzle', COL.green], pace: 'hose' } },
+    grill: { where: 'spot', only: 'day', time: [180, 520], props: [['grill', COL.black, 0, 0, 0.8]], lead: { pose: 'grill', R: ['spatula', COL.steel] }, crowd: { n: [1, 3], r: 1.8, pose: 'talk', talk: true, drink: true, R: ['bottle', 0x5d4037], arc: 2.2 } },
+    bonfire: { where: 'spot', only: 'night', time: [240, 700], music: true, fire: true, props: [['fireLogs', 0x35261b], ['flames', 0xff8a1e]], crowd: { n: [3, 6], r: 2.1, pose: 'sitGround', talk: true, drink: true, R: ['bottle', 0x5d4037], emotes: ['laugh', 'cheer'] } },
+    stargaze: { where: 'spot', only: 'night', time: [120, 320], crowd: { n: [2, 3], r: 0.9, pose: 'lieBack', stay: true, talk: true } },
+    busker: { where: 'street', time: [120, 340], lead: { pose: 'strum', T: ['guitar', 0x7a4a24], bark: 'busker', barkGap: [12, 26] }, props: [['guitarCase', COL.black, 0.2, 0, 0.8, 0.2]], crowd: { n: [1, 5], r: 3, arc: 2, pose: 'stand', emotes: ['clap', 'nod', 'clap', 'film'] } },
+    preacher: { where: 'street', only: 'day', time: [160, 420], lead: { pose: 'preach', style: 'older', R: ['sign', COL.white], bark: 'preach', barkGap: [5, 12] }, crowd: { n: [1, 4], r: 4, arc: 2, pose: 'stand', style: 'student', bark: 'heckle', emotes: ['shake', 'laugh', 'film', 'crossArms'] } },
+    flyers: { where: 'street', only: 'day', time: [150, 420], props: [['foldTable', COL.blue, 0, 0, -0.9]], lead: { pose: 'handout', R: ['flyers', COL.white], bark: 'flyer', barkGap: [7, 16], style: 'student' }, crowd: { n: [0, 1], r: 1.2, arc: 1.2, pose: 'talk', talk: true, style: 'student', R: ['flyers', COL.white] } },
+    protest: { where: 'street', only: 'day', time: [160, 420], crowd: { n: [3, 6], r: 1.8, pose: 'signHold', R: ['sign', COL.white], bark: 'chant', style: 'student', faceOut: true } },
+    bell: { where: 'street', only: 'day', time: [200, 500], props: [['kettle', COL.red, 0.6, 0, 0.2]], lead: { pose: 'ringBell', R: ['handBell', COL.yellow], bark: 'bell', barkGap: [10, 22], style: 'older' } },
+    signSpin: { where: 'street', only: 'day', time: [160, 420], lead: { pose: 'spin', R: ['arrowSign', 0xffd21f], bark: 'signSpin', barkGap: [9, 20], style: 'student' } },
+    cartPush: { where: 'street', time: [90, 220], lead: { pose: 'stand', pace: 'cart', style: 'worker', cart: true } },
+    sweep: { where: 'street', only: 'day', time: [120, 300], lead: { pose: 'rake', pace: 'sweep', T: ['broom', 0xc59b57], style: 'worker' } },
+    planespot: { where: 'street', only: 'day', time: [150, 420], props: [['tripodCam', COL.black, 0.8, 0, 0.1]], lead: { pose: 'binoc', R: ['binoculars', COL.black] }, crowd: { n: [0, 2], r: 1.1, arc: 2.4, pose: 'talk', talk: true } },
+    marshal: { where: 'street', only: 'day', time: [120, 320], lead: { pose: 'wands', R: ['wand', COL.orange], L: ['wand', COL.orange], bark: 'marshal', barkGap: [14, 28], style: 'worker' } },
+    lunch: { where: 'street', only: 'day', time: [120, 320], props: [['bucket', COL.white, 0.55, 0, 0.55]], crowd: { n: [2, 4], r: 0.95, pose: 'sitGround', talk: true, eat: true, style: 'worker', bark: 'lunch' } },
+    boxes: { where: 'street', time: [120, 320], props: [['palletStack', 0x9c7a4f, 0, 0, 0]], lead: { pose: 'stand', pace: 'carry', T: ['carton', 0xb08d57], style: 'worker' }, crowd: { n: [0, 2], r: 3, arc: 3, pose: 'talk', talk: true, style: 'worker' } },
+    foodCart: { where: 'street', only: 'night', time: [240, 700], props: [['foodCartBody', 0xd9d9d9]], lead: { pose: 'grill', R: ['spatula', COL.steel], bark: 'foodCart', barkGap: [10, 24], behind: true, style: 'worker' }, crowd: { n: [2, 5], r: 1.9, arc: 1.5, pose: 'stand', talk: true, style: 'partier' } },
+    selfie: { where: 'street', only: 'night', time: [40, 100], lead: { pose: 'film', R: ['phone', COL.black], style: 'partier' }, crowd: { n: [2, 4], r: 1.1, arc: 1.4, pose: 'peace', talk: true, style: 'partier', emotes: ['laugh', 'cheer'] } },
+    photo: { where: 'street', only: 'day', time: [50, 130], lead: { pose: 'film', R: ['phone', COL.black] }, crowd: { n: [1, 3], r: 2.2, arc: 1.2, pose: 'peace', talk: true, emotes: ['laugh', 'wave'] } },
+    drunkSing: { where: 'street', only: 'night', time: [40, 120], crowd: { n: [3, 5], r: 0.68, pose: 'sing', style: 'partier', bark: 'sing', R: ['cup', COL.red] } },
+    neighbors: { where: 'street', only: 'day', time: [70, 200], crowd: { n: [2, 2], r: 0.72, pose: 'talk', talk: true } },
+    stretch: { where: 'street', only: 'day', time: [40, 110], crowd: { n: [1, 2], r: 0.9, pose: 'stretch', style: 'athlete' } },
+    argue: { where: 'street', time: [40, 110], crowd: { n: [2, 2], r: 0.8, pose: 'argue', bark: 'argue' } },
+
+    // ---- On the grass
+    bookClub: { where: 'spot', only: 'day', time: [180, 480], crowd: { n: [3, 5], r: 1.2, pose: 'sitGround', talk: true, L: ['notebook', COL.blue], style: 'older', bark: 'bookClub', emotes: ['nod', 'laugh'] } },
+    birdwatch: { where: 'spot', only: 'day', time: [150, 400], lead: { pose: 'binoc', R: ['binoculars', COL.black], style: 'older', bark: 'birdwatch', barkGap: [8, 18] }, crowd: { n: [1, 3], r: 1.4, arc: 2, pose: 'binoc', R: ['binoculars', COL.black], style: 'older' } },
+    meditation: { where: 'spot', only: 'day', time: [150, 420], crowd: { n: [3, 6], r: 1.6, pose: 'meditate', style: 'athlete', bark: 'meditate' } },
+    bootcamp: { where: 'spot', only: 'day', time: [150, 400], lead: { pose: 'preach', style: 'athlete', bark: 'bootcamp', barkGap: [4, 9] }, crowd: { n: [3, 6], r: 2.6, arc: 2.4, pose: 'stretch', style: 'athlete', emotes: ['handsHips', 'stretchUp', 'flex'] } },
+    kickboxing: { where: 'spot', only: 'day', time: [150, 400], lead: { pose: 'preach', style: 'athlete', bark: 'kickboxing', barkGap: [4, 9] }, crowd: { n: [2, 4], r: 2, arc: 2, pose: 'kick', style: 'athlete', emotes: ['fist'] } },
+    danceClass: { where: 'spot', only: 'day', time: [150, 400], music: true, props: [['speaker', 0x151515, 0, 0, -2.4]], lead: { pose: 'dance', bark: 'danceClass', barkGap: [5, 11] }, crowd: { n: [3, 6], r: 2.2, arc: 2.2, pose: 'dance', emotes: ['laugh', 'clap'] } },
+    ghostStories: { where: 'spot', only: 'night', time: [240, 600], fire: true, props: [['fireLogs', 0x35261b], ['flames', 0xff8a1e]], lead: { pose: 'preach', bark: 'ghostStory', barkGap: [6, 12], behind: true }, crowd: { n: [3, 5], r: 2.1, pose: 'sitGround', emotes: ['coverMouth', 'handsHead', 'laugh', 'shiver'] } },
+    karaoke: { where: 'spot', only: 'night', time: [200, 500], music: true, props: [['speaker', 0x151515, 0.9, 0, 0.4]], lead: { pose: 'mic', R: ['mic', COL.black], style: 'partier', bark: 'karaoke', barkGap: [6, 12] }, crowd: { n: [2, 5], r: 2.4, arc: 2, pose: 'stand', R: ['cup', COL.red], style: 'partier', emotes: ['cheer', 'laugh', 'film', 'airGuitar'] } },
+    birthday: { where: 'spot', only: 'day', time: [180, 450], props: [['foldTable', COL.white, 0, 0, 0.9], ['balloons', 0xff4f7b, 1.0, 0, 1.2]], crowd: { n: [3, 6], r: 1.6, pose: 'stand', talk: true, eat: true, bark: 'birthday', emotes: ['clap', 'cheer', 'hug'] } },
+    tailgate: { where: 'spot', only: 'day', time: [200, 520], music: true, props: [['grill', COL.black, 1.6, 0, 0], ['cooler', COL.blue, -1.4, 0, 0.3], ['speaker', 0x151515, 0, 0, -1.6]], lead: { pose: 'grill', R: ['spatula', COL.steel], bark: 'tailgate', barkGap: [8, 16] }, crowd: { n: [2, 5], r: 2, pose: 'talk', talk: true, drink: true, R: ['bottle', 0x5d4037], style: 'partier', emotes: ['cheer', 'fist', 'highFive'] } },
+    chess: { where: 'spot', only: 'day', time: [180, 480], props: [['blanket', 0x2e86c1], ['chessBoard', COL.white]], crowd: { n: [2, 2], r: 0.55, pose: 'sitGround', style: 'older', bark: 'chess', emotes: ['scratch', 'facepalm'] } },
+    cards: { where: 'spot', only: 'night', time: [200, 520], props: [['blanket', 0x7d3c98]], crowd: { n: [3, 5], r: 0.9, pose: 'sitGround', drink: true, R: ['cup', COL.red], style: 'partier', bark: 'cards', emotes: ['laugh', 'fist', 'facepalm'] } },
+    sunset: { where: 'spot', only: 'day', time: [120, 300], crowd: { n: [2, 3], r: 0.6, pose: 'sitGround', talk: true, bark: 'sunset' } },
+    dateNight: { where: 'spot', time: [150, 400], props: [['blanket', 0xc0392b], ['basket', 0x8d6e43, 0.5, 0, 0.3]], crowd: { n: [2, 2], r: 0.5, pose: 'sitGround', eat: true, bark: 'date', emotes: ['laugh'] } },
+    proposal: { where: 'spot', only: 'day', time: [60, 140], lead: { pose: 'propose', bark: 'proposal', barkGap: [5, 9] }, crowd: { n: [1, 1], r: 1, pose: 'stand', emotes: ['coverMouth', 'cheer', 'hug'] } },
+    weddingPhotos: { where: 'spot', only: 'day', time: [90, 220], lead: { pose: 'film', R: ['phone', COL.black], bark: 'weddingPhotos', barkGap: [6, 12] }, crowd: { n: [2, 4], r: 2.4, arc: 1.2, pose: 'peace', emotes: ['laugh', 'hug'] } },
+    volleyball: { where: 'spot', only: 'day', time: [150, 400], props: [['volleyNet', COL.white]], crowd: { n: [4, 6], r: 3.2, pose: 'stand' }, toss: { part: 'soccerBall', color: 0xf5f0dc, dur: 1.3, arc: 2.8, y: 1.6 } },
+    bocce: { where: 'spot', only: 'day', time: [180, 480], layout: 'ends', span: 3.4, props: [['ball', COL.white, 0, 0.02, 3], ['ball', COL.white, 0, 0.02, -3, Math.PI]], crowd: { n: [2, 4], pose: 'stand', talk: true, style: 'older' }, toss: { part: 'soccerBall', color: 0x7a2e8c, dur: 1.1, arc: 0.35, fixed: true, y: 0.11, make: 0.35 } },
+    catchBall: { where: 'spot', only: 'day', time: [120, 320], crowd: { n: [2, 2], r: 6, pose: 'stand' }, toss: { part: 'ball', color: COL.white, dur: 0.75, arc: 0.9, y: 1.4 } },
+    treePlant: { where: 'spot', only: 'day', time: [150, 400], crowd: { n: [2, 4], r: 1, pose: 'garden', R: ['trowel', COL.steel], style: 'student', bark: 'treePlant' } },
+    metalDetector: { where: 'spot', only: 'day', time: [150, 400], lead: { pose: 'detect', R: ['detector', COL.steel], pace: 'garden', style: 'older', bark: 'metalDetect', barkGap: [10, 20] } },
+    yardSale: { where: 'spot', only: 'day', time: [200, 520], props: [['foldTable', COL.white, 0, 0, 0.7], ['foldTable', COL.white, 1.8, 0, 0.7], ['basket', 0x8d6e43, -1.3, 0, 0.8], ['cooler', COL.red, 2.9, 0, 0.6]], lead: { pose: 'handout', style: 'older', bark: 'yardSale', barkGap: [8, 15] }, crowd: { n: [1, 3], r: 2, arc: 2, pose: 'stand', emotes: ['point', 'scratch', 'shrug'] } },
+    garageBand: { where: 'spot', only: 'night', time: [200, 480], music: true, props: [['speaker', 0x151515, 1.2, 0, 0], ['speaker', 0x151515, -1.2, 0, 0]], lead: { pose: 'strum', T: ['guitar', COL.red], style: 'student', bark: 'garageBand', barkGap: [7, 14] }, crowd: { n: [1, 3], r: 2.2, arc: 1.6, pose: 'dance', style: 'student', emotes: ['cheer', 'airGuitar'] } },
+    telescope: { where: 'spot', only: 'night', time: [160, 400], props: [['tripodCam', COL.black, 0.6, 0, 0.2]], lead: { pose: 'binoc', bark: 'telescope', barkGap: [10, 20] }, crowd: { n: [1, 3], r: 1.3, arc: 2, pose: 'stand', emotes: ['lookUp', 'point'] } },
+    ufo: { where: 'spot', only: 'night', time: [120, 320], crowd: { n: [2, 4], r: 1.2, pose: 'binoc', R: ['binoculars', COL.black], bark: 'ufo', emotes: ['point', 'lookUp'] } },
+    // ---- Beside the sidewalk
+    lemonade: { where: 'street', only: 'day', time: [150, 420], props: [['foldTable', COL.yellow, 0, 0, -0.9]], lead: { pose: 'handout', R: ['cup', COL.yellow], style: 'student', bark: 'lemonade', barkGap: [6, 14] }, crowd: { n: [0, 2], r: 1.5, arc: 1.2, pose: 'stand', R: ['cup', COL.yellow] } },
+    bakeSale: { where: 'street', only: 'day', time: [150, 420], props: [['foldTable', COL.white, 0, 0, -0.9]], lead: { pose: 'handout', style: 'student', bark: 'bakeSale', barkGap: [7, 14] }, crowd: { n: [0, 1], r: 1.2, arc: 1.2, pose: 'talk', talk: true, style: 'student' } },
+    carWash: { where: 'street', only: 'day', time: [150, 400], props: [['bucket', COL.blue, 0.8, 0, 0.4]], lead: { pose: 'hose', R: ['nozzle', COL.green], style: 'student', bark: 'carWash', barkGap: [7, 14] }, crowd: { n: [2, 4], r: 2.2, arc: 2, pose: 'signHold', R: ['sign', COL.yellow], style: 'student' } },
+    tourGroup: { where: 'street', only: 'day', time: [90, 240], lead: { pose: 'preach', style: 'older', bark: 'tour', barkGap: [6, 12] }, crowd: { n: [3, 6], r: 2.4, arc: 1.4, pose: 'stand', emotes: ['film', 'nod', 'point'] } },
+    campusTour: { where: 'street', only: 'day', time: [90, 240], lead: { pose: 'preach', style: 'student', bark: 'campusTour', barkGap: [6, 12] }, crowd: { n: [3, 6], r: 2.4, arc: 1.4, pose: 'stand', style: 'adult', emotes: ['nod', 'film', 'scratch'] } },
+    gradPhotos: { where: 'street', only: 'day', time: [60, 160], lead: { pose: 'film', R: ['phone', COL.black], bark: 'gradPhotos', barkGap: [6, 12] }, crowd: { n: [2, 4], r: 2.2, arc: 1.2, pose: 'peace', style: 'student', emotes: ['cheer', 'hug', 'laugh'] } },
+    openHouse: { where: 'street', only: 'day', time: [180, 450], props: [['balloons', 0x2e6fb0, 0.8, 0, 0.3]], lead: { pose: 'handout', R: ['flyers', COL.white], bark: 'realtor', barkGap: [8, 16] } },
+    runClub: { where: 'street', only: 'day', time: [50, 140], crowd: { n: [3, 5], r: 1.4, pose: 'stretch', style: 'athlete', bark: 'runClub', emotes: ['stretchUp', 'watch'] } },
+    marathonCheer: { where: 'street', only: 'day', time: [120, 300], crowd: { n: [3, 5], r: 1, pose: 'signHold', R: ['sign', COL.yellow], bark: 'raceCheer', emotes: ['cheer', 'clap'] } },
+    smokeBreak: { where: 'street', time: [60, 160], crowd: { n: [2, 4], r: 0.9, pose: 'talk', talk: true, R: ['cigarette', COL.white], style: 'worker', bark: 'smokeBreak' } },
+    roadCrew: { where: 'street', only: 'day', time: [200, 520], lead: { pose: 'signHold', R: ['sign', COL.orange], style: 'worker', bark: 'roadCrew', barkGap: [10, 20] }, crowd: { n: [2, 3], r: 2.2, arc: 2.2, pose: 'rake', T: ['rake', COL.steel], style: 'worker' } },
+    surveyor: { where: 'street', only: 'day', time: [150, 400], props: [['tripodCam', 0xf4c430, 0.6, 0, 0.1]], lead: { pose: 'binoc', style: 'worker', bark: 'surveyor', barkGap: [10, 20] }, crowd: { n: [1, 1], r: 6, pose: 'signHold', R: ['sign', COL.yellow], style: 'worker' } },
+    cleanup: { where: 'street', only: 'day', time: [150, 400], crowd: { n: [2, 4], r: 2.2, pose: 'rake', L: ['bag', COL.black], T: ['broom', 0xc59b57], style: 'student', bark: 'cleanup' } },
+    iceCream: { where: 'street', only: 'day', time: [90, 240], lead: { pose: 'ringBell', R: ['handBell', COL.yellow], pace: 'cart', cart: true, style: 'worker', bark: 'iceCream', barkGap: [8, 16] } },
+    hotdog: { where: 'street', only: 'day', time: [240, 600], props: [['foodCartBody', 0xd9d9d9]], lead: { pose: 'grill', R: ['spatula', COL.steel], bark: 'hotdog', barkGap: [10, 20], behind: true, style: 'worker' }, crowd: { n: [1, 3], r: 1.9, arc: 1.5, pose: 'stand', talk: true } },
+    farmStand: { where: 'street', only: 'day', time: [240, 600], props: [['foldTable', COL.green, 0, 0, -0.9], ['basket', 0x8d6e43, -0.4, 0.76, -0.9], ['basket', 0x8d6e43, 0.4, 0.76, -0.9]], lead: { pose: 'handout', style: 'older', bark: 'farmStand', barkGap: [9, 18] }, crowd: { n: [0, 2], r: 1.6, arc: 1.2, pose: 'stand', R: ['bag', COL.white], talk: true } },
+    pigeons: { where: 'street', only: 'day', time: [150, 400], lead: { pose: 'handout', style: 'older', bark: 'pigeons', barkGap: [10, 20] } },
+    influencer: { where: 'street', only: 'day', time: [60, 160], lead: { pose: 'film', R: ['phone', COL.black], style: 'student', bark: 'influencer', barkGap: [6, 12] } },
+    tiktok: { where: 'street', only: 'day', time: [60, 160], lead: { pose: 'film', R: ['phone', COL.black], style: 'student', bark: 'tiktok', barkGap: [7, 14] }, crowd: { n: [2, 3], r: 1.5, arc: 1, pose: 'dance', style: 'student', emotes: ['laugh', 'dab'] } },
+    lostTourist: { where: 'street', only: 'day', time: [50, 130], lead: { pose: 'film', R: ['phone', COL.black], bark: 'lost', barkGap: [8, 15] }, crowd: { n: [1, 2], r: 0.8, arc: 1, pose: 'talk', emotes: ['point', 'shrug', 'scratch'] } },
+    painter: { where: 'street', only: 'day', time: [200, 520], props: [['easel', 0x8d6e43, 0, 0, 0.8]], lead: { pose: 'paint', R: ['wand', 0x8d6e43], bark: 'painter', barkGap: [12, 24] }, crowd: { n: [0, 2], r: 1.8, arc: 1.4, pose: 'stand', emotes: ['nod', 'point'] } },
+    chalkArt: { where: 'street', only: 'day', time: [200, 520], lead: { pose: 'garden', R: ['cigarette', 0xff8ad8], pace: 'garden', style: 'student', bark: 'chalk', barkGap: [12, 24] } },
+    bucketDrum: { where: 'street', time: [150, 400], props: [['bucket', 0x2a2a2a, 0, 0, 0.5]], lead: { pose: 'drum', bark: 'bucketDrum', barkGap: [12, 24] }, crowd: { n: [1, 4], r: 2.6, arc: 2, pose: 'stand', emotes: ['bob', 'clap', 'film'] } },
+    mime: { where: 'street', only: 'day', time: [120, 320], lead: { pose: 'mime' }, crowd: { n: [1, 4], r: 2.6, arc: 2, pose: 'stand', bark: 'mimeHeckle', emotes: ['laugh', 'clap', 'film', 'shake'] } },
+    livingStatue: { where: 'street', only: 'day', time: [150, 400], lead: { pose: 'statue' }, crowd: { n: [1, 3], r: 2.2, arc: 2, pose: 'stand', bark: 'statueHeckle', emotes: ['point', 'laugh', 'film'] } },
+    magician: { where: 'street', time: [120, 320], lead: { pose: 'preach', bark: 'magic', barkGap: [6, 12] }, crowd: { n: [2, 5], r: 2.2, arc: 2, pose: 'stand', emotes: ['clap', 'coverMouth', 'laugh'] } },
+    poetry: { where: 'street', only: 'day', time: [120, 320], lead: { pose: 'mic', style: 'student', bark: 'poetry', barkGap: [7, 14] }, crowd: { n: [1, 4], r: 2, arc: 1.8, pose: 'stand', style: 'student', emotes: ['clap', 'nod'] } },
+    petition: { where: 'street', only: 'day', time: [150, 420], lead: { pose: 'handout', R: ['notebook', COL.white], style: 'student', bark: 'petition', barkGap: [6, 14] } },
+    recruiter: { where: 'street', only: 'day', time: [200, 480], props: [['foldTable', 0x2c3e50, 0, 0, -0.9]], lead: { pose: 'handout', R: ['flyers', COL.white], bark: 'recruiter', barkGap: [9, 18] } },
+    canvasser: { where: 'street', only: 'day', time: [150, 420], lead: { pose: 'handout', R: ['flyers', COL.blue], bark: 'canvass', barkGap: [7, 14] } },
+    adoptPet: { where: 'street', only: 'day', time: [200, 480], props: [['foldTable', COL.green, 0, 0, -0.9]], lead: { pose: 'handout', bark: 'adopt', barkGap: [8, 16] }, crowd: { n: [0, 2], r: 1.5, arc: 1.2, pose: 'stand', emotes: ['coverMouth', 'point'] } },
+    bloodDrive: { where: 'street', only: 'day', time: [200, 480], props: [['foldTable', COL.white, 0, 0, -0.9]], lead: { pose: 'handout', bark: 'bloodDrive', barkGap: [8, 16] } },
+    samples: { where: 'street', only: 'day', time: [150, 400], lead: { pose: 'handout', R: ['cup', COL.white], style: 'student', bark: 'samples', barkGap: [6, 12] } },
+    sidewalkSale: { where: 'street', only: 'day', time: [200, 520], props: [['foldTable', COL.red, 0, 0, -0.9]], lead: { pose: 'handout', bark: 'sidewalkSale', barkGap: [8, 16] }, crowd: { n: [1, 3], r: 1.6, arc: 1.4, pose: 'stand', emotes: ['point', 'scratch'] } },
+    mascot: { where: 'street', only: 'day', time: [150, 400], lead: { pose: 'spin', R: ['arrowSign', COL.red], style: 'student', bark: 'mascot', barkGap: [8, 16] } },
+    crossingGuard: { where: 'street', only: 'day', time: [120, 320], lead: { pose: 'signHold', R: ['sign', COL.red], style: 'older', bark: 'crossingGuard', barkGap: [8, 16] } },
+    strike: { where: 'street', only: 'day', time: [180, 480], crowd: { n: [3, 6], r: 1.8, pose: 'signHold', R: ['sign', COL.red], style: 'worker', bark: 'strike', faceOut: true } },
+    acapella: { where: 'street', only: 'day', time: [90, 240], crowd: { n: [4, 6], r: 1.4, arc: 2.2, pose: 'sing', style: 'student', bark: 'acapella' } },
+    gossip: { where: 'street', only: 'day', time: [80, 220], crowd: { n: [3, 3], r: 0.75, pose: 'talk', talk: true, style: 'older', bark: 'gossip', emotes: ['coverMouth', 'shake'] } },
+    movingDay: { where: 'street', only: 'day', time: [150, 400], props: [['palletStack', 0x9c7a4f, 0, 0, 0]], lead: { pose: 'stand', pace: 'carry', T: ['carton', 0xb08d57], bark: 'movingDay', barkGap: [10, 20] }, crowd: { n: [1, 2], r: 2.5, arc: 2, pose: 'talk', talk: true } },
+    leafBlower: { where: 'street', only: 'day', time: [120, 300], lead: { pose: 'hose', R: ['nozzle', COL.orange], pace: 'sweep', style: 'worker', bark: 'leafBlower', barkGap: [12, 24] } },
+    phoneFight: { where: 'street', time: [60, 160], lead: { pose: 'phoneEar', R: ['phone', COL.black], pace: 'garden', bark: 'phoneFight', barkGap: [5, 10] } },
+    breakupFight: { where: 'street', only: 'night', time: [40, 110], crowd: { n: [2, 2], r: 0.8, pose: 'argue', bark: 'breakup' } },
+    // ---- After dark
+    fratChant: { where: 'street', only: 'night', time: [40, 120], crowd: { n: [3, 6], r: 1.3, pose: 'cheer', style: 'partier', bark: 'fratChant' } },
+    bachelorette: { where: 'street', only: 'night', time: [60, 160], crowd: { n: [4, 6], r: 1.2, pose: 'peace', style: 'partier', R: ['cup', COL.white], bark: 'bachelorette', emotes: ['cheer', 'laugh', 'film', 'hug'] } },
+    pubCrawl: { where: 'street', only: 'night', time: [60, 160], crowd: { n: [4, 6], r: 1.4, pose: 'talk', R: ['cup', COL.red], style: 'partier', bark: 'pubCrawl', emotes: ['cheer', 'laugh', 'highFive'] } },
+    pizzaWait: { where: 'street', only: 'night', time: [60, 160], crowd: { n: [2, 4], r: 1, pose: 'talk', eat: true, style: 'partier', bark: 'pizzaWait' } },
+    rideWait: { where: 'street', only: 'night', time: [50, 140], crowd: { n: [2, 4], r: 1, pose: 'stand', R: ['phone', COL.black], style: 'partier', bark: 'rideWait', emotes: ['phoneCheck', 'watch'] } },
+    drunkPhil: { where: 'street', only: 'night', time: [60, 160], lead: { pose: 'preach', style: 'partier', bark: 'drunkPhil', barkGap: [6, 12] }, crowd: { n: [1, 3], r: 1.5, arc: 1.6, pose: 'stand', style: 'partier', R: ['cup', COL.red], emotes: ['laugh', 'nod', 'facepalm'] } },
+    comedian: { where: 'street', only: 'night', time: [150, 400], lead: { pose: 'mic', R: ['mic', COL.black], bark: 'comedy', barkGap: [6, 12] }, crowd: { n: [2, 5], r: 2.4, arc: 2, pose: 'stand', R: ['cup', COL.red], emotes: ['laugh', 'laugh', 'facepalm', 'clap'] } },
+    streetDance: { where: 'street', only: 'night', time: [120, 320], music: true, props: [['speaker', 0x151515, 0, 0, -1.6]], lead: { pose: 'dance', style: 'student', bark: 'streetDance', barkGap: [8, 16] }, crowd: { n: [2, 5], r: 2.8, arc: 2.2, pose: 'stand', emotes: ['cheer', 'clap', 'film'] } },
+    breakdance: { where: 'street', only: 'night', time: [120, 320], music: true, props: [['speaker', 0x151515, 0, 0, -2]], lead: { pose: 'dance', style: 'student', bark: 'breakdance', barkGap: [8, 16] }, crowd: { n: [3, 5], r: 2.4, pose: 'stand', style: 'student', emotes: ['cheer', 'clap', 'film'] } },
+    cypher: { where: 'street', only: 'night', time: [60, 180], crowd: { n: [3, 5], r: 1.2, pose: 'argue', style: 'student', bark: 'cypher', emotes: ['cheer', 'laugh', 'bob'] } },
+    fortune: { where: 'street', only: 'night', time: [200, 520], props: [['foldTable', 0x4a235a, 0, 0, -0.9]], lead: { pose: 'handout', bark: 'fortune', barkGap: [9, 18] }, crowd: { n: [0, 1], r: 1.2, arc: 1, pose: 'stand', emotes: ['coverMouth', 'shrug'] } },
+    ghostHunt: { where: 'street', only: 'night', time: [90, 240], lead: { pose: 'film', R: ['flashlight', COL.black], bark: 'ghostHunt', barkGap: [7, 14] }, crowd: { n: [1, 3], r: 1.2, arc: 1.6, pose: 'stand', R: ['phone', COL.black], emotes: ['handsHead', 'coverMouth', 'lookBack', 'shiver'] } }
+};
+
 const rand = Math.random;
 const between = (a, b) => a + rand() * (b - a);
 const angleDiff = (a, b) => {
@@ -233,6 +449,7 @@ const fwdZ = (yaw) => Math.cos(yaw);
 export class SceneDirector {
     /** @param {import('./pedestrians.js').PedestrianSystem} sys */
     constructor(sys) {
+        _propSys = sys;
         this.sys = sys;
         this.scenes = new Set();
         this.dogs = [];
@@ -269,7 +486,7 @@ export class SceneDirector {
 
     _spawnMember(scene, style, role, slot, pose, extra) {
         const ped = this.sys._makePed(slot.x, slot.z, slot.yaw, style);
-        ped.mesh.position.set(slot.x, 0, slot.z);
+        ped.mesh.position.set(slot.x, this.sys.groundAt(slot.x, slot.z), slot.z);
         ped.ai.yaw = slot.yaw;
         ped.ai.pose = pose;
         return this._join(scene, ped, role, slot, pose, extra);
@@ -281,6 +498,7 @@ export class SceneDirector {
         const rig = ped.mesh.userData.rig;
         // Rakes and notebooks stay behind; a drink or a cigarette comes along
         if (ai.act && ai.act.rakeProp) this.sys.setProp(ped, 'T', null);
+        if (ai.act && ai.act.ownProps) for (const slot of ['R', 'L', 'T']) if (rig && rig.props[slot] && rig.props[slot].part !== 'cup' && rig.props[slot].part !== 'bottle') this.sys.setProp(ped, slot, null);
         if (rig && rig.props.L && rig.props.L.part === 'notebook') this.sys.setProp(ped, 'L', null);
         ai.carry = !!(rig && rig.props.R);
         ai.overlay = null;
@@ -400,8 +618,68 @@ export class SceneDirector {
             case 'beerPong': return this._spawnBeerPong(x, z, a0, spot);
             case 'party': return this._spawnParty(x, z, a0, spot);
             case 'yardwork': return this._spawnYardwork(x, z, a0, spot);
-            default: return 0;
+            default: return TROUPES[type] ? this._spawnTroupe(type, x, z, a0, spot, style) : 0;
         }
+    }
+
+    _spawnTroupe(key, x, z, a0, spot, style) {
+        const def = TROUPES[key];
+        const s = this._scene('troupe', x, z, { key, def, cat: spot !== undefined ? 'group' : undefined, timer: between(def.time[0], def.time[1]), yaw: a0, music: !!def.music, barkT: between(1.5, 6), emoteT: between(1, 4), turn: 0, phase: 'wait', t: between(0.8, 2), ...(spot !== undefined ? { spot } : {}) });
+        const fx = fwdX(a0), fz = fwdZ(a0), rx = Math.cos(a0), rz = -Math.sin(a0);
+        const at = (lx, lz) => ({ x: x + rx * lx + fx * lz, z: z + rz * lx + fz * lz });
+        for (const q of def.props || []) {
+            const [part, color, lx = 0, ly = 0, lz = 0, ry = 0] = q;
+            const c = at(lx, lz);
+            s.props.push(makeProp([[part, color, 0, ly]], c.x, c.z, a0 + ry));
+        }
+        if (def.fire) s.fireProp = s.props[s.props.length - 1];
+        const props = (ped, spec) => {
+            for (const slot of ['R', 'L', 'T']) if (spec[slot]) this.sys.setProp(ped, slot, spec[slot][0], spec[slot][1]);
+        };
+        let spawned = 0;
+        const L = def.lead;
+        if (L) {
+            const c = L.behind ? at(0, -0.85) : { x, z };
+            const ped = this._spawnMember(s, L.style || style, L.pace ? 'pace' : 'lead', { x: c.x, z: c.z, yaw: a0 }, L.pose, { pace: L.pace, cx: x, cz: z, ownProps: true });
+            props(ped, L);
+            s.leadPed = ped;
+            if (L.cart) { s.cartProp = makeProp([['cart', COL.steel]], x, z, a0); s.props.push(s.cartProp); }
+            spawned++;
+        }
+        const C = def.crowd;
+        if (C) {
+            const n = C.n[0] + Math.floor(rand() * (C.n[1] - C.n[0] + 1));
+            for (let i = 0; i < n; i++) {
+                let slot;
+                if (def.layout === 'ends') {
+                    const side = i % 2 === 0 ? 1 : -1, lat = (i >> 1) % 2 === 0 ? 0.5 : -0.5;
+                    const c = at(lat, def.span * side);
+                    slot = { x: c.x, z: c.z, yaw: a0 + (side > 0 ? Math.PI : 0) };
+                } else if (def.layout === 'hoop') {
+                    const a = (i - (n - 1) / 2) * 0.55, r = between(3, 4.4);
+                    const c = at(Math.sin(a) * r, 3.8 - Math.cos(a) * r);
+                    const h = at(0, 3.5);
+                    slot = { x: c.x, z: c.z, yaw: Math.atan2(h.x - c.x, h.z - c.z) };
+                } else if (C.arc) {
+                    const a = a0 + (n > 1 ? (i / (n - 1) - 0.5) * C.arc : 0);
+                    const r = C.r * between(0.9, 1.15);
+                    const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+                    slot = { x: px, z: pz, yaw: Math.atan2(x - px, z - pz) };
+                } else {
+                    const a = a0 + (i / Math.max(1, n)) * TWO_PI + between(-0.15, 0.15);
+                    const r = C.r * between(0.92, 1.08);
+                    const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+                    slot = { x: px, z: pz, yaw: C.faceOut ? a : Math.atan2(x - px, z - pz) };
+                }
+                const ped = this._spawnMember(s, C.style || style, def.toss ? 'toss' : 'crowd', slot, C.pose, { talk: !!C.talk, drink: !!C.drink, eat: !!C.eat, hand: !!(C.drink || C.eat), ownProps: true, stay: !!C.stay, kick: !!(def.toss && def.toss.kick) });
+                props(ped, C);
+                if (C.mats) s.props.push(makeProp([['yogaMat', TOWEL_COLORS[Math.floor(rand() * TOWEL_COLORS.length)]]], slot.x, slot.z, slot.yaw));
+                spawned++;
+            }
+        }
+        if (def.toss) { s.ball = makeProp([[def.toss.part, def.toss.color]], x, z, 0); s.ball.visible = false; }
+        if (spawned === 0) this._end(s);
+        return spawned;
     }
 
     _spawnBeerPong(x, z, a0, spot) {
@@ -513,7 +791,12 @@ export class SceneDirector {
                 s.cop = cop;
                 return 2;
             }
-            default: return 0;
+            default: {
+                if (!TROUPES[type]) return 0;
+                const p = this._besideNode(node, between(1.3, 2.3));
+                // (facing the walk: the people passing are who it's for)
+                return this._spawnTroupe(type, p.x, p.z, Math.atan2(nav.nodeX[node] - p.x, nav.nodeZ[node] - p.z), undefined, style);
+            }
         }
     }
 
@@ -719,7 +1002,7 @@ export class SceneDirector {
     addDog(owner) {
         const dog = makeDog(owner.index * 7.13 + 1);
         const p = owner.mesh.position;
-        dog.mesh.position.set(p.x + 1, 0, p.z);
+        dog.mesh.position.set(p.x + 1, this.sys.groundAt(p.x + 1, p.z), p.z);
         dog.owner = owner;
         dog.leash = makeProp([['leash', 0xb71c1c]], p.x, p.z, 0);
         owner.ai.dog = dog;
@@ -746,6 +1029,7 @@ export class SceneDirector {
                 case 'arrest': this._tickArrest(s, dt); break;
                 case 'vomit': this._tickVomit(s, dt); break;
                 case 'yardwork': if (s.mower) this._tickMower(s); break;
+                case 'troupe': this._tickTroupe(s, dt, night); break;
                 default: break;
             }
             // Parties wind down with daylight, picnics with nightfall
@@ -780,6 +1064,123 @@ export class SceneDirector {
             }
             extras.push(p);
         }
+    }
+
+    _tickTroupe(s, dt, night) {
+        const def = s.def;
+        if ((def.only === 'day' && night > 0.75) || (def.only === 'night' && night < 0.25)) s.timer = Math.min(s.timer, 15);
+        s.barkT -= dt;
+        if (s.barkT <= 0) {
+            const L = def.lead, C = def.crowd;
+            if (L && L.bark && s.leadPed) {
+                this.sys.bark(s.leadPed, L.bark);
+                s.barkT = between(L.barkGap[0], L.barkGap[1]);
+            } else if (C && C.bark && s.members.length) {
+                this.sys.bark(s.members[Math.floor(rand() * s.members.length)], C.bark);
+                s.barkT = between(4, 10);
+            } else s.barkT = 30;
+        }
+        s.emoteT -= dt;
+        const emotes = def.crowd && def.crowd.emotes;
+        if (s.emoteT <= 0 && emotes && s.members.length) {
+            s.emoteT = between(1.5, 5);
+            this.sys.emote(s.members[Math.floor(rand() * s.members.length)], emotes[Math.floor(rand() * emotes.length)], between(1.6, 3.2));
+        }
+        if (s.ball) this._tickToss(s, dt);
+        if (s.fireProp) {
+            const k = 3.2 + Math.sin(s.age * 11) * 0.7 + Math.sin(s.age * 17.3) * 0.5;
+            s.fireProp.mesh.userData.rig.bindings[0].color.setRGB(k * 2.2, k * 0.85, k * 0.14);
+        }
+        const c = s.cartProp, lead = s.leadPed;
+        if (c && lead && lead.ai) {
+            const p = lead.mesh.position;
+            c.mesh.position.set(p.x, this.sys.groundAt(p.x, p.z), p.z);
+            c.mesh.rotation.y = lead.ai.yaw;
+        }
+    }
+
+    /**
+     * A game of catch, or throwing at something: someone throws (or kicks: `kick`) to the next one in the ring, or at the far
+     * target (`fixed`: a board, a stake, a hoop). Who catches it reaches for it; a bad one is groaned at, a good one cheered.
+     */
+    _tickToss(s, dt) {
+        const T = s.def.toss;
+        const M = s.members.filter((m) => m.ai.act && m.ai.act.role === 'toss');
+        if (M.length < (T.fixed ? 1 : 2)) { s.ball.visible = false; return; }
+        const thrower = M[s.turn % M.length];
+        const aimAt = T.fixed ? this._tossTarget(s, thrower) : M[(s.turn + 1) % M.length].mesh.position;
+        if (s.phase === 'wait') {
+            s.t -= dt;
+            const p = thrower.mesh.position;
+            thrower.ai.act.yaw = Math.atan2(aimAt.x - p.x, aimAt.z - p.z);
+            if (s.t <= 0) { s.phase = 'throw'; s.t = 0; s.thrower = thrower; thrower.ai.act.throwT = 0; }
+            return;
+        }
+        const th = s.thrower;
+        if (s.phase === 'throw') {
+            s.t += dt;
+            if (!th || !th.ai.act || th.isDead) { s.phase = 'wait'; s.t = 1; return; }
+            th.ai.act.throwT = s.t;
+            if (s.t < 0.36) return;
+            const p = th.mesh.position, y = th.ai.yaw;
+            const g = this.sys.groundAt(p.x, p.z);
+            s.ballFrom = { x: p.x + fwdX(y) * 0.3, y: g + (T.kick ? 0.2 : 1.45), z: p.z + fwdZ(y) * 0.3 };
+            s.made = rand() < (T.fixed ? T.make : 1 - (T.miss || 0.14));
+            const off = s.made ? 0 : T.fixed ? 0.55 : 1.4;
+            const a = rand() * TWO_PI;
+            const tx = aimAt.x + Math.cos(a) * off, tz = aimAt.z + Math.sin(a) * off;
+            s.ballTo = { x: tx, y: this.sys.groundAt(tx, tz) + (s.made || T.fixed ? T.y : 0.08), z: tz };
+            s.ballT = 0;
+            s.ball.visible = true;
+            s.phase = 'fly';
+            s.catcher = T.fixed ? null : M[(s.turn + 1) % M.length];
+            if (s.catcher && s.catcher.ai.act) { s.catcher.ai.act.catching = true; s.catcher.ai.act.yaw = Math.atan2(p.x - aimAt.x, p.z - aimAt.z); }
+        }
+        if (s.phase === 'fly') {
+            if (th && th.ai.act) th.ai.act.throwT = -1;
+            s.ballT += dt / T.dur;
+            const k = Math.min(1, s.ballT), a = s.ballFrom, b = s.ballTo;
+            s.ball.mesh.position.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k + Math.sin(k * Math.PI) * T.arc, a.z + (b.z - a.z) * k);
+            s.ball.mesh.rotation.y += dt * 9;
+            if (k < 1) return;
+            const who = s.catcher;
+            if (who && who.ai.act) {
+                who.ai.act.catching = false;
+                if (s.made) {
+                    // (a step or so to where it came down)
+                    who.ai.act.x += between(-0.5, 0.5);
+                    who.ai.act.z += between(-0.5, 0.5);
+                    if (rand() < 0.2) this.sys.bark(who, 'tossGood');
+                } else {
+                    this.sys.bark(who, 'tossBad');
+                    this.sys.emote(who, 'facepalm', 1.4);
+                }
+            }
+            if (T.fixed) {
+                if (s.made && th && th.ai.act) {
+                    th.ai.act.celebrate = 1.5;
+                    this.sys.bark(th, 'tossGood');
+                } else if (th && !th.isDead && rand() < 0.4) {
+                    this.sys.emote(th, 'facepalm', 1.2);
+                    this.sys.bark(th, 'tossBad');
+                }
+            }
+            s.ball.visible = false;
+            s.turn++;
+            s.phase = 'wait';
+            s.t = T.fixed ? between(1.4, 3.2) : between(0.5, 1.5);
+        }
+    }
+
+    _tossTarget(s, thrower) {
+        const def = s.def;
+        const fx = fwdX(s.yaw), fz = fwdZ(s.yaw);
+        if (def.layout === 'hoop') return { x: s.x + fx * 4.05, z: s.z + fz * 4.05 };   // (the rim)
+        // the board or stake at the far end from where they stand
+        const p = thrower.mesh.position;
+        const side = (p.x - s.x) * fx + (p.z - s.z) * fz > 0 ? -1 : 1;
+        const lz = def.props[side > 0 ? 0 : 1][4];
+        return { x: s.x + fx * lz, z: s.z + fz * lz };
     }
 
     _tickDog(dog, dt) {
@@ -822,6 +1223,7 @@ export class SceneDirector {
         dog.legs[1].rotation.x = -s;
         dog.legs[2].rotation.x = -s;
         dog.body.position.y = 0.45 + (moving ? Math.abs(Math.cos(dog.phase)) * 0.025 : 0);
+        if (this.sys.groundAt) dog.mesh.position.y = this.sys.groundAt(dog.mesh.position.x, dog.mesh.position.z);   // (over the hills)
         dog.tail.rotation.set(-0.6, Math.sin(t * (moving ? 9 : 14)) * 0.55, 0);
         // Sniffing around while the owner stands still
         const sniff = !moving && Math.sin(t * 0.7) > 0.2;
@@ -855,7 +1257,7 @@ export class SceneDirector {
         if (!ped || !ped.ai.act) return;
         const y = ped.ai.yaw;
         const p = ped.mesh.position;
-        s.mower.mesh.position.set(p.x + fwdX(y) * 0.9, 0, p.z + fwdZ(y) * 0.9);
+        { const mx = p.x + fwdX(y) * 0.9, mz = p.z + fwdZ(y) * 0.9; s.mower.mesh.position.set(mx, this.sys.groundAt(mx, mz), mz); }
         s.mower.mesh.rotation.y = y;
     }
 
@@ -908,6 +1310,7 @@ export class SceneDirector {
                     } else {
                         if (s.made === true) {
                             for (const m of side) m.ai.act.celebrate = 1.6;
+                            if (side[0]) this.sys.bark(side[0], 'cheer');
                         }
                         s.ball.visible = false;
                         s.phase = 'wait';
@@ -1090,6 +1493,10 @@ export class SceneDirector {
             this._updateFighter(ped, act, dt);
             return;
         }
+        if (act.role === 'pace') {
+            this._updatePacer(ped, act, dt);
+            return;
+        }
 
         // Walk to the spot first
         const d = Math.hypot(act.x - p.x, act.z - p.z);
@@ -1118,6 +1525,13 @@ export class SceneDirector {
             } else {
                 ai.look = Math.sin(this.sys._time * 0.8 + ai.seed) * 0.3;
             }
+        } else if (s.type === 'troupe' && s.leadPed && s.leadPed !== ped) {
+            // Watching whoever's on
+            const sp = s.leadPed.mesh.position;
+            ai.look = clamp(angleDiff(ai.yaw, Math.atan2(sp.x - p.x, sp.z - p.z)), -1.2, 1.2);
+        } else if (act.role === 'toss' && s.ball && s.ball.visible) {
+            const b = s.ball.mesh.position;
+            ai.look = clamp(angleDiff(ai.yaw, Math.atan2(b.x - p.x, b.z - p.z)), -1.3, 1.3);
         } else if (act.role === 'crowd' || act.role === 'friend') {
             // Watching the action
             const tgt = s.fighters ? s.fighters[0] : s.vomiter;
@@ -1135,6 +1549,32 @@ export class SceneDirector {
             act.gesture = act.gesture > 0 ? 0 : 1;
             act.gestureT = act.gesture ? between(1.4, 2.6) : between(3, 9);
         }
+    }
+
+    /** Someone working their way about a patch: a spell of it, a few steps, another spell. */
+    _updatePacer(ped, act, dt) {
+        const ai = ped.ai;
+        act.gestureT -= dt;
+        const R = act.pace === 'cart' ? 9 : act.pace === 'carry' ? 3.2 : act.pace === 'sweep' ? 3.5 : 2.2;
+        const still = act.pace === 'garden' ? 7 : act.pace === 'hose' ? 6 : act.pace === 'sweep' ? 2 : 0;
+        if (act.tx === undefined && act.gestureT <= 0) {
+            const a = rand() * TWO_PI, r = between(R * 0.4, R);
+            act.tx = act.cx + Math.sin(a) * r;
+            act.tz = act.cz + Math.cos(a) * r;
+        }
+        if (act.tx !== undefined) {
+            const speed = act.pace === 'cart' ? 1.3 : act.pace === 'carry' ? 1.2 : 0.75;
+            ai.pose = 'walk';
+            if (this.sys._moveTo(ped, act.tx, act.tz, speed, dt, 0.25)) {
+                act.tx = undefined;
+                act.gestureT = still ? between(still * 0.6, still * 1.4) : between(0.3, 1.2);
+            }
+        } else {
+            ai.moveSpeed = 0;
+            ai.pose = act.pose;
+        }
+        ai.overlay = act.pace === 'cart' ? 'push' : act.pace === 'carry' ? 'carry' : act.pace === 'sweep' ? 'rake' : null;
+        ai.look = 0;
     }
 
     _updateYardwork(ped, act, dt) {
@@ -1379,6 +1819,266 @@ export class SceneDirector {
                 rig.elbowL.rotation.x = -0.9;
                 return 0.05;
             }
+            case 'cower': {
+                // Crouched, hands over the head, shaking
+                rig.body.position.y = -0.46;
+                rig.legL.rotation.set(-1.25, 0, 0.12);
+                rig.legR.rotation.set(-1.25, 0, -0.12);
+                rig.kneeL.rotation.x = 2.15;
+                rig.kneeR.rotation.x = 2.15;
+                rig.torso.rotation.x = 0.62 + Math.sin(t * 19) * 0.018;
+                rig.shoulderL.rotation.set(-2.5, 0, -0.75);
+                rig.shoulderR.rotation.set(-2.5, 0, 0.75);
+                rig.elbowL.rotation.x = -2.25;
+                rig.elbowR.rotation.x = -2.25;
+                return 0.55;
+            }
+            case 'handsUp': {
+                const s = Math.sin(t * 15) * 0.02;
+                rig.shoulderL.rotation.set(-2.3 + s, 0, 0.65);
+                rig.shoulderR.rotation.set(-2.3 - s, 0, -0.65);
+                rig.elbowL.rotation.x = -0.8;
+                rig.elbowR.rotation.x = -0.8;
+                rig.torso.rotation.x = -0.06;
+                return 0.08;
+            }
+            case 'phoneEar': {
+                rig.shoulderR.rotation.set(-0.75, 0, 0.6);
+                rig.elbowR.rotation.x = -2.35;
+                rig.shoulderL.rotation.set(-0.35 + Math.sin(t * 2.7) * 0.25, 0, -0.2);
+                rig.elbowL.rotation.x = -1 + Math.sin(t * 3.9) * 0.3;
+                rig.body.rotation.z = Math.sin(t * 0.9) * 0.03;
+                return Math.sin(t * 2.1) * 0.06;
+            }
+            case 'kneelHelp': {
+                // Down on one knee beside someone, hands on them
+                rig.body.position.y = -0.4;
+                rig.legL.rotation.x = -1.45;
+                rig.kneeL.rotation.x = 1.6;
+                rig.legR.rotation.x = 0.12;
+                rig.kneeR.rotation.x = 1.75;
+                rig.torso.rotation.x = 0.55 + Math.sin(t * 5.2) * 0.05;
+                const p = Math.sin(t * 5.2) * 0.1;
+                rig.shoulderL.rotation.set(-1.2 + p, 0, -0.06);
+                rig.shoulderR.rotation.set(-1.2 + p, 0, 0.06);
+                rig.elbowL.rotation.x = -0.35;
+                rig.elbowR.rotation.x = -0.35;
+                return 0.5;
+            }
+            case 'yoga': {
+                // Holds each shape for a while, breathing: tree, warrior, forward fold
+                const hold = Math.floor(t / 8) % 3, b = Math.sin(t * 1.3) * 0.02;
+                if (hold === 0) {
+                    rig.legL.rotation.set(-0.7, 0, 0.8);
+                    rig.kneeL.rotation.x = 1.9;
+                    rig.shoulderL.rotation.set(-3.0 + b, 0, -0.08);
+                    rig.shoulderR.rotation.set(-3.0 + b, 0, 0.08);
+                    rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.1;
+                } else if (hold === 1) {
+                    rig.body.position.y = -0.2;
+                    rig.legL.rotation.set(-0.95, 0, 0);
+                    rig.kneeL.rotation.x = 1.15;
+                    rig.legR.rotation.set(0.65, 0, 0);
+                    rig.shoulderL.rotation.set(b, 0, 1.5);
+                    rig.shoulderR.rotation.set(b, 0, -1.5);
+                    rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.03;
+                } else {
+                    rig.torso.rotation.x = 1.55;
+                    rig.legL.rotation.x = rig.legR.rotation.x = -0.45;
+                    rig.shoulderL.rotation.set(-0.1 + b, 0, 0);
+                    rig.shoulderR.rotation.set(-0.1 + b, 0, 0);
+                    return 0.15;
+                }
+                return -0.05;
+            }
+            case 'taichi': {
+                const a = t * 0.55;
+                rig.body.position.y = -0.1;
+                rig.kneeL.rotation.x = rig.kneeR.rotation.x = 0.42;
+                rig.legL.rotation.x = -0.28 + Math.sin(a) * 0.12;
+                rig.legR.rotation.x = -0.28 - Math.sin(a) * 0.12;
+                rig.body.rotation.y = Math.sin(a) * 0.5;
+                rig.shoulderL.rotation.set(-1.1 + Math.sin(a) * 0.5, 0, -0.35 - Math.cos(a) * 0.3);
+                rig.shoulderR.rotation.set(-1.1 - Math.sin(a) * 0.5, 0, 0.35 + Math.cos(a) * 0.3);
+                rig.elbowL.rotation.x = -0.9 + Math.cos(a) * 0.3;
+                rig.elbowR.rotation.x = -0.9 - Math.cos(a) * 0.3;
+                return 0.05;
+            }
+            case 'garden': {
+                // On the knees, digging
+                const d = Math.sin(t * 3.2);
+                rig.body.position.y = -0.44;
+                rig.legL.rotation.x = rig.legR.rotation.x = 0.05;
+                rig.kneeL.rotation.x = rig.kneeR.rotation.x = 1.62;
+                rig.torso.rotation.x = 0.72 + d * 0.05;
+                rig.shoulderR.rotation.set(-0.95 + d * 0.25, 0, 0.1);
+                rig.elbowR.rotation.x = -0.55 - d * 0.2;
+                rig.shoulderL.rotation.set(-1.0, 0, -0.18);
+                rig.elbowL.rotation.x = -0.25;
+                return 0.45;
+            }
+            case 'strumSit':
+            case 'strum': {
+                const strum = Math.sin(t * 9.5);
+                if (pose === 'strumSit') {
+                    rig.body.position.y = 0.14 / h - 0.92;
+                    rig.legL.rotation.set(-1.35, 0, 0.75);
+                    rig.legR.rotation.set(-1.35, 0, -0.75);
+                    rig.kneeL.rotation.x = rig.kneeR.rotation.x = 2.3;
+                } else {
+                    const beat = Math.sin(t * 3.1);
+                    rig.body.rotation.z = beat * 0.03;
+                    rig.kneeL.rotation.x = Math.max(0, beat) * 0.12;
+                    rig.kneeR.rotation.x = Math.max(0, -beat) * 0.12;
+                }
+                rig.shoulderR.rotation.set(-0.5, 0, 0.12);
+                rig.elbowR.rotation.x = -1.5 + strum * 0.2;
+                rig.shoulderL.rotation.set(-1.0, 0, 0.35);
+                rig.elbowL.rotation.set(-1.35 + Math.sin(t * 1.6) * 0.06, 0, 0);
+                return 0.28 + Math.sin(t * 1.55) * 0.05;
+            }
+            case 'preach': {
+                const b = Math.sin(t * 3.4);
+                rig.shoulderR.rotation.set(-2.5 + b * 0.12, 0, -0.12);
+                rig.elbowR.rotation.x = -0.35;
+                rig.shoulderL.rotation.set(-1 + b * 0.4, 0, 0.2);
+                rig.elbowL.rotation.x = -1.1 + b * 0.35;
+                rig.torso.rotation.x = 0.1 + b * 0.08;
+                rig.body.rotation.y = Math.sin(t * 0.5) * 0.45;
+                return -0.08 + Math.sin(t * 4.2) * 0.07;
+            }
+            case 'handout': {
+                const b = Math.max(0, Math.sin(t * 0.9)) ** 3;
+                rig.shoulderR.rotation.set(-0.6 - b * 0.7, 0, 0.1);
+                rig.elbowR.rotation.x = -1 + b * 0.8;
+                rig.shoulderL.rotation.set(-0.55, 0, -0.1);
+                rig.elbowL.rotation.x = -1.35;
+                rig.body.rotation.y = Math.sin(t * 0.35) * 0.45;
+                return 0.02;
+            }
+            case 'signHold': {
+                const b = Math.abs(Math.sin(t * 2.5));
+                rig.body.position.y = b * 0.03;
+                rig.shoulderR.rotation.set(-2.6 + b * 0.18, 0, -0.1);
+                rig.elbowR.rotation.x = -0.3;
+                rig.shoulderL.rotation.set(-0.3, 0, -0.08);
+                rig.elbowL.rotation.x = -1.25 - b * 0.15;
+                return -0.1;
+            }
+            case 'spin': {
+                // Twirling and jogging on the spot with an arrow sign
+                const b = Math.abs(Math.sin(t * 4.4));
+                rig.body.position.y = b * 0.05;
+                rig.legL.rotation.x = -b * 0.3;
+                rig.kneeL.rotation.x = b * 0.5;
+                rig.legR.rotation.x = -(1 - b) * 0.3;
+                rig.kneeR.rotation.x = (1 - b) * 0.5;
+                rig.shoulderR.rotation.set(-1.75 + Math.sin(t * 5.2) * 0.9, 0, 0.3 + Math.cos(t * 5.2) * 0.45);
+                rig.elbowR.rotation.x = -0.25;
+                rig.shoulderL.rotation.set(-0.5, 0, -0.3);
+                rig.elbowL.rotation.x = -1.2;
+                rig.body.rotation.y = Math.sin(t * 2.2) * 0.3;
+                return Math.sin(t * 4.4) * 0.05;
+            }
+            case 'binoc': {
+                rig.shoulderR.rotation.set(-1.45, 0, 0.42);
+                rig.shoulderL.rotation.set(-1.45, 0, -0.42);
+                rig.elbowR.rotation.x = -2.15;
+                rig.elbowL.rotation.x = -2.15;
+                rig.body.rotation.y = Math.sin(t * 0.3) * 0.6;
+                return -0.3 + Math.sin(t * 0.2) * 0.1;
+            }
+            case 'wands': {
+                const b = Math.sin(t * 2.4);
+                rig.shoulderL.rotation.set(-2.5 - b * 0.35, 0, -0.35 - b * 0.35);
+                rig.shoulderR.rotation.set(-2.5 - b * 0.35, 0, 0.35 + b * 0.35);
+                rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.25;
+                return -0.1;
+            }
+            case 'grill': {
+                const f = Math.sin(t * 2.7);
+                rig.shoulderR.rotation.set(-0.95 + Math.max(0, f) * 0.3, 0, 0.1);
+                rig.elbowR.rotation.x = -1 + f * 0.3;
+                rig.shoulderL.rotation.set(-0.3, 0, -0.14);
+                rig.elbowL.rotation.x = -1.4;
+                rig.torso.rotation.x = 0.1;
+                return 0.42;
+            }
+            case 'hose': {
+                rig.shoulderR.rotation.set(-1.1, 0, 0.15);
+                rig.elbowR.rotation.x = -0.3;
+                rig.shoulderL.rotation.set(0.25, 0, 0.42);
+                rig.elbowL.rotation.x = -1.55;
+                rig.torso.rotation.y = Math.sin(t * 0.7) * 0.42;
+                return 0.28;
+            }
+            case 'ringBell': {
+                rig.shoulderR.rotation.set(-1, 0, -0.12);
+                rig.elbowR.rotation.x = -1.1 + Math.sin(t * 13) * 0.32;
+                rig.shoulderL.rotation.set(-0.2, 0, -0.1);
+                rig.elbowL.rotation.x = -0.6;
+                rig.body.rotation.y = Math.sin(t * 0.4) * 0.4;
+                return Math.sin(t * 0.8) * 0.05;
+            }
+            case 'stretch': {
+                const side = Math.sin(t * 0.42) > 0 ? 1 : -1;
+                const f = side > 0 ? rig.legL : rig.legR, fk = side > 0 ? rig.kneeL : rig.kneeR, b = side > 0 ? rig.legR : rig.legL;
+                rig.body.position.y = -0.2;
+                f.rotation.x = -0.95;
+                fk.rotation.x = 1.15;
+                b.rotation.x = 0.55;
+                rig.torso.rotation.x = 0.3;
+                rig.shoulderL.rotation.set(-0.6, 0, -0.2);
+                rig.shoulderR.rotation.set(-0.6, 0, 0.2);
+                rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.6;
+                return 0.12;
+            }
+            case 'argue': {
+                const a = Math.sin(t * 4.3), c = Math.sin(t * 2.9 + 1);
+                rig.shoulderR.rotation.set(-1.1 + a * 0.42, 0, 0.34);
+                rig.elbowR.rotation.x = -1.15 + c * 0.45;
+                rig.shoulderL.rotation.set(-0.9 - a * 0.36, 0, -0.34);
+                rig.elbowL.rotation.x = -1 - c * 0.42;
+                rig.torso.rotation.x = 0.12 + c * 0.08;
+                rig.body.rotation.y = Math.sin(t * 1.4) * 0.14;
+                return Math.sin(t * 5.1) * 0.09;
+            }
+            case 'sing': {
+                const sway = Math.sin(t * 1.9);
+                rig.body.rotation.z = sway * 0.08;
+                rig.torso.rotation.z = sway * 0.06;
+                rig.shoulderL.rotation.set(-1.35, 0, 1.0);
+                rig.elbowL.rotation.x = -0.4;
+                rig.shoulderR.rotation.set(-1.3 - sway * 0.12, 0, 0.45);
+                rig.elbowR.rotation.x = -2 + sway * 0.1;
+                return -0.28 + Math.sin(t * 3.8) * 0.06;
+            }
+            case 'peace': {
+                rig.shoulderR.rotation.set(-2.2, 0, 0.55);
+                rig.elbowR.rotation.x = -1.2;
+                rig.shoulderL.rotation.set(-0.4, 0, -0.65);
+                rig.elbowL.rotation.x = -0.5;
+                rig.body.rotation.z = Math.sin(t * 1.3) * 0.025;
+                return -0.05;
+            }
+            case 'kick': {
+                // Ready on the balls of the feet, then a swing of the right leg
+                const k = act && act.throwT >= 0 ? act.throwT : -1;
+                rig.body.position.y = -0.03;
+                rig.kneeL.rotation.x = rig.kneeR.rotation.x = 0.2;
+                rig.legL.rotation.x = rig.legR.rotation.x = -0.1;
+                rig.shoulderL.rotation.z = 0.3;
+                rig.shoulderR.rotation.z = -0.3;
+                rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.65;
+                if (k >= 0) {
+                    const u = Math.min(1, k / 0.36);
+                    rig.legR.rotation.x = u < 0.45 ? 0.6 * (u / 0.45) : 0.6 - 1.75 * ((u - 0.45) / 0.55);
+                    rig.kneeR.rotation.x = u < 0.45 ? 0.9 : 0.9 - 0.75 * ((u - 0.45) / 0.55);
+                    rig.torso.rotation.x = -0.12 * u;
+                    rig.shoulderL.rotation.x = -0.6 * u;
+                }
+                return 0.3;
+            }
             case 'rake': {
                 const k = Math.sin(t * 2.4);
                 rig.torso.rotation.x = 0.3 + k * 0.08;
@@ -1386,6 +2086,99 @@ export class SceneDirector {
                 rig.legR.rotation.x = 0.2;
                 rig.kneeL.rotation.x = 0.25;
                 return 0.35;
+            }
+            case 'drum': {
+                // Sat behind an upturned bucket, sticks going
+                const a = Math.max(0, Math.sin(t * 11)), b = Math.max(0, Math.sin(t * 11 + Math.PI * (Math.sin(t * 0.7) > 0 ? 1 : 0.5)));
+                rig.body.position.y = -0.42;
+                rig.legL.rotation.set(-1.25, 0, 0.3);
+                rig.legR.rotation.set(-1.25, 0, -0.3);
+                rig.kneeL.rotation.x = rig.kneeR.rotation.x = 1.5;
+                rig.torso.rotation.x = 0.3;
+                rig.shoulderL.rotation.set(-0.75 - a * 0.35, 0, -0.15);
+                rig.shoulderR.rotation.set(-0.75 - b * 0.35, 0, 0.15);
+                rig.elbowL.rotation.x = -0.9 + a * 0.4;
+                rig.elbowR.rotation.x = -0.9 + b * 0.4;
+                return 0.4 + Math.sin(t * 5.5) * 0.05;
+            }
+            case 'mime': {
+                // Palms flat on a wall that isn't there, feeling along it
+                const s = Math.sin(t * 0.9), w = Math.sin(t * 2.1) * 0.12;
+                rig.shoulderL.rotation.set(-1.45 + s * 0.4, 0, -0.25 + w);
+                rig.shoulderR.rotation.set(-1.45 - s * 0.4, 0, 0.25 - w);
+                rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.75;
+                rig.body.rotation.y = Math.sin(t * 0.4) * 0.3;
+                return -0.05;
+            }
+            case 'statue': {
+                // Frozen mid-gesture, one arm out (a blink of a twitch now and then)
+                const twitch = Math.sin(t * 0.37) > 0.995 ? 0.06 : 0;
+                rig.shoulderR.rotation.set(-1.7 + twitch, 0, -0.35);
+                rig.elbowR.rotation.x = -0.25;
+                rig.shoulderL.rotation.set(-0.3, 0, 0.4);
+                rig.elbowL.rotation.x = -1.3;
+                rig.legL.rotation.x = -0.25;
+                rig.legR.rotation.x = 0.18;
+                return -0.15;
+            }
+            case 'propose': {
+                // Down on one knee, holding out the ring
+                const shake = Math.sin(t * 13) * 0.02;
+                rig.body.position.y = -0.4;
+                rig.legL.rotation.x = -1.45;
+                rig.kneeL.rotation.x = 1.6;
+                rig.legR.rotation.x = 0.12;
+                rig.kneeR.rotation.x = 1.75;
+                rig.torso.rotation.x = 0.05;
+                rig.shoulderR.rotation.set(-1.35 + shake, 0, 0.1);
+                rig.elbowR.rotation.x = -0.45;
+                rig.shoulderL.rotation.set(-1.25, 0, -0.12);
+                rig.elbowL.rotation.x = -0.6;
+                return -0.3;
+            }
+            case 'meditate': {
+                // Cross-legged, upright, hands on the knees, breathing
+                const b = Math.sin(t * 0.8);
+                rig.body.position.y = 0.14 / h - 0.92;
+                rig.legL.rotation.set(-1.35, 0, 0.75);
+                rig.legR.rotation.set(-1.35, 0, -0.75);
+                rig.kneeL.rotation.x = rig.kneeR.rotation.x = 2.3;
+                rig.torso.rotation.x = -0.02 + b * 0.015;
+                rig.shoulderL.rotation.set(-0.55, 0, 0.35);
+                rig.shoulderR.rotation.set(-0.55, 0, -0.35);
+                rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.35;
+                return 0.12 + b * 0.03;
+            }
+            case 'mic': {
+                // A microphone at the mouth, the other hand working the crowd
+                const g = Math.sin(t * 2.3);
+                rig.shoulderR.rotation.set(-0.95, 0, 0.35);
+                rig.elbowR.rotation.x = -2.25;
+                rig.shoulderL.rotation.set(-1.0 + g * 0.6, 0, -0.35 - g * 0.2);
+                rig.elbowL.rotation.x = -0.6 + g * 0.3;
+                rig.body.rotation.y = Math.sin(t * 0.6) * 0.35;
+                return Math.sin(t * 3.7) * 0.06;
+            }
+            case 'paint': {
+                // Brush up to the canvas, dab, step back and look
+                const d = Math.sin(t * 1.6);
+                rig.shoulderR.rotation.set(-1.45 + Math.sin(t * 7) * 0.08 * Math.max(0, d), 0, 0.15);
+                rig.elbowR.rotation.x = -0.5 + Math.min(0, d) * 0.6;
+                rig.shoulderL.rotation.set(-0.5, 0, -0.1);
+                rig.elbowL.rotation.x = -1.4;
+                rig.torso.rotation.x = 0.12 - Math.min(0, d) * 0.15;
+                return -0.05 + Math.min(0, d) * 0.1;
+            }
+            case 'detect': {
+                // Sweeping a metal detector low over the grass, side to side
+                const s = Math.sin(t * 1.4);
+                rig.shoulderR.rotation.set(-0.55, 0, 0.1);
+                rig.elbowR.rotation.x = -0.35;
+                rig.body.rotation.y = s * 0.5;
+                rig.torso.rotation.x = 0.3;
+                rig.shoulderL.rotation.set(-0.2, 0, -0.1);
+                rig.elbowL.rotation.x = -0.4;
+                return 0.55;
             }
             default:
                 return null;
@@ -1440,6 +2233,12 @@ export class SceneDirector {
             rig.elbowR.rotation.x = -0.35;
             rig.torso.rotation.x += 0.15;
             pitch += 0.2;
+        } else if (ai.overlay === 'carry') {
+            rig.shoulderL.rotation.set(-1, 0, -0.14);
+            rig.shoulderR.rotation.set(-1, 0, 0.14);
+            rig.elbowL.rotation.x = -0.95;
+            rig.elbowR.rotation.x = -0.95;
+            rig.torso.rotation.x -= 0.1;
         } else if (ai.overlay === 'rake') {
             const k = ai.pose === 'rake' ? Math.sin(t * 2.4) : 0;
             rig.shoulderL.rotation.set(-0.75 + k * 0.35, 0, -0.1);
@@ -1449,6 +2248,13 @@ export class SceneDirector {
         }
         if (ai.act && ai.pose !== 'sitGround') pitch += this._handGesture(ped, rig, t);
         if (ai.act && ai.act.role === 'pong') pitch += this._throwPose(ai.act, rig);
+        else if (ai.act && ai.act.role === 'toss' && !ai.act.kick) {
+            if (ai.act.catching) {
+                rig.shoulderL.rotation.set(-1.45, 0, -0.2);
+                rig.shoulderR.rotation.set(-1.45, 0, 0.2);
+                rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.45;
+            } else if (ai.act.throwT >= 0) pitch += this._throwPose(ai.act, rig);
+        }
         if (ai.carry && !ai.act && ai.pose === 'walk') {
             // A cup or cigarette held at chest height while walking
             rig.shoulderR.rotation.set(-0.35, 0, 0.12);

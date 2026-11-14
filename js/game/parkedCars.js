@@ -20,8 +20,10 @@ import { districtAt, districtProfile } from './districts.js';
 
 export const PARKED_CONFIG = Object.freeze({
     RADIUS: 150,
-    POOL: 64,
-    LOW_SPEC_POOL: 28,
+    POOL: 560,                 // a typical spot has ~320 stalls within RADIUS, a big lot far more (Walmart's has ~1100): at 200 it
+                               // was a fifth full however long you waited
+    LOW_SPEC_POOL: 72,
+    FILL_BUDGET: 30,           // stalls filled per check (all at once after a teleport)
     CHECK_INTERVAL: 0.5,
     HIDDEN_DIST: 110,          // closer than this, cars only appear / vanish outside the camera view
     TELEPORT_DIST: 120,
@@ -78,9 +80,48 @@ export class ParkedCars {
             return {
                 id, pts, cum, len: cum[n - 1],
                 cx: pts[Math.floor(n / 2) * 2], cz: pts[Math.floor(n / 2) * 2 + 1],
-                cars: [], timer: 0, leaving: null
+                cars: [], timer: 0, leaving: [],
+                windowS: Math.max(0, cum[n - 1] - 3)     // where the car at the front is served (placeWindows finds the real one)
             };
         }) : [];
+    }
+
+    /**
+     * Puts each lane's serving point where it passes the restaurant: OSM's drive-through ways carry on past the window
+     * to the exit, so "near the end" had the queue wrapped round the building, served at the exit. `rings` are the
+     * buildings' footprints ([[x, z], ...]); the window is the last point along the lane still running close along a wall.
+     */
+    placeWindows(rings) {
+        const near = [];
+        for (const lane of this.lanes) {
+            near.length = 0;
+            for (const r of rings) {
+                let mx = 0, mz = 0;
+                for (const [x, z] of r) { mx += x; mz += z; }
+                mx /= r.length; mz /= r.length;
+                if (Math.abs(mx - lane.cx) < 90 && Math.abs(mz - lane.cz) < 90) near.push(r);
+            }
+            if (!near.length) continue;
+            const ds = [];
+            let best = Infinity;
+            for (let s = 0; s <= lane.len; s += 0.5) {
+                const p = this._lanePoint(lane, s, _pt);
+                let d = Infinity;
+                for (const r of near) {
+                    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+                        const [ax, az] = r[j], [bx, bz] = r[i], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1;
+                        const t = Math.max(0, Math.min(1, ((p.x - ax) * ex + (p.z - az) * ez) / l2));
+                        d = Math.min(d, Math.hypot(p.x - ax - ex * t, p.z - az - ez * t));
+                    }
+                }
+                ds.push(d);
+                best = Math.min(best, d);
+            }
+            if (best > 9) continue;           // no building beside it: keep the default
+            let k = ds.length - 1;
+            while (k > 0 && ds[k] > best + 1.8) k--;       // the pickup window: the last of the lane that still runs along the wall
+            lane.windowS = Math.max(PARKED_CONFIG.DRIVE_THRU_GAP, Math.min(lane.len - 2, k * 0.5));
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -129,6 +170,7 @@ export class ParkedCars {
     _show(v, x, z, yaw) {
         v.position.set(x, 0, z);
         v.yaw = yaw;
+        if (v._followGround) v._followGround(0);   // on the terrain, leaning with it
         v._homeX = x;
         v._homeZ = z;
         if (this.list.indexOf(v) < 0) this.list.push(v);
@@ -179,8 +221,8 @@ export class ParkedCars {
         for (const lane of this.lanes) {
             for (const car of lane.cars) this._hide(car.v);
             lane.cars.length = 0;
-            if (lane.leaving) this._hide(lane.leaving.v);
-            lane.leaving = null;
+            for (const car of lane.leaving) this._hide(car.v);
+            lane.leaving.length = 0;
         }
         this._lastCenter = null;
         this._timer = 0;
@@ -233,7 +275,7 @@ export class ParkedCars {
             this._hide(v);
         }
         // Fill wanted stalls (out of sight, unless the player just arrived)
-        let budget = initial ? 999 : 6;
+        let budget = initial ? 999 : PARKED_CONFIG.FILL_BUDGET;
         for (const stall of want) {
             if (budget <= 0) break;
             if (this.active.has(stall)) continue;
@@ -289,6 +331,7 @@ export class ParkedCars {
         v.wheelRoll = (v.wheelRoll || 0) + moved / 0.32;
         v.position.set(p.x, 0, p.z);
         v.yaw = p.yaw;
+        if (v._followGround) v._followGround(0);
         v._homeX = p.x;
         v._homeZ = p.z;
     }
@@ -299,7 +342,7 @@ export class ParkedCars {
         for (const lane of this.lanes) {
             const inRange = Math.abs(lane.cx - c.x) < R && Math.abs(lane.cz - c.z) < R &&
                 (!this.streamer || this.streamer.contains(lane.cx, lane.cz));
-            if (!inRange && lane.cars.length === 0 && !lane.leaving) continue;
+            if (!inRange && lane.cars.length === 0 && !lane.leaving.length) continue;
             const prof = districtProfile(districtAt(lane.cx, lane.cz), ctx.night);
 
             // Cars the player messed with leave the queue
@@ -310,41 +353,52 @@ export class ParkedCars {
                     this._release(car.v);
                 }
             }
-            if (lane.leaving && (this._tampered(lane.leaving.v) || lane.leaving.v.driverGone)) {
-                this._release(lane.leaving.v);
-                lane.leaving = null;
+            for (let i = lane.leaving.length - 1; i >= 0; i--) {
+                const car = lane.leaving[i];
+                if (this._tampered(car.v) || car.v.driverGone) {
+                    lane.leaving.splice(i, 1);
+                    this._release(car.v);
+                }
             }
 
             if (!inRange) {
                 for (const car of lane.cars) this._hide(car.v);
                 lane.cars.length = 0;
-                if (lane.leaving) this._hide(lane.leaving.v);
-                lane.leaving = null;
+                for (const car of lane.leaving) this._hide(car.v);
+                lane.leaving.length = 0;
                 continue;
             }
 
             const gap = PARKED_CONFIG.DRIVE_THRU_GAP;
-            const windowS = lane.len - 3;
-            const slots = Math.max(0, Math.min(5, Math.floor((lane.len - 3) / gap)));
+            const windowS = lane.windowS;
+            const slots = Math.max(0, Math.min(5, Math.floor(windowS / gap) + 1));
             const wanted = prof.driveThru > 0 ? Math.min(slots, Math.round((1.5 + hash01(lane.id * 97 + Math.floor(Date.now() / 120000)) * 3) * prof.driveThru)) : 0;
 
             // Serve the car at the window, then it pulls away
             const front = lane.cars[0];
             if (front && Math.abs(front.s - windowS) < 0.05) {
+                if (lane.player) lane.timer = Math.min(lane.timer, 2.5);    // (you're in the line: driveThru.js sets it)
                 lane.timer -= dt;
-                if (lane.timer <= 0 && !lane.leaving) {
-                    lane.leaving = lane.cars.shift();
+                // served: it pulls away (unless the last one out is still right in front of the window)
+                const last = lane.leaving[lane.leaving.length - 1];
+                if (lane.timer <= 0 && (!last || last.s > windowS + gap)) {
+                    lane.leaving.push(lane.cars.shift());
                     lane.timer = PARKED_CONFIG.DRIVE_THRU_SERVE_MIN + Math.random() * (PARKED_CONFIG.DRIVE_THRU_SERVE_MAX - PARKED_CONFIG.DRIVE_THRU_SERVE_MIN);
                 }
             }
-            if (lane.leaving) {
-                const car = lane.leaving;
-                car.s = Math.min(lane.len, car.s + 3.5 * dt);
+            // The served cars drive out to the exit (one behind another) and are gone once nobody is watching
+            for (let i = 0; i < lane.leaving.length; i++) {
+                const car = lane.leaving[i];
+                const stop = lane.len - i * gap;
+                car.s = Math.min(stop, car.s + 4 * dt);
                 this._placeOnLane(lane, car);
-                // Gone once it has reached the exit and nobody is watching
-                if (car.s >= lane.len && this._hidden(car.v.position.x, car.v.position.z, ctx)) {
+                // (with you in the line it's taken away at the exit, out of your way, unless it's right in front of you)
+                const goneOk = this._hidden(car.v.position.x, car.v.position.z, ctx) ||
+                    (lane.player && Math.hypot(car.v.position.x - c.x, car.v.position.z - c.z) > 14);
+                if (i === 0 && car.s >= lane.len - 0.01 && goneOk) {
                     this._hide(car.v);
-                    lane.leaving = null;
+                    lane.leaving.shift();
+                    i--;
                 }
             }
             // Everyone else moves up
@@ -357,7 +411,7 @@ export class ParkedCars {
                 }
             }
             // Someone new joins at the back (out of sight)
-            if (lane.cars.length < wanted) {
+            if (lane.cars.length < wanted && !lane.player) {
                 const s = Math.max(0, windowS - lane.cars.length * gap);
                 const p = this._lanePoint(lane, s, _pt);
                 if (!this._lastCenter || this._hidden(p.x, p.z, ctx)) {
@@ -379,7 +433,7 @@ export class ParkedCars {
 
     getStats() {
         let queued = 0;
-        for (const l of this.lanes) queued += l.cars.length + (l.leaving ? 1 : 0);
+        for (const l of this.lanes) queued += l.cars.length + l.leaving.length;
         return { parked: this.active.size, driveThru: queued, pool: this.created, released: this.released };
     }
 }

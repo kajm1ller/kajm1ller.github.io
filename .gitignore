@@ -11,3 +11,7 @@ mapedit-backup/
 # media references
 
 *.mp4
+0
+
+# the phone Camera app's videos (server.js /api/vlog-save)
+recordings/

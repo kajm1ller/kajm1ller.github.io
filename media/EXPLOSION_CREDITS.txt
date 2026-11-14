@@ -1,0 +1,4 @@
+media/explosion.mp3: "Chunky Explosion" by joth, CC0 1.0 (public domain,
+https://creativecommons.org/publicdomain/zero/1.0/)
+https://opengameart.org/content/chunky-explosion (OpenGameArt comment/59566)
+Leading silence trimmed, loudness-levelled (-16 LUFS), faded out at 5.5 s.

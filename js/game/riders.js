@@ -126,32 +126,38 @@ export class CarRiders {
     update(dt) {
         this.time += dt;
         for (const e of this.map.values()) {
-            const car = e.car;
-            if (!car || e.hidden) {
+            if (!e.car || e.hidden) {
                 e.mesh.position.set(0, -500, 0);          // out of sight (the renderer still walks every rig)
                 continue;
             }
-            const model = car.modelId || 'civic';
-            const s = seatLocal(model, e.seat);
-            seatWorld(model, e.seat, car.position, car.yaw || 0, this._v);
-            e.mesh.position.set(this._v.x, (car.position.y || 0), this._v.z);
-            e.mesh.rotation.set(0, (car.yaw || 0) + Math.PI, 0);
-            const rig = e.mesh.userData.rig;
-            if (rig) {
-                // Heads stay under the roof: sit lower first, then squash a little if that isn't enough
-                if (e.baseScale === undefined) e.baseScale = e.mesh.scale.y || 1;
-                const c = cabinShape(model);
-                const room = c.roof - HEAD_CLEARANCE;
-                let seatH = s.y;
-                let k = e.baseScale;
-                if (seatH + SEATED_TOP * k + 0.06 > room) {
-                    seatH = Math.max(c.floor + 0.12, room - 0.06 - SEATED_TOP * k);
-                    const left = room - (seatH + 0.06);
-                    if (left < SEATED_TOP * k) k = Math.max(e.baseScale * 0.7, left / SEATED_TOP);
-                }
-                if (e.mesh.scale.y !== k) e.mesh.scale.y = k;
-                poseSeated(rig, seatH, k, e.kind, this.time + e.seed, e.look);
-            }
+            seatRider(e, e.car, e.seat, e.kind === 'drive' && e.car.yellUntil > this.time ? 'yell' : e.kind, this.time + e.seed, e.look);
         }
     }
 }
+
+/**
+ * Sits a rig `{ mesh, rig? }` in `seat` of `car` ({ position, yaw, modelId }) in pose `kind` (avatarPose.js poseSeated).
+ * Heads stay under the roof: sat lower first, then squashed a little if that isn't enough (the rig's own scale is kept in `e.baseScale`).
+ */
+export function seatRider(e, car, seat, kind = 'ride', t = 0, look = 0) {
+    const model = car.modelId || 'civic';
+    const s = seatLocal(model, seat);
+    const v = seatWorld(model, seat, car.position, car.yaw || 0, _seatV);
+    e.mesh.position.set(v.x, (car.position.y || 0), v.z);
+    e.mesh.rotation.set(0, (car.yaw || 0) + Math.PI, 0);
+    const rig = e.rig || e.mesh.userData.rig;
+    if (!rig) return;
+    if (e.baseScale === undefined) e.baseScale = e.mesh.scale.y || 1;
+    const c = cabinShape(model);
+    const room = c.roof - HEAD_CLEARANCE;
+    let seatH = s.y;
+    let k = e.baseScale;
+    if (seatH + SEATED_TOP * k + 0.06 > room) {
+        seatH = Math.max(c.floor + 0.12, room - 0.06 - SEATED_TOP * k);
+        const left = room - (seatH + 0.06);
+        if (left < SEATED_TOP * k) k = Math.max(e.baseScale * 0.7, left / SEATED_TOP);
+    }
+    if (e.mesh.scale.y !== k) e.mesh.scale.y = k;
+    poseSeated(rig, seatH, k, kind, t, look);
+}
+const _seatV = new THREE.Vector3();

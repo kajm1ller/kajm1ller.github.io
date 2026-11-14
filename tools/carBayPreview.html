@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Car bay preview</title>
+<style>html, body { margin: 0; height: 100%; background: #9fb6c9; overflow: hidden; font: 13px Arial, sans-serif; } #note { position: absolute; left: 8px; bottom: 8px; color: #fff; text-shadow: 0 1px 2px #000; }</style>
+<script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="note"></div>
+<script type="module">
+    // ?model=civic&view=bay|under|side&hood=1&wear=0.5&strip=slot,slot (removed first)
+    import * as THREE from 'three';
+    import { Vehicle } from '../js/game/vehicle.js';
+    import { CarBuild } from '../js/game/carSim.js';
+    import { CarBay } from '../js/game/carBay.js';
+    const Q = new URLSearchParams(location.search);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.localClippingEnabled = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    document.body.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9fb6c9);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x556070, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(3, 6, -2); scene.add(sun);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshLambertMaterial({ color: 0x8c8c88 })); floor.rotation.x = -Math.PI / 2; scene.add(floor);
+    const model = Q.get('model') || 'civic';
+    const v = new Vehicle('prev', 0, 0, 0, 0x2266aa, false, model);
+    const mesh = v.getMesh(); scene.add(mesh);
+    const build = new CarBuild(model, { wear: +(Q.get('wear') || 0), seed: 3 });
+    for (const s of (Q.get('strip') || '').split(',').filter(Boolean)) { const i = build.parts[s]; if (i) { i.bolts = 0; build.parts[s] = null; build._changed(); } }
+    const bay = new CarBay(v, build);
+    const view = Q.get('view') || 'bay';
+    let lift = 0;
+    if (view === 'under') lift = 1.7;
+    mesh.position.y = lift;
+    bay.setHood(Q.get('hood') === '0' ? 0 : 1);
+    const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.02, 200);
+    const B = build.platform.bay;
+    if (view === 'bay') { cam.position.set(1.1, 1.75, B.z0 - 0.9); cam.lookAt(0, 0.5, (B.z0 + B.z1) / 2); }
+    else if (view === 'under') { cam.position.set(1.2, 0.5, 1.2); cam.lookAt(0, lift, -0.3); }
+    else { cam.position.set(4.5, 1.8, -3); cam.lookAt(0, 0.6, 0); }
+    if (Q.get('cam')) { const c = Q.get('cam').split(',').map(Number); cam.position.set(...c); }
+    if (Q.get('look')) { const c = Q.get('look').split(',').map(Number); cam.lookAt(...c); }
+    bay.updateClip();
+    renderer.render(scene, cam);
+    document.getElementById('note').textContent = `${model}: ${build.platform.family} ${build.platform.layout}, bay ${(B.z1 - B.z0).toFixed(2)} m, ${bay.slots.size} parts`;
+    window.__READY__ = true;
+</script>
+</body>
+</html>

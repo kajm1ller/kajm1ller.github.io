@@ -20,6 +20,7 @@
  */
 
 import * as THREE from 'three';
+import { PLATE, getPlateMaterial, plateGeometry, randomPlateIndex } from './licensePlates.js';
 
 // ================================================================================================
 // Catalog
@@ -253,8 +254,522 @@ const MODEL_LIST = [
         engine: Object.assign({}, STD_ENGINE, { redline: 6500, sound: 'i4soft' }),
         interior: 'taxi',
         palette: [0xf2c200]
+    },
+    {
+        id: 'wagon',
+        name: 'Aurora Estate',
+        description: 'Long-roof family wagon. Room for the dog and the dog\'s friends.',
+        weight: 4,
+        length: 4.8, width: 2.2, ground: 0.22,
+        nose: [[-2.32, 0.24], [-2.39, 0.36], [-2.41, 0.52], [-2.37, 0.66], [-2.24, 0.76], [-1.9, 0.82], [-1.6, 0.87]],
+        tail: [[2.28, 0.94], [2.38, 0.82], [2.41, 0.6], [2.39, 0.38], [2.32, 0.24]],
+        cabin: { front: -1.45, rear: 2.2, belt: 0.92, roof: 1.48, halfW: 0.96, rakeF: 0.55, rakeR: 0.12, tumble: 0.12, seatZ: -0.05, rearSeats: true },
+        wheels: { radius: 0.35, width: 0.25, front: -1.4, rear: 1.45, track: 1.0, rim: 0xb9bec4 },
+        lights: {
+            head: { y: 0.66, h: 0.13, w: 0.46, x: 0.68, shape: 'swept' },
+            tail: { y: 0.8, h: 0.3, w: 0.16, x: 0.85, shape: 'tall' },
+            grille: { y: 0.55, h: 0.16, w: 0.85 },
+            bumperF: { y: 0.36, h: 0.2 }, bumperR: { y: 0.38, h: 0.2 },
+            exhaust: { count: 1, x: 0.6, r: 0.05 }
+        },
+        extras: ['roofRack'],
+        physics: { maxForwardSpeed: 27.0, baseAccel: 8.8, dragCoeff: 0.004 },
+        engine: Object.assign({}, STD_ENGINE, { sound: 'i4' }),
+        interior: 'wagon',
+        palette: [0x3a5a40, 0x8b2e2e, 0xc8ccd2, 0x1f3a5f, 0xb7a68b, 0x2b2f36]
+    },
+    {
+        id: 'roadster',
+        name: 'Brisa Spyder',
+        description: 'Tiny two-seat roadster. Light, eager and all about the corners.',
+        weight: 2,
+        length: 3.9, width: 2.0, ground: 0.16,
+        nose: [[-1.88, 0.18], [-1.95, 0.3], [-1.96, 0.44], [-1.86, 0.56], [-1.5, 0.64], [-0.9, 0.72], [-0.6, 0.76]],
+        tail: [[1.1, 0.8], [1.6, 0.8], [1.85, 0.76], [1.95, 0.62], [1.95, 0.4], [1.88, 0.2]],
+        cabin: { front: -0.55, rear: 0.95, belt: 0.8, roof: 1.17, halfW: 0.85, rakeF: 0.5, rakeR: 0.4, tumble: 0.15, seatZ: 0.45, floorDrop: 0.6, rearSeats: false },
+        wheels: { radius: 0.31, width: 0.24, front: -1.2, rear: 1.15, track: 0.9, rim: 0xc0c4c8 },
+        lights: {
+            head: { y: 0.54, h: 0.12, w: 0.36, x: 0.6, shape: 'round2' },
+            tail: { y: 0.66, h: 0.1, w: 0.4, x: 0.62, shape: 'wrap' },
+            grille: { y: 0.38, h: 0.12, w: 0.6 },
+            bumperF: { y: 0.26, h: 0.12 }, bumperR: { y: 0.3, h: 0.14 },
+            exhaust: { count: 2, x: 0.4, r: 0.045 }
+        },
+        extras: ['lip'],
+        physics: { maxForwardSpeed: 33.0, baseAccel: 12.0, normalGrip: 42.0, maxSteerAngle: 0.58, steerSpeed: 5.5 },
+        engine: Object.assign({}, STD_ENGINE, { redline: 7600, sound: 'i4' }),
+        interior: 'roadster',
+        palette: [0xc1121f, 0xf2f2f2, 0x0f2f6e, 0x1d6b4a, 0xf5c542, 0x111111]
+    },
+    {
+        id: 'supercar',
+        name: 'Vortice V12',
+        description: 'Mid-engined V12 supercar. Absurdly fast, absurdly low.',
+        weight: 1,
+        length: 4.7, width: 2.4, ground: 0.12,
+        nose: [[-2.28, 0.14], [-2.35, 0.24], [-2.34, 0.36], [-2.2, 0.46], [-1.8, 0.54], [-1.2, 0.62], [-0.9, 0.68]],
+        tail: [[1.1, 0.74], [1.7, 0.76], [2.15, 0.76], [2.33, 0.7], [2.35, 0.5], [2.3, 0.3], [2.25, 0.14]],
+        cabin: { front: -0.85, rear: 1.0, belt: 0.72, roof: 1.1, halfW: 0.9, rakeF: 0.7, rakeR: 0.5, tumble: 0.2, seatZ: 0.38, floorDrop: 0.6, rearSeats: false },
+        wheels: { radius: 0.36, width: 0.34, front: -1.4, rear: 1.4, track: 1.06, rim: 0x1c1c1e },
+        lights: {
+            head: { y: 0.48, h: 0.06, w: 0.52, x: 0.76, shape: 'slim' },
+            tail: { y: 0.62, h: 0.06, w: 2.0, x: 0, shape: 'bar' },
+            grille: { y: 0.28, h: 0.14, w: 1.4 },
+            bumperF: { y: 0.2, h: 0.1 }, bumperR: { y: 0.24, h: 0.14 },
+            exhaust: { count: 2, x: 0.3, r: 0.06 }
+        },
+        extras: ['spoiler', 'diffuser', 'lip', 'skirts'],
+        physics: {
+            maxForwardSpeed: 44.0, baseAccel: 17.0, brakeDecel: 22.0, normalGrip: 48.0, handbrakeGrip: 2.0,
+            maxSteerAngle: 0.5, steerSpeed: 6.0, steerCenterSpeed: 7.5, dragCoeff: 0.0024
+        },
+        engine: { cyl: 12, idle: 1000, redline: 8800, gears: [0.15, 0.27, 0.4, 0.54, 0.7, 0.85, 1.0], sound: 'v12' },
+        interior: 'supercar',
+        palette: [0xff7a00, 0xf5c542, 0x7ac143, 0x111111, 0xf2f2f2, 0xc1121f]
+    },
+    {
+        id: 'luxury',
+        name: 'Regent Saloon',
+        description: 'Long-wheelbase luxury saloon. Wood, leather and silence.',
+        weight: 2,
+        length: 5.4, width: 2.35, ground: 0.24,
+        nose: [[-2.62, 0.26], [-2.7, 0.42], [-2.71, 0.66], [-2.64, 0.82], [-2.35, 0.9], [-1.8, 0.96], [-1.5, 1.0]],
+        tail: [[1.75, 1.04], [2.45, 1.04], [2.66, 0.98], [2.7, 0.82], [2.7, 0.5], [2.62, 0.26]],
+        cabin: { front: -1.4, rear: 1.6, belt: 1.02, roof: 1.55, halfW: 1.0, rakeF: 0.5, rakeR: 0.5, tumble: 0.12, seatZ: 0.0, rearSeats: true },
+        wheels: { radius: 0.38, width: 0.27, front: -1.65, rear: 1.7, track: 1.04, rim: 0xd8dce0 },
+        lights: {
+            head: { y: 0.78, h: 0.13, w: 0.5, x: 0.74, shape: 'swept' },
+            tail: { y: 0.9, h: 0.12, w: 0.6, x: 0.72, shape: 'wrap' },
+            grille: { y: 0.68, h: 0.3, w: 0.9, chrome: true },
+            bumperF: { y: 0.4, h: 0.22, chrome: true }, bumperR: { y: 0.44, h: 0.22, chrome: true },
+            exhaust: { count: 2, x: 0.65, r: 0.055 }
+        },
+        extras: ['skirts'],
+        physics: { maxForwardSpeed: 32.0, baseAccel: 10.5, brakeDecel: 15.0, normalGrip: 30.0, maxSteerAngle: 0.48, steerSpeed: 3.8, dragCoeff: 0.004 },
+        engine: { cyl: 8, idle: 600, redline: 6200, gears: [0.18, 0.32, 0.48, 0.64, 0.82, 1.0], sound: 'v8cruiser' },
+        interior: 'luxury',
+        palette: [0x0b0b0c, 0x2b2f36, 0xf2f2f2, 0x3a2a20, 0x1a2a40, 0x6b6e70]
+    },
+    {
+        id: 'crossover',
+        name: 'Trailfox',
+        description: 'Compact crossover. Sits a bit high, does everything fine.',
+        weight: 5,
+        length: 4.5, width: 2.2, ground: 0.34,
+        nose: [[-2.16, 0.36], [-2.24, 0.5], [-2.26, 0.74], [-2.2, 0.9], [-2.0, 1.0], [-1.6, 1.08], [-1.3, 1.12]],
+        tail: [[2.05, 1.16], [2.2, 1.08], [2.25, 0.86], [2.24, 0.55], [2.16, 0.36]],
+        cabin: { front: -1.2, rear: 1.95, belt: 1.16, roof: 1.72, halfW: 0.97, rakeF: 0.55, rakeR: 0.3, tumble: 0.12, seatZ: 0.08, rearSeats: true },
+        wheels: { radius: 0.38, width: 0.27, front: -1.35, rear: 1.35, track: 1.0, rim: 0x9aa0a6 },
+        lights: {
+            head: { y: 0.9, h: 0.12, w: 0.48, x: 0.7, shape: 'swept' },
+            tail: { y: 1.0, h: 0.12, w: 0.5, x: 0.72, shape: 'wrap' },
+            grille: { y: 0.78, h: 0.2, w: 0.9 },
+            bumperF: { y: 0.52, h: 0.24 }, bumperR: { y: 0.54, h: 0.22 },
+            exhaust: { count: 1, x: 0.6, r: 0.05 }
+        },
+        extras: ['cladding', 'skirts'],
+        physics: { maxForwardSpeed: 28.0, baseAccel: 9.0, normalGrip: 33.0, dragCoeff: 0.0042 },
+        engine: Object.assign({}, STD_ENGINE, { redline: 6500, sound: 'i4' }),
+        interior: 'crossover',
+        palette: [0x3e8ed0, 0xf2f2f2, 0x6d6f73, 0x8b2e2e, 0x2b2f36, 0xd9c7a0, 0x4a6b3a]
+    },
+    {
+        id: 'minivan',
+        name: 'Familia',
+        description: 'Seven-seat minivan. Sliding doors, cupholders, no shame.',
+        weight: 4,
+        length: 5.1, width: 2.25, ground: 0.26,
+        nose: [[-2.46, 0.28], [-2.54, 0.44], [-2.55, 0.7], [-2.47, 0.86], [-2.2, 0.98], [-1.95, 1.04]],
+        tail: [[2.48, 1.08], [2.54, 0.86], [2.55, 0.55], [2.46, 0.28]],
+        cabin: { front: -1.85, rear: 2.42, belt: 1.08, roof: 1.86, halfW: 1.02, rakeF: 0.78, rakeR: 0.15, tumble: 0.1, seatZ: -0.25, rearSeats: true },
+        wheels: { radius: 0.36, width: 0.25, front: -1.6, rear: 1.6, track: 1.0, rim: 0x9aa0a6 },
+        lights: {
+            head: { y: 0.82, h: 0.14, w: 0.5, x: 0.72, shape: 'swept' },
+            tail: { y: 1.05, h: 0.45, w: 0.14, x: 0.95, shape: 'tall' },
+            grille: { y: 0.66, h: 0.18, w: 0.9 },
+            bumperF: { y: 0.44, h: 0.24 }, bumperR: { y: 0.44, h: 0.24 },
+            exhaust: { count: 1, x: -0.6, r: 0.05 }
+        },
+        extras: ['slideTrack'],
+        physics: { maxForwardSpeed: 26.0, baseAccel: 8.0, normalGrip: 31.0, maxSteerAngle: 0.52, steerSpeed: 3.9, dragCoeff: 0.005 },
+        engine: { cyl: 6, idle: 700, redline: 6200, gears: [0.2, 0.36, 0.52, 0.7, 0.86, 1.0], sound: 'v6' },
+        interior: 'minivan',
+        palette: [0x6d6f73, 0xf2f2f2, 0x1f3a5f, 0x5b0f12, 0xb7a68b, 0x2b2f36]
+    },
+    {
+        id: 'offroader',
+        name: 'Bulldog 4x4',
+        description: 'Boxy off-roader on big tyres. Climbs anything, corners like a fridge.',
+        weight: 3,
+        length: 4.3, width: 2.2, ground: 0.5,
+        nose: [[-2.05, 0.52], [-2.15, 0.64], [-2.15, 1.1], [-2.1, 1.18], [-1.5, 1.22], [-1.05, 1.26]],
+        tail: [[2.05, 1.28], [2.15, 1.24], [2.15, 0.64], [2.05, 0.52]],
+        cabin: { front: -1.0, rear: 1.95, belt: 1.28, roof: 1.98, halfW: 0.98, rakeF: 0.22, rakeR: 0.02, tumble: 0.04, seatZ: 0.15, rearSeats: true },
+        wheels: { radius: 0.46, width: 0.33, front: -1.4, rear: 1.35, track: 1.0, rim: 0x2a2c30 },
+        lights: {
+            head: { y: 1.0, h: 0.2, w: 0.4, x: 0.7, shape: 'round2' },
+            tail: { y: 1.0, h: 0.26, w: 0.12, x: 0.98, shape: 'tall' },
+            grille: { y: 0.98, h: 0.3, w: 0.9 },
+            bumperF: { y: 0.6, h: 0.2 }, bumperR: { y: 0.6, h: 0.2 },
+            exhaust: { count: 1, x: 0.7, r: 0.055, side: true }
+        },
+        extras: ['flares', 'roofRack', 'towHitch', 'sideSteps'],
+        physics: { maxForwardSpeed: 25.0, baseAccel: 8.5, brakeDecel: 13.0, normalGrip: 27.0, handbrakeGrip: 2.8, maxSteerAngle: 0.52, steerSpeed: 3.6, dragCoeff: 0.006 },
+        engine: { cyl: 6, idle: 750, redline: 5800, gears: [0.22, 0.4, 0.58, 0.78, 1.0], sound: 'v6' },
+        interior: 'offroad',
+        palette: [0x4b5320, 0xd17a22, 0xf2f2f2, 0x111111, 0x7a1f1f, 0xb7a68b]
+    },
+    {
+        id: 'micro',
+        name: 'Pip',
+        description: 'Two-seat city micro car. Parks anywhere, scared of everything.',
+        weight: 2,
+        length: 2.9, width: 1.8, ground: 0.2,
+        nose: [[-1.4, 0.22], [-1.46, 0.36], [-1.46, 0.56], [-1.4, 0.7], [-1.2, 0.8], [-1.0, 0.86]],
+        tail: [[1.25, 0.9], [1.42, 0.8], [1.46, 0.58], [1.44, 0.38], [1.4, 0.22]],
+        cabin: { front: -0.95, rear: 1.15, belt: 0.9, roof: 1.55, halfW: 0.8, rakeF: 0.6, rakeR: 0.1, tumble: 0.1, seatZ: 0.25, rearSeats: false },
+        wheels: { radius: 0.28, width: 0.18, front: -0.95, rear: 0.95, track: 0.78, rim: 0xf2f2f2 },
+        lights: {
+            head: { y: 0.64, h: 0.14, w: 0.3, x: 0.5, shape: 'round2' },
+            tail: { y: 0.72, h: 0.22, w: 0.12, x: 0.65, shape: 'tall' },
+            grille: { y: 0.5, h: 0.1, w: 0.5 },
+            bumperF: { y: 0.34, h: 0.18 }, bumperR: { y: 0.36, h: 0.18 },
+            exhaust: { count: 1, x: -0.4, r: 0.035 }
+        },
+        extras: [],
+        physics: { maxForwardSpeed: 22.0, baseAccel: 8.0, normalGrip: 36.0, maxSteerAngle: 0.65, steerSpeed: 5.4, dragCoeff: 0.005 },
+        engine: { cyl: 3, idle: 900, redline: 6200, gears: [0.25, 0.45, 0.7, 1.0], sound: 'i3' },
+        interior: 'micro',
+        palette: [0xff9ab8, 0x8fd3c8, 0xf6c445, 0xf2f2f2, 0xa3c45a, 0xe94f37]
+    },
+    {
+        id: 'ev',
+        name: 'Ion S',
+        description: 'Electric liftback. Silent, smooth and shockingly quick off the line.',
+        weight: 3,
+        length: 4.8, width: 2.25, ground: 0.16,
+        nose: [[-2.3, 0.2], [-2.38, 0.32], [-2.4, 0.46], [-2.33, 0.6], [-2.1, 0.7], [-1.7, 0.78], [-1.4, 0.84]],
+        tail: [[1.6, 0.92], [2.1, 0.92], [2.33, 0.86], [2.4, 0.7], [2.38, 0.42], [2.3, 0.2]],
+        cabin: { front: -1.3, rear: 1.5, belt: 0.9, roof: 1.42, halfW: 0.96, rakeF: 0.7, rakeR: 0.75, tumble: 0.14, seatZ: 0.02, rearSeats: true },
+        wheels: { radius: 0.36, width: 0.26, front: -1.45, rear: 1.45, track: 1.02, rim: 0x8a9096 },
+        lights: {
+            head: { y: 0.6, h: 0.06, w: 0.5, x: 0.72, shape: 'slim' },
+            tail: { y: 0.82, h: 0.06, w: 1.9, x: 0, shape: 'bar' },
+            grille: { y: 0.4, h: 0.06, w: 0.6 },
+            bumperF: { y: 0.3, h: 0.16 }, bumperR: { y: 0.34, h: 0.18 }
+        },
+        extras: ['lip'],
+        physics: { maxForwardSpeed: 34.0, baseAccel: 15.0, brakeDecel: 18.0, normalGrip: 38.0, dragCoeff: 0.0026 },
+        engine: { cyl: 4, idle: 800, redline: 9000, gears: [0.3, 0.6, 1.0], sound: 'electric' },
+        interior: 'ev',
+        palette: [0xf2f2f2, 0x111111, 0xc81d25, 0x1d4ed8, 0x8a9096, 0x2b2f36]
+    },
+    {
+        id: 'hothatch',
+        name: 'Volta R',
+        description: 'Turbo hot hatch. The city hatchback after a gym membership.',
+        weight: 2,
+        length: 4.1, width: 2.15, ground: 0.18,
+        nose: [[-1.98, 0.2], [-2.05, 0.32], [-2.05, 0.52], [-1.97, 0.66], [-1.75, 0.76], [-1.4, 0.84]],
+        tail: [[1.82, 0.88], [1.98, 0.8], [2.05, 0.6], [2.04, 0.36], [1.98, 0.2]],
+        cabin: { front: -1.25, rear: 1.7, belt: 0.88, roof: 1.42, halfW: 0.92, rakeF: 0.6, rakeR: 0.28, tumble: 0.14, seatZ: 0.15, floorDrop: 0.58, rearSeats: true },
+        wheels: { radius: 0.34, width: 0.27, front: -1.28, rear: 1.25, track: 1.0, rim: 0x2b2d31 },
+        lights: {
+            head: { y: 0.62, h: 0.1, w: 0.44, x: 0.66, shape: 'swept' },
+            tail: { y: 0.74, h: 0.22, w: 0.16, x: 0.82, shape: 'tall' },
+            grille: { y: 0.44, h: 0.16, w: 0.9 },
+            bumperF: { y: 0.3, h: 0.18 }, bumperR: { y: 0.32, h: 0.2 },
+            exhaust: { count: 2, x: 0.2, r: 0.05 }
+        },
+        extras: ['roofSpoilerSmall', 'lip', 'skirts', 'diffuser'],
+        physics: { maxForwardSpeed: 34.0, baseAccel: 13.0, brakeDecel: 19.0, normalGrip: 45.0, handbrakeGrip: 2.1, maxSteerAngle: 0.58, steerSpeed: 5.8 },
+        engine: { cyl: 4, idle: 900, redline: 7200, gears: [0.18, 0.32, 0.47, 0.62, 0.8, 1.0], sound: 'turbo6' },
+        interior: 'hothatch',
+        palette: [0xc81d25, 0xf2f2f2, 0x111111, 0x1d4ed8, 0x8a9096]
+    },
+    {
+        id: 'classic',
+        name: 'Bellaire \'57',
+        description: 'Fifties cruiser with tail fins and chrome everywhere. Floats over bumps.',
+        weight: 2,
+        length: 5.2, width: 2.3, ground: 0.26,
+        nose: [[-2.52, 0.28], [-2.6, 0.42], [-2.6, 0.7], [-2.54, 0.84], [-2.2, 0.9], [-1.6, 0.94], [-1.2, 0.96]],
+        tail: [[1.45, 1.0], [2.1, 1.02], [2.5, 1.06], [2.58, 0.92], [2.6, 0.62], [2.58, 0.42], [2.52, 0.28]],
+        cabin: { front: -1.1, rear: 1.3, belt: 0.98, roof: 1.5, halfW: 0.98, rakeF: 0.4, rakeR: 0.45, tumble: 0.1, seatZ: 0.05, rearSeats: true },
+        wheels: { radius: 0.37, width: 0.24, front: -1.55, rear: 1.55, track: 1.0, rim: 0xe8e8e8 },
+        lights: {
+            head: { y: 0.72, h: 0.16, w: 0.44, x: 0.72, shape: 'round2' },
+            tail: { y: 0.86, h: 0.12, w: 0.4, x: 0.76, shape: 'triple' },
+            grille: { y: 0.6, h: 0.26, w: 1.4, chrome: true },
+            bumperF: { y: 0.38, h: 0.2, chrome: true }, bumperR: { y: 0.42, h: 0.2, chrome: true },
+            exhaust: { count: 2, x: 0.6, r: 0.055 }
+        },
+        extras: [],
+        physics: { maxForwardSpeed: 30.0, baseAccel: 9.5, brakeDecel: 12.0, normalGrip: 26.0, handbrakeGrip: 2.0, maxSteerAngle: 0.5, steerSpeed: 3.4, dragCoeff: 0.0048 },
+        engine: { cyl: 8, idle: 600, redline: 5200, gears: [0.28, 0.5, 0.75, 1.0], sound: 'v8cruiser' },
+        interior: 'classic',
+        palette: [0x7fc8c0, 0xf2e3c6, 0xd94f4f, 0xf4a6b8, 0x5d8aa8, 0x2b2f36]
+    },
+    {
+        id: 'rally',
+        name: 'Kaze Rally',
+        description: 'Gravel-stage rally hatch. Turbo, four-wheel drive attitude, gold wheels.',
+        weight: 1,
+        length: 4.3, width: 2.2, ground: 0.26,
+        nose: [[-2.08, 0.28], [-2.15, 0.4], [-2.15, 0.6], [-2.06, 0.74], [-1.8, 0.84], [-1.45, 0.9]],
+        tail: [[1.88, 0.94], [2.08, 0.86], [2.15, 0.64], [2.14, 0.4], [2.08, 0.28]],
+        cabin: { front: -1.3, rear: 1.75, belt: 0.94, roof: 1.48, halfW: 0.93, rakeF: 0.58, rakeR: 0.3, tumble: 0.14, seatZ: 0.12, floorDrop: 0.56, rearSeats: true },
+        wheels: { radius: 0.35, width: 0.27, front: -1.35, rear: 1.3, track: 1.0, rim: 0xd4a017 },
+        lights: {
+            head: { y: 0.7, h: 0.14, w: 0.4, x: 0.66, shape: 'round2' },
+            tail: { y: 0.8, h: 0.22, w: 0.16, x: 0.82, shape: 'tall' },
+            grille: { y: 0.56, h: 0.18, w: 0.9 },
+            bumperF: { y: 0.38, h: 0.2 }, bumperR: { y: 0.4, h: 0.2 },
+            exhaust: { count: 1, x: 0.6, r: 0.06 }
+        },
+        extras: ['spoiler', 'hoodScoop', 'flares', 'skirts'],
+        physics: { maxForwardSpeed: 33.0, baseAccel: 12.5, brakeDecel: 18.0, normalGrip: 40.0, handbrakeGrip: 1.8, maxSteerAngle: 0.6, steerSpeed: 6.0 },
+        engine: { cyl: 4, idle: 1000, redline: 7500, gears: [0.18, 0.32, 0.47, 0.62, 0.8, 1.0], sound: 'turbo6' },
+        interior: 'rally',
+        palette: [0x1d4ed8, 0xf2f2f2, 0x111111, 0xc81d25]
+    },
+    {
+        id: 'gt',
+        name: 'Marquis GT',
+        description: 'Long-bonnet V12 grand tourer. Fast across a continent, in leather.',
+        weight: 1,
+        length: 4.9, width: 2.3, ground: 0.18,
+        nose: [[-2.38, 0.2], [-2.45, 0.32], [-2.46, 0.5], [-2.36, 0.62], [-1.9, 0.7], [-1.0, 0.76], [-0.6, 0.8]],
+        tail: [[1.65, 0.84], [2.1, 0.86], [2.38, 0.8], [2.45, 0.64], [2.45, 0.42], [2.38, 0.22]],
+        cabin: { front: -0.5, rear: 1.5, belt: 0.82, roof: 1.24, halfW: 0.9, rakeF: 0.62, rakeR: 0.7, tumble: 0.16, seatZ: 0.55, floorDrop: 0.62, rearSeats: false },
+        wheels: { radius: 0.37, width: 0.3, front: -1.55, rear: 1.45, track: 1.04, rim: 0x9aa0a6 },
+        lights: {
+            head: { y: 0.58, h: 0.08, w: 0.5, x: 0.74, shape: 'swept' },
+            tail: { y: 0.72, h: 0.1, w: 0.56, x: 0.7, shape: 'wrap' },
+            grille: { y: 0.38, h: 0.18, w: 1.0, chrome: true },
+            bumperF: { y: 0.26, h: 0.12 }, bumperR: { y: 0.3, h: 0.16 },
+            exhaust: { count: 4, x: 0.55, r: 0.05 }
+        },
+        extras: ['lip', 'ducktail', 'skirts'],
+        physics: { maxForwardSpeed: 40.0, baseAccel: 14.5, brakeDecel: 20.0, normalGrip: 42.0, handbrakeGrip: 2.2, maxSteerAngle: 0.5, steerSpeed: 5.0, dragCoeff: 0.0026 },
+        engine: { cyl: 12, idle: 800, redline: 7400, gears: [0.17, 0.3, 0.44, 0.6, 0.78, 1.0], sound: 'v12' },
+        interior: 'gt',
+        palette: [0x1b3b2b, 0x6b6e70, 0x0f2f6e, 0x5b0f12, 0xd8d8d8, 0x111111]
+    },
+    {
+        id: 'minitruck',
+        name: 'Scout Pickup',
+        description: 'Compact single-cab pickup. Small bed, honest four-cylinder.',
+        weight: 3,
+        length: 4.9, width: 2.15, ground: 0.36,
+        nose: [[-2.36, 0.38], [-2.44, 0.52], [-2.45, 0.84], [-2.38, 0.98], [-2.1, 1.04], [-1.5, 1.08], [-1.1, 1.1]],
+        tail: [[0.95, 1.1], [2.42, 1.1], [2.45, 0.86], [2.44, 0.52], [2.36, 0.38]],
+        cabin: { front: -1.0, rear: 0.85, belt: 1.1, roof: 1.72, halfW: 0.98, rakeF: 0.45, rakeR: 0.03, tumble: 0.08, seatZ: 0.25, rearSeats: false },
+        sections: [{ z0: 1.0, z1: 2.32, floor: 0.82, wall: 0.08 }],
+        wheels: { radius: 0.37, width: 0.25, front: -1.45, rear: 1.5, track: 0.98, rim: 0x9aa0a6 },
+        lights: {
+            head: { y: 0.86, h: 0.16, w: 0.4, x: 0.76, shape: 'box' },
+            tail: { y: 0.9, h: 0.3, w: 0.12, x: 0.96, shape: 'tall' },
+            grille: { y: 0.8, h: 0.26, w: 1.0 },
+            bumperF: { y: 0.52, h: 0.22, chrome: true }, bumperR: { y: 0.52, h: 0.2, chrome: true },
+            exhaust: { count: 1, x: 0.7, r: 0.05, side: true }
+        },
+        extras: ['towHitch'],
+        physics: { maxForwardSpeed: 26.0, baseAccel: 8.5, brakeDecel: 13.0, normalGrip: 30.0, handbrakeGrip: 2.6, maxSteerAngle: 0.52, steerSpeed: 4.0, dragCoeff: 0.0048 },
+        engine: { cyl: 4, idle: 750, redline: 6000, gears: [0.22, 0.4, 0.6, 0.8, 1.0], sound: 'i4' },
+        interior: 'minitruck',
+        palette: [0xf2f2f2, 0x8b1e1e, 0x2e4b6d, 0x6b6e70, 0xc68a3a, 0x3a5a40]
+    },
+    {
+        id: 'panelvan',
+        name: 'Hauler Panel Van',
+        description: 'High-roof diesel panel van. A wall on wheels.',
+        weight: 3,
+        length: 5.6, width: 2.35, ground: 0.32,
+        nose: [[-2.72, 0.34], [-2.8, 0.52], [-2.8, 0.86], [-2.7, 1.02], [-2.45, 1.12], [-2.2, 1.18]],
+        tail: [[2.78, 1.22], [2.8, 0.86], [2.79, 0.52], [2.72, 0.34]],
+        cabin: { front: -2.1, rear: 2.74, belt: 1.22, roof: 2.25, halfW: 1.06, rakeF: 0.55, rakeR: 0.02, tumble: 0.04, seatZ: -0.75, rearSeats: false },
+        wheels: { radius: 0.38, width: 0.27, front: -1.95, rear: 1.75, track: 1.02, rim: 0x5a5f66 },
+        lights: {
+            head: { y: 0.92, h: 0.18, w: 0.4, x: 0.8, shape: 'box' },
+            tail: { y: 1.1, h: 0.45, w: 0.14, x: 1.0, shape: 'tall' },
+            grille: { y: 0.76, h: 0.2, w: 1.0 },
+            bumperF: { y: 0.5, h: 0.26 }, bumperR: { y: 0.5, h: 0.24 },
+            exhaust: { count: 1, x: -0.75, r: 0.045 }
+        },
+        extras: ['cladding'],
+        physics: { maxForwardSpeed: 23.0, baseAccel: 6.8, brakeDecel: 12.0, normalGrip: 28.0, handbrakeGrip: 3.0, maxSteerAngle: 0.55, steerSpeed: 3.6, dragCoeff: 0.006 },
+        engine: { cyl: 6, idle: 700, redline: 4800, gears: [0.22, 0.4, 0.6, 0.8, 1.0], sound: 'i4van' },
+        interior: 'panelvan',
+        palette: [0xf2f2f2, 0xdcdcdc, 0xc2410c, 0x2f6f9f, 0x3b3b3b]
+    },
+    {
+        id: 'lowrider',
+        name: 'Bellaire Lowrider',
+        description: 'Slammed seventies coupe on wire wheels. Candy paint, crushed velvet.',
+        weight: 1,
+        length: 5.3, width: 2.3, ground: 0.14,
+        nose: [[-2.58, 0.16], [-2.65, 0.3], [-2.65, 0.6], [-2.6, 0.74], [-2.2, 0.8], [-1.4, 0.84], [-0.95, 0.86]],
+        tail: [[1.55, 0.9], [2.3, 0.9], [2.6, 0.84], [2.65, 0.6], [2.62, 0.32], [2.55, 0.16]],
+        cabin: { front: -0.9, rear: 1.4, belt: 0.88, roof: 1.32, halfW: 0.97, rakeF: 0.45, rakeR: 0.55, tumble: 0.12, seatZ: 0.25, floorDrop: 0.66, rearSeats: true },
+        wheels: { radius: 0.32, width: 0.22, front: -1.55, rear: 1.6, track: 0.98, rim: 0xf0f0f0 },
+        lights: {
+            head: { y: 0.6, h: 0.14, w: 0.5, x: 0.74, shape: 'box' },
+            tail: { y: 0.72, h: 0.12, w: 0.6, x: 0.7, shape: 'wrap' },
+            grille: { y: 0.52, h: 0.24, w: 1.2, chrome: true },
+            bumperF: { y: 0.3, h: 0.16, chrome: true }, bumperR: { y: 0.34, h: 0.16, chrome: true },
+            exhaust: { count: 2, x: 0.62, r: 0.055 }
+        },
+        extras: [],
+        physics: { maxForwardSpeed: 29.0, baseAccel: 9.0, brakeDecel: 12.0, normalGrip: 26.0, handbrakeGrip: 1.8, maxSteerAngle: 0.48, steerSpeed: 3.4, dragCoeff: 0.0045 },
+        engine: { cyl: 8, idle: 600, redline: 5400, gears: [0.26, 0.48, 0.74, 1.0], sound: 'v8cruiser' },
+        interior: 'lowrider',
+        palette: [0x7a1fa2, 0xb5121b, 0x0e6e8c, 0x1a8a3a, 0xe0b000, 0x111111]
+    },
+    {
+        id: 'hearse',
+        name: 'Eternal Rest',
+        description: 'Stretched hearse. Smooth, black and in no hurry.',
+        weight: 1,
+        length: 5.8, width: 2.3, ground: 0.24,
+        nose: [[-2.82, 0.26], [-2.9, 0.42], [-2.91, 0.66], [-2.84, 0.82], [-2.5, 0.92], [-2.0, 0.98], [-1.75, 1.02]],
+        tail: [[2.75, 1.04], [2.88, 0.95], [2.91, 0.7], [2.9, 0.42], [2.82, 0.26]],
+        cabin: { front: -1.65, rear: 2.65, belt: 1.04, roof: 1.7, halfW: 1.0, rakeF: 0.5, rakeR: 0.1, tumble: 0.08, seatZ: -0.2, rearSeats: false },
+        wheels: { radius: 0.38, width: 0.27, front: -1.8, rear: 1.85, track: 1.04, rim: 0xd8dce0 },
+        lights: {
+            head: { y: 0.78, h: 0.14, w: 0.5, x: 0.74, shape: 'swept' },
+            tail: { y: 0.95, h: 0.3, w: 0.14, x: 0.95, shape: 'tall' },
+            grille: { y: 0.66, h: 0.28, w: 1.0, chrome: true },
+            bumperF: { y: 0.4, h: 0.22, chrome: true }, bumperR: { y: 0.42, h: 0.22, chrome: true },
+            exhaust: { count: 2, x: 0.62, r: 0.055 }
+        },
+        extras: [],
+        physics: { maxForwardSpeed: 28.0, baseAccel: 8.5, brakeDecel: 14.0, normalGrip: 30.0, maxSteerAngle: 0.46, steerSpeed: 3.5, dragCoeff: 0.005 },
+        engine: { cyl: 8, idle: 600, redline: 5600, gears: [0.2, 0.36, 0.54, 0.72, 0.88, 1.0], sound: 'v8cruiser' },
+        interior: 'hearse',
+        palette: [0x0b0b0c, 0x1a1a1d, 0xf2f2f2]
+    },
+    {
+        id: 'fastback',
+        name: 'Stallion \'69 Fastback',
+        description: 'The original big-block fastback. Loud, loose and mean.',
+        weight: 2,
+        length: 4.8, width: 2.25, ground: 0.22,
+        nose: [[-2.32, 0.24], [-2.4, 0.38], [-2.4, 0.66], [-2.34, 0.8], [-1.9, 0.84], [-1.2, 0.88], [-0.95, 0.9]],
+        tail: [[1.85, 0.94], [2.3, 0.92], [2.38, 0.86], [2.4, 0.6], [2.38, 0.4], [2.32, 0.24]],
+        cabin: { front: -0.9, rear: 1.75, belt: 0.92, roof: 1.32, halfW: 0.93, rakeF: 0.48, rakeR: 1.05, tumble: 0.13, seatZ: 0.2, floorDrop: 0.6, rearSeats: true },
+        wheels: { radius: 0.37, width: 0.3, front: -1.45, rear: 1.4, track: 1.03, rim: 0x2b2d31 },
+        lights: {
+            head: { y: 0.7, h: 0.14, w: 0.44, x: 0.72, shape: 'round2' },
+            tail: { y: 0.78, h: 0.12, w: 0.54, x: 0.66, shape: 'triple' },
+            grille: { y: 0.64, h: 0.22, w: 1.2 },
+            bumperF: { y: 0.36, h: 0.14, chrome: true }, bumperR: { y: 0.4, h: 0.14, chrome: true },
+            exhaust: { count: 2, x: 0.62, r: 0.065 }
+        },
+        extras: ['hoodScoop', 'stripes', 'ducktail'],
+        physics: { maxForwardSpeed: 37.0, baseAccel: 14.0, brakeDecel: 15.0, normalGrip: 26.0, handbrakeGrip: 1.7, maxSteerAngle: 0.5, steerSpeed: 4.2 },
+        engine: { cyl: 8, idle: 650, redline: 6200, gears: [0.25, 0.44, 0.66, 0.84, 1.0], sound: 'v8muscle' },
+        interior: 'fastback',
+        palette: [0x1b4d2b, 0xd4a017, 0x111111, 0xc1121f, 0x0f2f6e, 0xd8d8d8]
+    },
+    {
+        id: 'sedan',
+        name: 'Meridian',
+        description: 'Midsize family sedan. The car everybody\'s uncle drives.',
+        weight: 6,
+        length: 4.85, width: 2.25, ground: 0.2,
+        nose: [[-2.34, 0.22], [-2.41, 0.34], [-2.43, 0.52], [-2.38, 0.68], [-2.2, 0.78], [-1.8, 0.84], [-1.5, 0.88]],
+        tail: [[1.45, 0.96], [2.05, 0.98], [2.32, 0.94], [2.41, 0.82], [2.43, 0.58], [2.4, 0.38], [2.34, 0.22]],
+        cabin: { front: -1.4, rear: 1.3, belt: 0.94, roof: 1.46, halfW: 0.97, rakeF: 0.58, rakeR: 0.5, tumble: 0.14, seatZ: -0.02, rearSeats: true },
+        wheels: { radius: 0.36, width: 0.25, front: -1.42, rear: 1.42, track: 1.02, rim: 0xaab0b6 },
+        lights: {
+            head: { y: 0.7, h: 0.12, w: 0.5, x: 0.7, shape: 'swept' },
+            tail: { y: 0.84, h: 0.12, w: 0.56, x: 0.7, shape: 'wrap' },
+            grille: { y: 0.58, h: 0.18, w: 0.9 },
+            bumperF: { y: 0.38, h: 0.2 }, bumperR: { y: 0.4, h: 0.2 },
+            exhaust: { count: 1, x: 0.6, r: 0.05 }
+        },
+        extras: [],
+        physics: { maxForwardSpeed: 29.0, baseAccel: 9.8, normalGrip: 35.0, dragCoeff: 0.0034 },
+        engine: Object.assign({}, STD_ENGINE, { redline: 6500, sound: 'i4soft' }),
+        interior: 'family',
+        palette: [0xc8ccd2, 0x2b2f36, 0xf2f2f2, 0x5b0f12, 0x1f3a5f, 0x6d6f73, 0x111111]
+    },
+    {
+        id: 'bigsuv',
+        name: 'Goliath XL',
+        description: 'Full-size body-on-frame SUV. Three rows, V8, takes two parking spaces.',
+        weight: 3,
+        length: 5.6, width: 2.4, ground: 0.44,
+        nose: [[-2.72, 0.46], [-2.8, 0.62], [-2.8, 1.06], [-2.74, 1.2], [-2.5, 1.26], [-1.8, 1.3], [-1.45, 1.34]],
+        tail: [[2.74, 1.38], [2.8, 1.2], [2.8, 0.62], [2.72, 0.46]],
+        cabin: { front: -1.35, rear: 2.66, belt: 1.38, roof: 2.02, halfW: 1.06, rakeF: 0.48, rakeR: 0.06, tumble: 0.08, seatZ: 0.05, rearSeats: true },
+        wheels: { radius: 0.44, width: 0.32, front: -1.75, rear: 1.8, track: 1.08, rim: 0xc8ccd0 },
+        lights: {
+            head: { y: 1.08, h: 0.18, w: 0.5, x: 0.8, shape: 'box' },
+            tail: { y: 1.2, h: 0.36, w: 0.14, x: 1.0, shape: 'tall' },
+            grille: { y: 1.0, h: 0.4, w: 1.3, chrome: true },
+            bumperF: { y: 0.64, h: 0.26, chrome: true }, bumperR: { y: 0.64, h: 0.24, chrome: true },
+            exhaust: { count: 2, x: 0.75, r: 0.06 }
+        },
+        extras: ['sideSteps', 'roofRack', 'towHitch'],
+        physics: { maxForwardSpeed: 28.0, baseAccel: 9.0, brakeDecel: 13.0, normalGrip: 28.0, handbrakeGrip: 2.6, maxSteerAngle: 0.46, steerSpeed: 3.4, dragCoeff: 0.0055 },
+        engine: { cyl: 8, idle: 600, redline: 5600, gears: [0.2, 0.36, 0.54, 0.72, 0.88, 1.0], sound: 'v8truck' },
+        interior: 'fullsize',
+        palette: [0x111111, 0xf2f2f2, 0x2b2f36, 0x5b0f12, 0x1f3a5f, 0x6b6e70]
     }
 ];
+
+/** The pickup on a lift kit and mud tyres: the whole body raised `lift` m over wheels of radius `r`. */
+function liftedPickup(lift, r) {
+    const p = MODEL_LIST.find((m) => m.id === 'pickup');
+    const up = (pts) => pts.map(([z, y]) => [z, y + lift]);
+    const lights = {};
+    for (const [k, l] of Object.entries(p.lights)) lights[k] = l.y !== undefined ? Object.assign({}, l, { y: l.y + lift }) : l;
+    return Object.assign({}, p, {
+        id: 'lifted',
+        name: 'Ram-Tough 2500 Lifted',
+        description: 'Six-inch lift, 37s and an underglow. Downtown on a Friday night.',
+        weight: 0,                     // never in traffic (see TRAFFIC_MODEL_IDS): downtownCruiser.js drives the one there is
+        ground: p.ground + lift,
+        nose: up(p.nose), tail: up(p.tail),
+        cabin: Object.assign({}, p.cabin, { belt: p.cabin.belt + lift, roof: p.cabin.roof + lift }),
+        sections: p.sections.map((s) => Object.assign({}, s, { floor: s.floor + lift })),
+        wheels: Object.assign({}, p.wheels, { radius: r, width: 0.42, track: 1.12, rim: 0x1c1c1e }),
+        lights,
+        palette: [0xf4f4f4]
+    });
+}
+MODEL_LIST.push(liftedPickup(0.38, 0.54));
+
+// the flying car (flyingCar.js): a low two-seater whose wheels fold flat into lift fans; only ever spawned
+MODEL_LIST.push({
+    id: 'skimmer',
+    name: 'Halcyon Skimmer',
+    description: 'A low electric-blue two-seater. K folds the wheels into lift fans.',
+    weight: 0,
+    flies: true,
+    length: 4.4, width: 2.2, ground: 0.2,
+    nose: [[-2.1, 0.22], [-2.2, 0.3], [-2.2, 0.42], [-2.05, 0.5], [-1.6, 0.6], [-1.15, 0.7], [-0.85, 0.76]],
+    tail: [[1.6, 0.86], [1.95, 0.9], [2.15, 0.88], [2.2, 0.72], [2.2, 0.46], [2.12, 0.24]],
+    cabin: { front: -0.85, rear: 1.3, belt: 0.76, roof: 1.14, halfW: 0.82, rakeF: 0.7, rakeR: 0.6, tumble: 0.2, seatZ: 0.36, floorDrop: 0.6, rearSeats: false },
+    wheels: { radius: 0.36, width: 0.3, front: -1.32, rear: 1.3, track: 1.0, rim: 0x20e0d0 },
+    lights: {
+        head: { y: 0.52, h: 0.05, w: 0.55, x: 0.72, shape: 'slim' },
+        tail: { y: 0.76, h: 0.05, w: 1.9, x: 0, shape: 'bar' },
+        grille: { y: 0.32, h: 0.1, w: 1.0 },
+        bumperF: { y: 0.24, h: 0.1 }, bumperR: { y: 0.3, h: 0.14 },
+        exhaust: { count: 2, x: 0.5, r: 0.07 }
+    },
+    extras: ['spoiler', 'diffuser', 'skirts'],
+    physics: {
+        maxForwardSpeed: 40.0, baseAccel: 15.0, brakeDecel: 21.0, normalGrip: 46.0, handbrakeGrip: 2.2,
+        maxSteerAngle: 0.5, steerSpeed: 5.6, steerCenterSpeed: 7.0, dragCoeff: 0.0028
+    },
+    engine: { cyl: 6, idle: 1100, redline: 9000, gears: [0.17, 0.3, 0.44, 0.6, 0.78, 1.0], sound: 'turbo6' },
+    interior: 'sport',
+    palette: [0x1d6fe0, 0x12b8a6, 0xe8562a, 0xf0f0ec, 0x7a3fd0]
+});
 
 /** id -> resolved model (bases merged in). */
 export const CAR_MODELS = {};
@@ -271,7 +786,7 @@ for (const m of MODEL_LIST) {
 export const DEFAULT_CAR_MODEL = 'civic';
 export const CAR_MODEL_IDS = Object.freeze(MODEL_LIST.map((m) => m.id));
 /** Models AI traffic is drawn from (police use the cruiser model through PoliceVehicle). */
-export const TRAFFIC_MODEL_IDS = Object.freeze(CAR_MODEL_IDS.slice());
+export const TRAFFIC_MODEL_IDS = Object.freeze(CAR_MODEL_IDS.filter((id) => CAR_MODELS[id].weight !== 0));
 
 export function getCarModel(idOrModel) {
     if (idOrModel && typeof idOrModel === 'object' && idOrModel.id && CAR_MODELS[idOrModel.id]) return CAR_MODELS[idOrModel.id];
@@ -422,7 +937,7 @@ function topAt(poly, z) {
 }
 
 /** Extrudes a side profile across the car from x0 to x1, with rounded (bevelled) edges. */
-function extrudeX(poly, x0, x1, bevel = 0.04) {
+export function extrudeX(poly, x0, x1, bevel = 0.04) {
     if (!poly || poly.length < 3 || x1 - x0 < 0.002) return null;
     const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p[0], p[1])));
     const span = x1 - x0;
@@ -648,6 +1163,7 @@ export function getModelGeometry(modelId) {
 
 function buildModelGeometry(m) {
     const parts = {};           // key -> [BufferGeometry]
+    const plates = [];          // { y, z, back }: where the plate faces go
     const add = (k, g) => {
         if (!g) return;
         (parts[k] = parts[k] || []).push(g);
@@ -673,7 +1189,8 @@ function buildModelGeometry(m) {
         .concat(m.sections || []);
     hollows.sort((a, b) => a.z0 - b.z0);
     let zCursor = -Infinity;
-    let doorGeo = null;
+    let doorGeo = null, door2Geo = null, doorW = 1;
+    const frontHandles = {};
     const floorBottom = m.ground + 0.02;
     for (const h of hollows) {
         add('paint', extrudeX(slicePoly(profile, zCursor, h.z0), -W2, W2));
@@ -683,7 +1200,10 @@ function buildModelGeometry(m) {
             const dz1 = shape.bPillar - 0.03;
             doorGeo = extrudeX(slicePoly(profile, h.z0 + 0.02, dz1), -W2 + 0.003, -W2 + h.wall, 0.025);
             add('paint', extrudeX(slicePoly(profile, dz1, h.z1), -W2 + 0.003, -W2 + h.wall, 0.025));
-            add('paint', extrudeX(slice, W2 - h.wall, W2 - 0.003, 0.025));
+            // (and the passenger's out of the right)
+            door2Geo = extrudeX(slicePoly(profile, h.z0 + 0.02, dz1), W2 - h.wall, W2 - 0.003, 0.025);
+            add('paint', extrudeX(slicePoly(profile, dz1, h.z1), W2 - h.wall, W2 - 0.003, 0.025));
+            doorW = dz1 - (h.z0 + 0.02);
         } else {
             add('paint', extrudeX(slice, -W2 + 0.003, -W2 + h.wall, 0.02));
             add('paint', extrudeX(slice, W2 - h.wall, W2 - 0.003, 0.02));
@@ -883,10 +1403,13 @@ function buildModelGeometry(m) {
         const zf = dir > 0 ? frontZ(spec.y) : rearZ(spec.y);
         const k = spec.chrome ? 'chrome' : 'trim';
         add(k, boxGeo(m.width - 0.16, spec.h, 0.12, 0, spec.y, zf - dir * 0.02));
-        // License plate
+        // License plate (US size, 12 x 6 in, on a slightly larger bracket); its face is a plate from the
+        // licensePlates.js atlas, put on in buildCarMesh / drawn by the fleet
         const py = spec.y + (dir > 0 ? 0 : spec.h * 0.5 + 0.08);
         const pz = dir > 0 ? frontZ(spec.y) - 0.13 : rearZ(py) + 0.02;
-        add('plate', boxGeo(0.52, 0.13, 0.02, 0, py, pz));
+        add('plate', boxGeo(PLATE.W + 0.02, PLATE.H + 0.02, 0.02, 0, py, pz));
+        // front plates face -z (the nose), rear ones +z
+        plates.push({ y: py, z: pz - dir * 0.0105, back: dir < 0 });
     }
     if (L.exhaust) {
         const ex = L.exhaust;
@@ -908,8 +1431,8 @@ function buildModelGeometry(m) {
         add('paint', boxGeo(0.2, 0.12, 0.14, s * (c.halfW + 0.2), my, mz));
         add('trim', boxGeo(0.14, 0.04, 0.05, s * (c.halfW + 0.08), my - 0.04, mz + 0.03));
         add('cabin', boxGeo(0.01, 0.09, 0.11, s * (c.halfW + 0.2) + 0, my, mz + 0.072, 0, Math.PI / 2, 0));
-        // Door handles
-        add('chrome', boxGeo(0.02, 0.035, 0.14, s * (W2 + 0.004), c.belt - 0.1, shape.bPillar - 0.25));
+        // Door handles (the front ones swing with their doors)
+        frontHandles[s] = boxGeo(0.02, 0.035, 0.14, s * (W2 + 0.004), c.belt - 0.1, shape.bPillar - 0.25);
         if (c.rearSeats) add('chrome', boxGeo(0.02, 0.035, 0.14, s * (W2 + 0.004), c.belt - 0.1, Math.min(c.rear - 0.15, shape.bPillar + 0.6)));
     }
     const topNoseZ = (frac) => c.front - (c.front - m.nose[0][0]) * frac;
@@ -1016,12 +1539,14 @@ function buildModelGeometry(m) {
         parts: merged,
         cabin: cabinGeo,
         furniture: furnitureGeo,
-        door: { geometry: doorGeo, hinge: new THREE.Vector3(-W2, 0, c.front + 0.02) },
+        door: { geometry: doorGeo, hinge: new THREE.Vector3(-W2, 0, c.front + 0.02), width: doorW, handleY: c.belt - 0.1, handle: frontHandles[-1] },
+        door2: { geometry: door2Geo, hinge: new THREE.Vector3(W2, 0, c.front + 0.02), width: doorW, handleY: c.belt - 0.1, handle: frontHandles[1] },
         glass,
         windows,
         wheels: wheelList,
         greenhouse: gh,
-        shape
+        shape,
+        plates
     };
 }
 
@@ -1128,7 +1653,7 @@ export function getUnitWheelGeometry() {
  * Builds the car as a THREE.Group.
  * @returns {{ root, wheelPivots, wheels, leftDoorPivot, cabinAnchor }}
  */
-export function buildCarMesh(modelId, color = 0x111111, id = 'car') {
+export function buildCarMesh(modelId, color = 0x111111, id = 'car', plateIndex = null) {
     const model = getCarModel(modelId);
     const G = getModelGeometry(model.id);
     const M = getPartMaterials();
@@ -1185,15 +1710,35 @@ export function buildCarMesh(modelId, color = 0x111111, id = 'car') {
         door.name = 'driver_door_panel';
         door.position.copy(G.door.hinge).negate();
         leftDoorPivot.add(door);
+        if (G.door.handle) { const h = new THREE.Mesh(G.door.handle, M.chrome || M.trim); h.name = 'driver_door_handle'; h.position.copy(door.position); leftDoorPivot.add(h); }
     }
     root.add(leftDoorPivot);
     root.userData.leftDoorPivot = leftDoorPivot;
+    // The passenger's, mirrored
+    const rightDoorPivot = new THREE.Group();
+    rightDoorPivot.name = 'passenger_door_pivot';
+    rightDoorPivot.position.copy(G.door2.hinge);
+    if (G.door2.geometry) {
+        const door = new THREE.Mesh(G.door2.geometry, paint);
+        door.name = 'passenger_door_panel';
+        door.position.copy(G.door2.hinge).negate();
+        rightDoorPivot.add(door);
+        if (G.door2.handle) { const h = new THREE.Mesh(G.door2.handle, M.chrome || M.trim); h.name = 'passenger_door_handle'; h.position.copy(door.position); rightDoorPivot.add(h); }
+    }
+    root.add(rightDoorPivot);
+    root.userData.rightDoorPivot = rightDoorPivot;
     // The door glass swings open with the door
     const doorGlass = root.getObjectByName('left_window_glass');
     if (doorGlass) {
         root.remove(doorGlass);
         doorGlass.position.sub(G.door.hinge);
         leftDoorPivot.add(doorGlass);
+    }
+    const door2Glass = root.getObjectByName('right_window_glass');
+    if (door2Glass) {
+        root.remove(door2Glass);
+        door2Glass.position.sub(G.door2.hinge);
+        rightDoorPivot.add(door2Glass);
     }
 
     // Wheels
@@ -1220,6 +1765,18 @@ export function buildCarMesh(modelId, color = 0x111111, id = 'car') {
         if (w.steer) wheelPivots[names[w.label]] = pivot;
     }
 
+    // License plates, front and back (the same random plate on both)
+    const plate = plateIndex === null || plateIndex === undefined ? randomPlateIndex() : plateIndex;
+    const plateGeo = plateGeometry(plate);
+    for (const pl of G.plates) {
+        const face = new THREE.Mesh(plateGeo, getPlateMaterial());
+        face.name = pl.back ? 'license_plate_rear' : 'license_plate_front';
+        face.position.set(0, pl.y, pl.z);
+        if (!pl.back) face.rotation.y = Math.PI;
+        root.add(face);
+    }
+    root.userData.plate = plate;
+
     // Everything that sits in the cabin (NPC driver, ...) hangs off this anchor
     // (placed so things laid out for the Civic's driver's seat land in this car's driver's seat)
     const cabinAnchor = new THREE.Group();
@@ -1235,7 +1792,7 @@ export function buildCarMesh(modelId, color = 0x111111, id = 'car') {
         }
     });
 
-    return { root, wheelPivots, wheels, leftDoorPivot, cabinAnchor, model };
+    return { root, wheelPivots, wheels, leftDoorPivot, rightDoorPivot, cabinAnchor, model };
 }
 
 /**
@@ -1260,6 +1817,8 @@ export function getFleetGeometry(modelId) {
     const list = [];  // [geometry, color, paint, glow]
     list.push([G.parts.paint, 0xffffff, 1, 0]);
     if (G.door.geometry) list.push([G.door.geometry, 0xffffff, 1, 0]);
+    if (G.door2.geometry) list.push([G.door2.geometry, 0xffffff, 1, 0]);
+    for (const d of [G.door, G.door2]) if (d.handle) list.push([d.handle, PART_COLORS.chrome !== undefined ? PART_COLORS.chrome : PART_COLORS.trim, 0, 0]);
     for (const k of Object.keys(G.parts)) {
         if (k === 'paint') continue;
         list.push([G.parts[k], PART_COLORS[k] !== undefined ? PART_COLORS[k] : PART_COLORS.trim, 0, LIGHT_KEYS.has(k) ? 1 : 0]);

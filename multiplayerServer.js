@@ -33,11 +33,16 @@
  *   board   { driverId }             ride along in another player's car -> 'boarded' | 'boardDenied'
  *   unboard {}
  *   drop / take                      cash on the street: the first to take it gets it
+ *   air     { list }                 the airport's planes, from the `sky` player (the longest connected,
+ *                                    named in every `players` message) -> everyone else
  *
  * Server -> client messages:
  *   welcome { id, now }, players { players: [...] } (batched ~15x/s), chat, shot, event, hit, kill,
  *   full, authority { region, owner, you, peers }, clock { now }, boarded / unboarded,
  *   drop / took, plus the relays above
+ *   weather { kind, intensity, seed, at, tornado? { ox, oz, tx, tz, dur } }   set from the admin console
+ *            (adminConsole.js), sent on change and to whoever joins
+ *   admin   { cmd: 'spawn' | 'clear', what, n }   an admin console command for that game to carry out
  */
 
 const WebSocket = require('ws');
@@ -46,6 +51,7 @@ const MAX_PLAYERS = 16;
 const TICK_MS = 66;            // player list broadcast interval
 const CHAT_MIN_INTERVAL_MS = 700;
 const MAX_CHAT_LENGTH = 120;
+const CHAT_HISTORY = 6;
 const MAX_NAME_LENGTH = 16;
 const WORLD_LIMIT = 20000;
 const STATES = new Set(['foot', 'car', 'plane']);
@@ -59,6 +65,10 @@ const MAX_DROPS = 200;
 const TAKE_RANGE = 7;
 const CLOCK_INTERVAL_MS = 5000;
 const REGION_RE = /^[a-z0-9:,_-]{1,24}$/;
+const MAX_MESSAGE_BYTES = MAX_WORLD_BYTES + 64000;   // nothing a client sends is bigger (ws would take 100 MB)
+const SLOW_BUFFER = 1.5e6;      // bytes waiting to go out to a client: past this its world / air / cops updates are skipped
+const DEAD_BUFFER = 8e6;        // ...and past this the connection is dropped (it isn't reading: a stuck tab, a dead phone)
+const HEARTBEAT_MS = 20000;     // ping every client; one that didn't answer the last ping is gone
 
 function num(value, lo, hi, fallback) {
   const n = Number(value);
@@ -77,23 +87,39 @@ function cleanText(text) {
 }
 
 function attachMultiplayer(server, options = {}) {
-  const wss = new WebSocket.Server({ server });
+  const wss = new WebSocket.Server({ server, maxPayload: MAX_MESSAGE_BYTES });
+  // An error on the server or on any one socket (a malformed frame, a reset mid-message, a message over maxPayload) is
+  // emitted as an 'error' event; with nobody listening Node throws it and the whole server went down with it
+  wss.on('error', (e) => console.error('[multiplayer] server error:', e.message));
   const players = new Map();        // id -> player state
   const sockets = new Map();        // id -> ws
   const owners = new Map();         // region -> owner id
   const drops = new Map();          // id -> { x, z, amount, region, at }
+  const chatLog = [];               // the last CHAT_HISTORY chat lines, replayed to whoever joins
   let joinCounter = 0;
   let dirty = false;
+  let weather = null;               // the admin console's weather (null: clear)
   const log = options.log || (() => {});
 
-  function send(ws, message) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+  /**
+   * Sends `data` (a string) to one socket. A client that has stopped reading piles up everything sent to it in the
+   * server's memory: past SLOW_BUFFER the `droppable` (snapshot) messages are skipped for it, past DEAD_BUFFER it's cut off.
+   */
+  function out(ws, data, droppable = false) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > DEAD_BUFFER) { log('Dropping a client that stopped reading'); ws.terminate(); return; }
+    if (droppable && ws.bufferedAmount > SLOW_BUFFER) return;
+    ws.send(data, (err) => { if (err) log(`send failed: ${err.message}`); });
   }
 
-  function broadcast(message, exceptId = null) {
+  function send(ws, message) {
+    out(ws, JSON.stringify(message));
+  }
+
+  function broadcast(message, exceptId = null, droppable = false) {
     const data = JSON.stringify(message);
     for (const [id, ws] of sockets) {
-      if (id !== exceptId && ws.readyState === WebSocket.OPEN) ws.send(data);
+      if (id !== exceptId) out(ws, data, droppable);
     }
   }
 
@@ -128,9 +154,16 @@ function attachMultiplayer(server, options = {}) {
     }));
   }
 
+  // The longest-connected player flies the airport's planes for everyone (their `air` is relayed)
+  function skyOwner() {
+    let best = null;
+    for (const p of players.values()) if (!best || p.order < best.order) best = p;
+    return best ? best.id : null;
+  }
+
   function broadcastPlayerList() {
     dirty = false;
-    broadcast({ type: 'players', players: playerList() });
+    broadcast({ type: 'players', players: playerList(), sky: skyOwner() }, null, true);
   }
 
   function sendHitNotification(targetId, shooterName, weapon, damage) {
@@ -167,12 +200,9 @@ function attachMultiplayer(server, options = {}) {
     }
   }
 
-  function toRegion(region, raw, exceptId) {
+  function toRegion(region, raw, exceptId, droppable = false) {
     for (const p of players.values()) {
-      if (p.region === region && p.id !== exceptId) {
-        const ws = sockets.get(p.id);
-        if (ws && ws.readyState === WebSocket.OPEN) ws.send(raw);
-      }
+      if (p.region === region && p.id !== exceptId) out(sockets.get(p.id), raw, droppable);
     }
   }
 
@@ -199,18 +229,30 @@ function attachMultiplayer(server, options = {}) {
   if (typeof ticker.unref === 'function') ticker.unref();
   // The shared clock: every client lines its day / night cycle up with the server's time
   const clockTicker = setInterval(() => {
-    broadcast({ type: 'clock', now: Date.now() });
+    broadcast({ type: 'clock', now: Date.now() }, null, true);
     const cutoff = Date.now() - DROP_LIFETIME_MS;
     for (const [id, d] of drops) if (d.at < cutoff) drops.delete(id);
   }, CLOCK_INTERVAL_MS);
   if (typeof clockTicker.unref === 'function') clockTicker.unref();
-  wss.on('close', () => { clearInterval(ticker); clearInterval(clockTicker); });
+  // Heartbeat: a connection that died without closing (phone asleep, wifi gone) stayed in the game as a ghost
+  const heartbeat = setInterval(() => {
+    for (const ws of sockets.values()) {
+      if (ws.isAlive === false) { ws.terminate(); continue; }
+      ws.isAlive = false;
+      try { ws.ping(); } catch (e) { /* closing */ }
+    }
+  }, HEARTBEAT_MS);
+  if (typeof heartbeat.unref === 'function') heartbeat.unref();
+  wss.on('close', () => { clearInterval(ticker); clearInterval(clockTicker); clearInterval(heartbeat); });
 
   wss.on('connection', (ws) => {
     const playerId = Math.random().toString(36).slice(2, 11);
     log(`Player connected: ${playerId}`);
     sockets.set(playerId, ws);
     let lastChatAt = 0;
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('error', (e) => log(`Socket error (${playerId}): ${e.message}`));   // it closes after; 'close' cleans up
 
     ws.on('message', (data) => {
       let msg;
@@ -246,6 +288,8 @@ function attachMultiplayer(server, options = {}) {
             ride: null, told: null, brawl: '', face: 0, nohead: false
           });
           send(ws, { type: 'welcome', id: playerId, now: Date.now() });
+          for (const line of chatLog) send(ws, line);      // what was said before they came
+          if (weather) send(ws, Object.assign({ type: 'weather' }, weather));
           broadcastPlayerList();
           return;
         }
@@ -304,7 +348,9 @@ function attachMultiplayer(server, options = {}) {
           // The region's owner shares what they simulate; everyone else in it gets it as is
           const raw = String(data);
           if (raw.length > MAX_WORLD_BYTES || msg.region !== player.region || owners.get(player.region) !== playerId) return;
-          toRegion(player.region, raw, playerId);
+          toRegion(player.region, raw, playerId, true);
+        } else if (msg.type === 'air') {
+          if (String(data).length <= MAX_REL_BYTES && skyOwner() === playerId && Array.isArray(msg.list)) broadcast({ type: 'air', list: msg.list }, playerId, true);
         } else if (msg.type === 'need') {
           const owner = owners.get(player.region);
           if (owner && owner !== playerId) send(sockets.get(owner), { type: 'need', from: playerId, region: player.region });
@@ -318,11 +364,10 @@ function attachMultiplayer(server, options = {}) {
           toRegion(player.region, JSON.stringify(Object.assign({}, msg, { type: 'rel', from: playerId, region: player.region })), playerId);
         } else if (msg.type === 'cops') {
           if (String(data).length > MAX_WORLD_BYTES / 4) return;
-          const out = JSON.stringify(Object.assign({}, msg, { type: 'cops', from: playerId }));
+          const data2 = JSON.stringify(Object.assign({}, msg, { type: 'cops', from: playerId }));
           for (const o of players.values()) {
             if (o.id === playerId || Math.hypot(o.x - player.x, o.z - player.z) > COPS_RANGE) continue;
-            const ows = sockets.get(o.id);
-            if (ows && ows.readyState === WebSocket.OPEN) ows.send(out);
+            out(sockets.get(o.id), data2, true);
           }
         } else if (msg.type === 'direct') {
           // One player to another (a cop was hit, an invitation...): a short message of the named kind
@@ -376,7 +421,10 @@ function attachMultiplayer(server, options = {}) {
           const now = Date.now();
           if (text && now - lastChatAt >= CHAT_MIN_INTERVAL_MS) {
             lastChatAt = now;
-            broadcast({ type: 'chat', id: playerId, name: player.name, text });
+            const line = { type: 'chat', id: playerId, name: player.name, text };
+            chatLog.push(line);
+            if (chatLog.length > CHAT_HISTORY) chatLog.shift();
+            broadcast(line);
           }
         } else if (msg.type === 'fire') {
           broadcast({
@@ -395,14 +443,15 @@ function attachMultiplayer(server, options = {}) {
             sendHitNotification(msg.targetId, player.name, String(msg.weapon || '').slice(0, 24), num(msg.damage, 0, 100, 15));
           }
         } else if (msg.type === 'event') {
-          if (msg.kind === 'explosion') {
+          if (msg.kind === 'explosion' || msg.kind === 'lightning') {
             broadcast({
               type: 'event',
-              kind: 'explosion',
+              kind: msg.kind,
               id: playerId,
               x: num(msg.x, -WORLD_LIMIT, WORLD_LIMIT, 0),
               y: num(msg.y, -100, 2000, 0),
-              z: num(msg.z, -WORLD_LIMIT, WORLD_LIMIT, 0)
+              z: num(msg.z, -WORLD_LIMIT, WORLD_LIMIT, 0),
+              seed: Math.floor(num(msg.seed, 0, 2 ** 31, 1))
             }, playerId);
           }
         } else if (msg.type === 'died') {
@@ -446,6 +495,19 @@ function attachMultiplayer(server, options = {}) {
 
   wss.getPlayers = () => players;
   wss.getOwners = () => owners;
+  // ---- The admin console (adminConsole.js) ----
+  wss.getWeather = () => weather;
+  wss.setWeather = (w) => {
+    weather = w && w.kind !== 'clear' ? w : null;
+    broadcast(Object.assign({ type: 'weather' }, w || { kind: 'clear', intensity: 0 }));
+  };
+  /** A message to the listed players (null: everyone); chat lines from the console go into the history too. */
+  wss.adminSend = (message, ids = null) => {
+    if (message.type === 'chat') { chatLog.push(message); if (chatLog.length > CHAT_HISTORY) chatLog.shift(); }
+    if (!ids) broadcast(message);
+    else for (const id of ids) send(sockets.get(id), message);
+  };
+  wss.kick = (id) => { const ws = sockets.get(id); if (ws) { send(ws, { type: 'chat', id: 'admin', name: 'Admin', text: 'You were kicked' }); ws.close(); } };
   return wss;
 }
 

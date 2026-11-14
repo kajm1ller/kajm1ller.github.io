@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drug Preview</title>
+<style>
+    html, body { margin: 0; height: 100%; background: #20242a; overflow: hidden; font-family: Arial, sans-serif; color: #eee; }
+    #lbl { position: absolute; left: 8px; top: 6px; font-size: 13px; text-shadow: 0 1px 2px #000; }
+</style>
+<script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="lbl"></div>
+<script type="module">
+    // Dev page for drugModels.js: a drug / drink / food as it's seen in first person, without the town.
+    //   ?id=<drug id>            which one (beer, bong, whiskey, heroin, ...)
+    //   ?view=strip (default)    eight moments of its use animation, side by side (&n= how many, &from= &to= seconds)
+    //   ?view=fp&t=<seconds>     one moment, full size (&idle=1: held, not used)
+    //   ?view=play               the animation looping (&speed=)
+    //   ?view=model              the thing itself up close (&yaw= &pitch= &dist=)
+    //   &night=1                 dim light; &pitch= looks down / up (tips which way is up for the liquids)
+    import * as THREE from 'three';
+    import { DRUGS, buildDrugViewmodel, buildDrugWorldModel, restPose, DrugUse, idleDrugViewmodel } from '../js/game/drugs.js';
+
+    const q = new URLSearchParams(location.search);
+    const id = q.get('id') || 'beer';
+    const view = q.get('view') || 'strip';
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.autoClear = false;
+    document.body.appendChild(renderer.domElement);
+
+    const night = q.get('night') === '1';
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(night ? 0x0b0e14 : 0x7f93a8);
+    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x5a5044, night ? 0.12 : 0.9));
+    scene.add(new THREE.AmbientLight(0xffffff, night ? 0.03 : 0.25));
+    const sun = new THREE.DirectionalLight(0xfff0dc, night ? 0.1 : 2.6);
+    sun.position.set(-1.2, 3, 1.5);
+    scene.add(sun);
+    // something to reflect and to see through the glass: a sky, a ground, a few posts
+    const pm = new THREE.PMREMGenerator(renderer);
+    const env = new THREE.Scene();
+    env.background = new THREE.Color(night ? 0x05070a : 0x9db4cc);
+    env.add(new THREE.Mesh(new THREE.BoxGeometry(40, 0.1, 40), new THREE.MeshBasicMaterial({ color: night ? 0x050505 : 0x5c5a50 })).translateY(-2));
+    scene.environment = pm.fromScene(env).texture;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x565c52, roughness: 1 }));
+    ground.position.y = -1.6;
+    scene.add(ground);
+    for (let i = 0; i < 9; i++) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3 + (i % 3), 0.5), new THREE.MeshStandardMaterial({ color: [0x8a4b3a, 0x3e5a7a, 0xb9b3a4][i % 3], roughness: 0.9 }));
+        post.position.set((i - 4) * 2.2, -0.2, -7 - (i % 2) * 2);
+        scene.add(post);
+    }
+
+    const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 100);
+    const root = new THREE.Group();      // as game.html's viewmodelRoot: mirrored (Kaj's left-handed)
+    root.scale.x = -1;
+    scene.add(root);
+    const lbl = document.getElementById('lbl');
+    // &hud=1: where the game's held-item panel sits, to keep things out from behind it
+    if (q.get('hud') === '1') document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:37%;top:68%;width:23%;height:13%;background:rgba(0,0,0,0.55);border-radius:6px"></div>');
+    const pitch = +(q.get('pitch') || 0);
+    const up = new THREE.Vector3(0, Math.cos(pitch), Math.sin(pitch));      // world up, seen from a camera pitched by `pitch`
+    const envOf = () => ({ up, bobX: 0, bobY: 0, yawRate: 0, pitchRate: 0 });
+
+    if (!DRUGS[id]) { lbl.textContent = `no such id: ${id}`; throw new Error('id'); }
+
+    if (view === 'model') {
+        const m = buildDrugWorldModel(id);
+        const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
+        scene.add(m);
+        const yaw = +(q.get('yaw') || 0.6), pt = +(q.get('pitch') || 0.25), d = s * +(q.get('dist') || 1.5);
+        camera.fov = 35; camera.updateProjectionMatrix();
+        camera.position.set(c.x + Math.sin(yaw) * Math.cos(pt) * d, c.y + Math.sin(pt) * d, c.z + Math.cos(yaw) * Math.cos(pt) * d);
+        camera.lookAt(c);
+        renderer.clear();
+        renderer.render(scene, camera);
+        lbl.textContent = `${id} (model)`;
+        window.__done = true;
+    } else {
+        const vm = buildDrugViewmodel(id);
+        root.add(vm.group);
+        restPose(vm);
+        const H = 1 / 60;
+        const frame = (x, y, w, h) => {
+            renderer.setViewport(x, y, w, h);
+            renderer.setScissor(x, y, w, h);
+            renderer.setScissorTest(true);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.clear();
+            renderer.render(scene, camera);
+        };
+        if (view === 'play') {
+            let use = null, wait = 1, last = performance.now();
+            const speed = +(q.get('speed') || 1);
+            const tick = (now) => {
+                const dt = Math.min(0.05, (now - last) / 1000) * speed;
+                last = now;
+                if (use) {
+                    use.update(dt, envOf());
+                    lbl.textContent = `${id}  ${use.t.toFixed(2)} / ${use.duration.toFixed(1)} s`;
+                    if (use.done) { use = null; wait = 1.2; }
+                } else {
+                    idleDrugViewmodel(vm, dt, envOf());
+                    wait -= dt;
+                    if (wait <= 0) use = new DrugUse(vm, id);
+                }
+                frame(0, 0, innerWidth, innerHeight);
+                requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+        } else if (view === 'fp') {
+            const idle = q.get('idle') === '1';
+            const t = +(q.get('t') || 1.5);
+            const use = idle ? null : new DrugUse(vm, id);
+            for (let k = 0; k < Math.round(t / H); k++) { if (use) use.update(H, envOf()); else idleDrugViewmodel(vm, H, Object.assign(envOf(), { bobX: Math.sin(k * 0.15) * 0.006, bobY: Math.abs(Math.cos(k * 0.15)) * 0.005 })); }
+            frame(0, 0, innerWidth, innerHeight);
+            lbl.textContent = `${id}  t=${t}${idle ? ' (idle)' : ''}`;
+            window.__done = true;
+        } else {
+            const use = new DrugUse(vm, id);
+            const n = +(q.get('n') || 8), cols = Math.ceil(n / 2), rows = Math.ceil(n / cols);
+            const from = +(q.get('from') || 0), to = +(q.get('to') || use.duration);
+            const w = Math.floor(innerWidth / cols), h = Math.floor(innerHeight / rows);
+            const times = [];
+            let t = 0;
+            const evs = [];
+            for (let i = 0; i < n; i++) {
+                const at = from + (to - from) * (n === 1 ? 0 : (i + 0.5) / n);
+                while (t < at) { for (const e of use.update(H, envOf())) evs.push(`${e}@${use.t.toFixed(2)}`); t += H; }
+                frame((i % cols) * w, innerHeight - (Math.floor(i / cols) + 1) * h, w, h);
+                times.push(at.toFixed(2));
+            }
+            lbl.textContent = `${id} (${DRUGS[id].method})  ${use.duration}s  frames: ${times.join('  ')}   ${evs.join(' ')}`;
+            window.__done = true;
+        }
+    }
+</script>
+</body>
+</html>

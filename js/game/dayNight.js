@@ -70,6 +70,8 @@ export class DayNightCycle {
     constructor(o) {
         Object.assign(this, o);
         this.offsetHours = 0;
+        /** An hour to hold the clock at (Chinese Mode keeps it at dusk); null: the shared clock */
+        this.holdHours = null;
         // Server time minus ours (ms): multiplayer lines every player's sky up with the server's clock
         this.skewMs = 0;
         this.hours = 12;
@@ -101,6 +103,7 @@ export class DayNightCycle {
 
     /** Game time in hours [0, 24) from the shared wall clock plus the dev offset */
     _clockHours() {
+        if (this.holdHours !== null && this.holdHours !== undefined) return this.holdHours;
         const gameHours = ((Date.now() + this.skewMs) / 1000) * (24 / DAY_LENGTH_SECONDS) + this.offsetHours;
         return ((gameHours % 24) + 24) % 24;
     }

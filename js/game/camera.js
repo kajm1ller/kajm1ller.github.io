@@ -94,6 +94,7 @@ export class CameraController {
         this._cockpitAimTarget = new THREE.Vector3();
         this._blendedLookTarget = new THREE.Vector3();
         this._chasePos = new THREE.Vector3();
+        this._moOff = new THREE.Vector3();   // the cinematic offset added to the camera last frame (_carMotion)
         this._chaseLook = new THREE.Vector3();
         this._seatLook = new THREE.Vector3();
     }
@@ -101,6 +102,45 @@ export class CameraController {
     /** Whether a target can be driven from the driver's seat (cars, and aircraft with a modelled cockpit). */
     _cockpitCapable(target) {
         return !!(target && ((target.isHondaCivic && !target.isPlane) || (target.isPlane && target.interior)));
+    }
+
+    /**
+     * The camera's cinematic movement in a car (eased, spring-loaded; all small numbers): `side` (m, to the car's right:
+     * out wide of a turn), `bank` (rad, into it), `sway` (a spring kicked by changes of yaw rate, so flicking from one
+     * direction to the other throws the camera past and it settles), and a shake (`shakeP`/`shakeY`/`shakeR` rad,
+     * `bob` m): a handheld drift that grows with speed, plus a rumble from the tyres sliding and from flooring it
+     * (boostTimer), with a jolt on each exhaust bang (tv._popKick, set by game.html).
+     */
+    _carMotion(tv, dt, speed) {
+        const m = this._mo || (this._mo = { t: 0, sway: 0, swayV: 0, yr: 0, bank: 0, side: 0, rumble: 0, shakeP: 0, shakeY: 0, shakeR: 0, bob: 0 });
+        const d = Math.min(0.1, Math.max(dt, 1e-3));
+        const sp = Math.abs(speed);
+        const aLat = tv.accelLat || 0;
+        m.t += d;
+        const yr = Number.isFinite(tv.yawVel) ? tv.yawVel : 0;
+        const jerk = Math.max(-8, Math.min(8, (yr - m.yr) / d));
+        m.yr = yr;
+        // (critically damped: it leans into a change of direction and settles, no wobble)
+        m.swayV += (jerk * Math.min(1, sp / 10) * 0.45 - m.sway * 40 - m.swayV * 12.6) * d;
+        m.sway = Math.max(-0.1, Math.min(0.1, m.sway + m.swayV * d));
+        const e4 = 1 - Math.exp(-d * 3), e3 = 1 - Math.exp(-d * 2);
+        m.bank += (Math.max(-0.04, Math.min(0.04, aLat * 0.005)) - m.bank) * e4;
+        m.side += (Math.max(-0.9, Math.min(0.9, -aLat * 0.08)) - m.side) * e3;
+        const floored = (tv.boostTimer || 0) > 0;
+        const rumbleWant = floored ? 1 : Math.min(0.25, Math.max(0, (tv.tyreSlip || 0) - 0.2) * 0.3);
+        m.rumble += (rumbleWant - m.rumble) * (1 - Math.exp(-d * (rumbleWant > m.rumble ? 8 : 4)));
+        const T = m.t, hand = 0.0004 + Math.min(1, sp / 40) * 0.0012, rum = m.rumble * 0.006;
+        m.shakeP = (Math.sin(T * 0.83) + Math.sin(T * 1.91 + 1.3) * 0.6) * hand + (Math.sin(T * 47) + Math.sin(T * 31.3)) * rum * 0.5;
+        m.shakeY = (Math.sin(T * 0.61 + 2) + Math.sin(T * 1.47) * 0.5) * hand + (Math.sin(T * 39.1 + 1) + Math.sin(T * 23.7)) * rum * 0.45;
+        m.shakeR = Math.sin(T * 0.47 + 0.7) * hand * 0.8 + Math.sin(T * 28.3) * rum * 0.4;
+        m.bob = (Math.sin(T * 53) + Math.sin(T * 34.1)) * rum * 0.06;
+        // an exhaust bang jolts it
+        if (tv._popKick) {
+            m.shakeP += tv._popKick * 0.02; m.bob += tv._popKick * 0.03;
+            tv._popKick *= Math.exp(-d * 18);
+            if (tv._popKick < 0.01) tv._popKick = 0;
+        }
+        return m;
     }
 
     /**
@@ -423,7 +463,7 @@ export class CameraController {
             const posBeta = 1.0 - Math.exp(-dt * Math.min(this.posFollowRate, 7 + speedRatio * 3));
             const yBeta = 1.0 - Math.exp(-dt * 10);
             const cp = this.camera.position;
-            if (this.viewBlend < 0.001 && this.aimTransition < 0.001) this._chasePos.copy(cp);
+            if (this.viewBlend < 0.001 && this.aimTransition < 0.001) this._chasePos.copy(cp).sub(this._moOff);   // (less last frame's cinematic offset)
             this._chasePos.x += (this._desiredPos.x - this._chasePos.x) * posBeta;
             this._chasePos.z += (this._desiredPos.z - this._chasePos.z) * posBeta;
             this._chasePos.y += (this._desiredPos.y - this._chasePos.y) * yBeta;
@@ -433,15 +473,15 @@ export class CameraController {
             const cosY = Math.cos(vy);
             const sinY = Math.sin(vy);
             this._shakeTime += dt * (2 + Math.abs(speed) * 1.3);
-            const gk = 1.0 - Math.exp(-dt * 6.0);
-            this._headX = (this._headX || 0) + (Math.max(-0.07, Math.min(0.07, -aLat * 0.006)) - (this._headX || 0)) * gk;
-            this._headZ = (this._headZ || 0) + (Math.max(-0.06, Math.min(0.08, aLong * 0.005)) - (this._headZ || 0)) * gk;
+            const H = tv.isPlane ? null : this._seatHead(tv, dt, speed);
+            this._headX = H ? H.x : 0;
+            this._headZ = H ? H.z : 0;
             this.lean += (this.leanTarget - this.lean) * (1.0 - Math.exp(-dt * 6.0));
             const out = this.lean * this.lean * (3.0 - 2.0 * this.lean);
             // Each car model seats the driver differently (vehicle.driverEye)
             const eye = tv.driverEye || this.cockpitOffset;
             const ox = eye.x + this._headX - out * 0.8;
-            const oy = eye.y + out * 0.07 + Math.sin(this._shakeTime * 7.3) * Math.min(0.004, Math.abs(speed) * 0.0002);
+            const oy = eye.y + out * 0.07 + (H ? H.y : 0) + Math.sin(this._shakeTime * 7.3) * Math.min(0.004, Math.abs(speed) * 0.0002);
             const oz = eye.z + this._headZ - out * 0.12;
             if (tv.mesh && tv.mesh.parent) {
                 // through the body's transform, so the view rolls and pitches with the car
@@ -497,11 +537,94 @@ export class CameraController {
             } else {
                 this.camera.up.set(0, 1, 0);
             }
+            // Cinematic motion (_carMotion): the chase camera swings out wide and banks through a corner, overshoots and
+            // settles when you change direction, and shakes with speed, sliding and flooring it; the seat view a little
+            const mo = isAir ? null : this._carMotion(tv, dt, speed);
+            const free = 1 - aim;
+            if (mo) {
+                const wide = (mo.side + mo.sway * 1.5) * (1 - inSeat) * free;
+                this._moOff.set(Math.cos(vy) * wide, mo.bob * free, -Math.sin(vy) * wide);
+            } else this._moOff.set(0, 0, 0);
+            this.camera.position.add(this._moOff);
             this.camera.lookAt(this._blendedLookTarget);
-            // Roll: the seat view tilts with the body (the neck takes some out); the chase camera banks a hair
-            const chaseBank = Math.max(-0.03, Math.min(0.03, (this._turnLook || 0) * 0.012));
-            const roll = (tv.bodyRoll || 0) * 0.6 * inSeat + chaseBank * (1 - inSeat);
-            if (roll) this.camera.rotateZ(roll * (1 - aim));
+            // Roll: the seat view tilts with the body (the neck takes some out); the chase camera banks into the turn
+            let roll = (tv.bodyRoll || 0) * 0.6 * inSeat;
+            if (mo) {
+                roll += (mo.bank + mo.sway * 0.25) * (1 - inSeat * 0.7) + mo.shakeR;
+                this.camera.rotateX(mo.shakeP * free);
+                this.camera.rotateY(mo.shakeY * free);
+            }
+            if (roll) this.camera.rotateZ(roll * free);
+            // The driver's head in the seat (_seatHead): nods, tilts and shakes on top of the car's own motion
+            if (H && inSeat > 0.001) {
+                const k = inSeat * free;
+                this.camera.rotateX(H.pitch * k);
+                this.camera.rotateY(H.yaw * k);
+                this.camera.rotateZ(H.roll * k);
+            }
         }
+    }
+
+    /**
+     * The driver's head on the neck, in the seat: springs pulled by the g-forces (it lags into a corner or a stop,
+     * overshoots a touch and settles), a nod under braking and a lurch at each gear change, a jolt when the car's
+     * body rises or drops (crests, dips, kerbs, landings), a shudder as the engine catches or dies, the engine's
+     * buzz at idle and the road's through the seat at speed. Offsets in the car's frame (m) and radians.
+     */
+    _seatHead(tv, dt, speed) {
+        const S = () => ({ x: 0, v: 0 });
+        let h = this._sh;
+        if (!h || h.car !== tv) {
+            h = this._sh = { car: tv, x: S(), y: S(), z: S(), p: S(), r: S(), t: 0, shift: tv.shiftCount || 0,
+                on: tv.engineOn !== false, shudder: 0, lastY: null, lastVy: 0, out: { x: 0, y: 0, z: 0, pitch: 0, roll: 0, yaw: 0 } };
+        }
+        const d = Math.min(0.05, Math.max(dt, 1e-3));
+        h.t += d;
+        const sp = Math.abs(speed);
+        const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+        const aLat = Number.isFinite(tv.accelLat) ? tv.accelLat : 0, aLong = Number.isFinite(tv.accelLong) ? tv.accelLong : 0;
+        const to = (s, target, k, c) => { s.v += (k * (target - s.x) - c * s.v) * d; s.x += s.v * d; };
+        to(h.x, cl(-aLat * 0.0065, -0.085, 0.085), 55, 9);
+        to(h.z, cl(aLong * 0.006, -0.08, 0.09), 55, 9);
+        to(h.y, 0, 130, 11);
+        to(h.p, cl(aLong * 0.0035, -0.05, 0.03), 60, 9);      // braking tips the head forward
+        to(h.r, cl(aLat * 0.0035, -0.045, 0.045), 50, 8);
+        // The body rising or dropping under you (the car's height: terrain, crests, the suspension): the head lags it
+        const y = (tv.position ? tv.position.y || 0 : 0) + (tv.bumpHeave || 0);
+        if (h.lastY !== null) {
+            const vy = (y - h.lastY) / d;
+            if (Math.abs(vy) < 25) h.y.v -= cl(vy - h.lastVy, -3, 3) * 0.5;
+            h.lastVy = Math.abs(vy) < 25 ? vy : 0;
+        }
+        h.lastY = y;
+        // A gear change: drive drops out for a moment and you lurch forward, then it picks up again
+        const sc = tv.shiftCount || 0;
+        if (sc !== h.shift) {
+            h.shift = sc;
+            if (sp > 2 && aLong > -1) { h.z.v -= 0.32; h.p.v -= 0.2; }
+        }
+        // The engine catching or dying shakes the whole car
+        const on = tv.engineOn !== false;
+        if (on !== h.on) {
+            h.on = on;
+            h.shudder = on ? 0.6 : 0.45;
+            h.y.v -= 0.12;
+        }
+        h.shudder = Math.max(0, h.shudder - d);
+        const T = h.t;
+        const buzz = on ? (sp < 1 ? 0.00055 : 0.00025) : 0;
+        const road = sp > 0.5 ? 0.0002 + Math.min(40, sp) * 0.00003 : 0;
+        const shud = h.shudder > 0 ? Math.sin(Math.PI * Math.min(1, h.shudder / 0.6)) * 0.006 : 0;
+        const n1 = Math.sin(T * 131) + Math.sin(T * 89.3 + 1.1) * 0.7;     // (fast enough to read as vibration)
+        const n2 = Math.sin(T * 103.7 + 0.4) + Math.sin(T * 61.1) * 0.6;
+        const n3 = Math.sin(T * 17.3 + 2) * 0.6 + Math.sin(T * 23.9) * 0.4; // the slower roll of the road surface
+        const o = h.out;
+        o.x = h.x.x;
+        o.z = h.z.x;
+        o.y = h.y.x + n1 * (buzz + road) + n3 * road * 2.5 + n2 * shud;
+        o.pitch = h.p.x + n2 * (buzz + road) * 0.8 + n3 * road * 1.5 + n1 * shud * 0.5;
+        o.roll = h.r.x + n3 * road + n2 * shud * 0.4;
+        o.yaw = n1 * shud * 0.3;
+        return o;
     }
 }

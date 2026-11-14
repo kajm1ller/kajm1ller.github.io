@@ -16,6 +16,7 @@
 
 import * as THREE from 'three';
 import { CAR_MODEL_IDS, getCarModel, getFleetGeometry, getModelGeometry, getPartMaterials, getUnitWheelGeometry } from './carModels.js';
+import { PLATE, createFleetPlateMaterial, randomPlateIndex } from './licensePlates.js';
 
 const _scratchMat4 = new THREE.Matrix4();
 const _scratchPos = new THREE.Vector3();
@@ -24,6 +25,9 @@ const _scratchEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _scratchScale = new THREE.Vector3(1, 1, 1);
 const _wheelScale = new THREE.Vector3(1, 1, 1);
 const _zeroScale = new THREE.Vector3(0, 0, 0);
+const _carMat4 = new THREE.Matrix4();
+const _wheelPos = new THREE.Vector3();
+const _plateUp = new THREE.Vector3(0, 1, 0);
 const _scratchColor = new THREE.Color();
 
 /**
@@ -104,6 +108,13 @@ export function mergeBufferGeometries(geometries) {
     return merged;
 }
 
+/** Marks the first n instances of an instanced attribute for upload (three.js otherwise sends the whole buffer, every frame). */
+function uploadFirst(attr, n) {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, n * attr.itemSize);
+    attr.needsUpdate = true;
+}
+
 export class InstancedVehicleFleet {
     constructor(options = {}) {
         this.maxCapacity = options.maxCapacity || 64;
@@ -118,12 +129,13 @@ export class InstancedVehicleFleet {
             body: createFleetBodyMaterial(),
             tire: new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.92, metalness: 0.0 }),
             rim: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.85, envMapIntensity: 1.2 }),
-            glass: getPartMaterials().glass
+            glass: getPartMaterials().glass,
+            plate: createFleetPlateMaterial()
         };
 
         // model id -> { mesh, count, model, wheels }
         this.batches = new Map();
-        this.meshes = { tires: null, rims: null };
+        this.meshes = { tires: null, rims: null, plates: null };
 
         this.metrics = {
             vehicleCount: 0,
@@ -154,7 +166,7 @@ export class InstancedVehicleFleet {
             glass.name = `instanced_${id}_glass`;
             glass.instanceMatrix = mesh.instanceMatrix;     // same cars, same matrices
             meshes.push(mesh, glass);
-            this.batches.set(id, { mesh, glass, count: 0, model: getCarModel(id), wheels: getModelGeometry(id).wheels });
+            this.batches.set(id, { mesh, glass, count: 0, model: getCarModel(id), wheels: getModelGeometry(id).wheels, plates: getModelGeometry(id).plates || [] });
         }
 
         const wheelGeo = getUnitWheelGeometry();
@@ -163,6 +175,16 @@ export class InstancedVehicleFleet {
         this.meshes.rims = new THREE.InstancedMesh(wheelGeo.rim, this.materials.rim, max * 4);
         this.meshes.rims.name = 'instanced_wheel_rims';
         this.meshes.rims.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 4 * 3), 3);
+        // License plates: every car's front and back plate in one batch, each showing its car's plate
+        // (vehicle.plate, the same one its own mesh wears) out of the licensePlates.js atlas
+        const plateGeo = new THREE.PlaneGeometry(PLATE.W, PLATE.H);
+        this._plateIndex = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 1);
+        this._plateIndex.setUsage(THREE.DynamicDrawUsage);
+        plateGeo.setAttribute('plateIndex', this._plateIndex);
+        this.meshes.plates = new THREE.InstancedMesh(plateGeo, this.materials.plate, max * 2);
+        this.meshes.plates.name = 'instanced_license_plates';
+        this.meshes.plates.receiveShadow = this.enableShadows;
+        meshes.push(this.meshes.plates);
         for (const m of [this.meshes.tires, this.meshes.rims]) {
             if (this.enableShadows) {
                 m.castShadow = true;
@@ -207,6 +229,8 @@ export class InstancedVehicleFleet {
 
         for (const batch of this.batches.values()) batch.count = 0;
         let wheelIndex = 0;
+        let plateIndex = 0;
+        const plates = this.meshes.plates;
 
         for (let i = 0; i < count; i++) {
             const v = vehicles[i];
@@ -223,8 +247,12 @@ export class InstancedVehicleFleet {
             const scaleVec = isMountedIndividually ? _zeroScale : _scratchScale;
 
             _scratchPos.set(px, py, pz);
-            _scratchQuat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+            // heading, then the slope's pitch / roll (vehicle.js _followGround)
+            const gp = v.groundPitch || 0, gr = v.groundRoll || 0;
+            if (gp || gr) { _scratchEuler.set(gp, yaw, gr, 'YXZ'); _scratchQuat.setFromEuler(_scratchEuler); }
+            else _scratchQuat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
             _scratchMat4.compose(_scratchPos, _scratchQuat, scaleVec);
+            _carMat4.copy(_scratchMat4);
 
             batch.mesh.setMatrixAt(slot, _scratchMat4);
             const colorHex = v.color !== undefined ? v.color : (v.bodyColor || 0x111111);
@@ -239,15 +267,28 @@ export class InstancedVehicleFleet {
             else _wheelScale.set(W.width, W.radius, W.radius);
             _scratchColor.setHex(W.rim);
 
+            // Plates: (0, y, z) in the car turned by its yaw; front plates face the nose (-z)
+            if (!isMountedIndividually) {
+                if (v.plate === undefined) v.plate = randomPlateIndex();
+                for (const pl of batch.plates) {
+                    _scratchPos.set(0, pl.y, pl.z).applyMatrix4(_carMat4);
+                    _scratchQuat.setFromAxisAngle(_plateUp, pl.back ? yaw : yaw + Math.PI);
+                    _scratchMat4.compose(_scratchPos, _scratchQuat, _scratchScale);
+                    plates.setMatrixAt(plateIndex, _scratchMat4);
+                    this._plateIndex.array[plateIndex] = v.plate;
+                    plateIndex++;
+                }
+            }
+
             const wheels = batch.wheels;
             for (let w = 0; w < wheels.length; w++) {
                 const wh = wheels[w];
                 const wheelYaw = wh.steer ? (yaw + steer) : yaw;
                 const lx = wh.x, ly = wh.y, lz = wh.z;
 
-                const wx = px + (lx * cosYaw + lz * sinYaw);
-                const wy = py + ly;
-                const wz = pz + (-lx * sinYaw + lz * cosYaw);
+                // (through the car's own matrix, so on a slope the wheels stay under the tilted body)
+                _wheelPos.set(lx, ly, lz).applyMatrix4(_carMat4);
+                const wx = _wheelPos.x, wy = _wheelPos.y, wz = _wheelPos.z;
 
                 _scratchPos.set(wx, wy, wz);
                 _scratchEuler.set(-roll, wheelYaw, 0);
@@ -268,18 +309,25 @@ export class InstancedVehicleFleet {
             mesh.count = batch.glass.count = batch.count;
             mesh.visible = batch.glass.visible = batch.count > 0;
             if (batch.count > 0) {
-                mesh.instanceMatrix.needsUpdate = true;
-                mesh.instanceColor.needsUpdate = true;
+                uploadFirst(mesh.instanceMatrix, batch.count);
+                uploadFirst(mesh.instanceColor, batch.count);
                 drawCalls += 2;
             }
+        }
+        plates.count = plateIndex;
+        plates.visible = plateIndex > 0;
+        if (plateIndex > 0) {
+            uploadFirst(plates.instanceMatrix, plateIndex);
+            uploadFirst(this._plateIndex, plateIndex);
+            drawCalls += 1;
         }
         this.meshes.tires.count = wheelIndex;
         this.meshes.rims.count = wheelIndex;
         this.meshes.tires.visible = this.meshes.rims.visible = wheelIndex > 0;
         if (wheelIndex > 0) {
-            this.meshes.tires.instanceMatrix.needsUpdate = true;
-            this.meshes.rims.instanceMatrix.needsUpdate = true;
-            this.meshes.rims.instanceColor.needsUpdate = true;
+            uploadFirst(this.meshes.tires.instanceMatrix, wheelIndex);
+            uploadFirst(this.meshes.rims.instanceMatrix, wheelIndex);
+            uploadFirst(this.meshes.rims.instanceColor, wheelIndex);
             drawCalls += 2;
         }
         this.metrics.drawCalls = drawCalls;
@@ -309,6 +357,7 @@ export class InstancedVehicleFleet {
         if (this.scene && this._allMeshes) {
             // Geometries are shared with the individual car meshes (carModels.js), so only the
             // instance buffers go
+            if (this.meshes.plates) this.meshes.plates.geometry.dispose();
             for (const mesh of this._allMeshes) {
                 this.scene.remove(mesh);
                 if (typeof mesh.dispose === 'function') mesh.dispose();

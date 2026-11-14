@@ -21,6 +21,7 @@
 
 import * as THREE from 'three';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { parseMapPart, materialLift, MAP_PART_DEFAULTS, terrainKey } from './mapPartParse.js';
 
 export const ANOTHERMAPO_CONFIG = Object.freeze({
     // Game world projection (world origin sits in Kaj's neighbourhood)
@@ -45,19 +46,19 @@ export const ANOTHERMAPO_CONFIG = Object.freeze({
     // world origin above. Translating its geometry by this offset keeps the world origin, spawn
     // points, road waypoints and boundary walls where they were. Measured by matching identical
     // building vertices in both exports (Building25 by Kaj's house, Frickers downtown).
-    MAP_OFFSET: Object.freeze({ x: -2324.73, y: 0.0, z: -748.02 }),
+    MAP_OFFSET: MAP_PART_DEFAULTS.offset,   // (x -2324.73, z -748.02; kept in mapPartParse.js, which server.js bakes the parts with)
 
     LOADING: Object.freeze({
         PART_COUNT: 621,
-        // part0594 .. part0620 are the flat TERRAIN_DEFAULT ground strips
-        TERRAIN_PART_START: 594,
-        TERRAIN_PART_END: 620,
+        // part0594 .. part0620 are the flat TERRAIN_DEFAULT ground strips (mapPartParse.js)
+        TERRAIN_PART_START: MAP_PART_DEFAULTS.terrainFirst,
+        TERRAIN_PART_END: MAP_PART_DEFAULTS.terrainLast,
         CONCURRENT_CHUNKS: 6,
         TIMEOUT_MS: 30000
     }),
 
     RENDER: Object.freeze({
-        TILE_SIZE: 400
+        TILE_SIZE: MAP_PART_DEFAULTS.tileSize   // 400 m
     }),
 
     SPAWN: Object.freeze({
@@ -340,79 +341,9 @@ function applyMapMaterialClass(material, materialClass) {
             material.side = THREE.FrontSide;
             break;
     }
-}
-
-// Resolve a 1-based (or negative, relative) OBJ index to a 0-based index; -1 when absent
-function resolveObjIndex(token, count) {
-    const n = parseInt(token, 10);
-    if (!Number.isFinite(n) || n === 0) return -1;
-    return n > 0 ? n - 1 : count + n;
-}
-
-// Allocation-free OBJ line readers (the map is ~1 GB of text, so split(/\s+/) per line is the load time)
-const _num3 = [0, 0, 0];
-// Up to three numbers after the keyword of `line` into _num3 (NaN when missing)
-function readNumbers(line) {
-    const len = line.length;
-    let i = 0;
-    let n = 0;
-    while (i < len && line.charCodeAt(i) > 32) i++;
-    while (n < 3) {
-        while (i < len && line.charCodeAt(i) <= 32) i++;
-        if (i >= len) break;
-        const start = i;
-        while (i < len && line.charCodeAt(i) > 32) i++;
-        _num3[n++] = parseFloat(line.substring(start, i));
-    }
-    for (; n < 3; n++) _num3[n] = NaN;
-}
-
-// resolveObjIndex for the digits in line[a, b)
-function readObjIndex(line, a, b, count) {
-    if (a >= b) return -1;
-    let neg = false;
-    if (line.charCodeAt(a) === 45) { neg = true; a++; }
-    let n = 0;
-    let digits = 0;
-    for (; a < b; a++, digits++) {
-        const d = line.charCodeAt(a) - 48;
-        if (d < 0 || d > 9) break;
-        n = n * 10 + d;
-    }
-    if (digits === 0 || n === 0) return -1;
-    return neg ? count - n : n - 1;
-}
-
-const _face = [];
-// Corners of an 'f' line as (v, vt, vn) 0-based triples in _face; returns the corner count
-function readFace(line, vCount, tCount, nCount) {
-    const len = line.length;
-    let i = 1;
-    let corners = 0;
-    for (;;) {
-        while (i < len && line.charCodeAt(i) <= 32) i++;
-        if (i >= len) break;
-        const start = i;
-        while (i < len && line.charCodeAt(i) > 32) i++;
-        const s1 = line.indexOf('/', start);
-        let vEnd = i, vtA = -1, vtB = -1, vnA = -1, vnB = -1;
-        if (s1 >= 0 && s1 < i) {
-            vEnd = s1;
-            const s2 = line.indexOf('/', s1 + 1);
-            if (s2 >= 0 && s2 < i) {
-                vtA = s1 + 1; vtB = s2;
-                vnA = s2 + 1; vnB = i;
-            } else {
-                vtA = s1 + 1; vtB = i;
-            }
-        }
-        const o = corners * 3;
-        _face[o] = readObjIndex(line, start, vEnd, vCount);
-        _face[o + 1] = vtA < 0 ? -1 : readObjIndex(line, vtA, vtB, tCount);
-        _face[o + 2] = vnA < 0 ? -1 : readObjIndex(line, vnA, vnB, nCount);
-        corners++;
-    }
-    return corners;
+    // three.js draws transparent double-sided materials twice (back, then front), flagging needsUpdate each time: a full
+    // program re-derive on every draw. These are alpha-tested flat cutouts, so one pass looks the same.
+    if (material.transparent && material.side === THREE.DoubleSide) material.forceSinglePass = true;
 }
 
 export class AnothermapoLoader {
@@ -434,8 +365,27 @@ export class AnothermapoLoader {
         // Physically based surfaces: MeshStandardMaterial with the cc0textures normal / ORM maps that sit next to each colour map
         this.pbr = options.pbr !== undefined ? !!options.pbr : false;
         this.anisotropy = options.anisotropy || 1;
+        // (texture) => void that puts a decoded map texture on the GPU (renderer.initTexture). With it each decoded image
+        // is uploaded and its CPU copy closed as it arrives, instead of every texture sitting decoded in memory (1.4 GB at
+        // full size) until the first frame uploads them all next to it: that pile-up killed phone tabs at 97%.
+        this.uploadTexture = options.uploadTexture || null;
+        // A KTX2Loader (set up for the renderer) to load the GPU-compressed copies of the map textures that
+        // tools/buildMapKtx2.mjs bakes (listed in <basePath>ktx2.json): the same 2048 px textures in a quarter of the
+        // GPU memory (~0.5 GB instead of ~1.9), which is what lets a phone hold High. Without the list, the originals.
+        this.ktx2Loader = options.ktx2Loader || null;
+        // Leave out OSM2World's road_marking_dash overlay (white European lane dashes on every road, no yellow: every
+        // street read as one-way); roadMarkings.js draws US markings instead
+        this.dropDashes = options.dropDashes !== false;
+        this._ktx2 = null;
+        this._decoding = 0;
+        this._decodeQueue = [];
         // Pull OSM2World's crossed-quad tree billboards out of the tile geometry so TreeSystem can draw real trees instead
         this.extractTrees = options.extractTrees !== undefined ? !!options.extractTrees : false;
+        // The real ground (terrain.js Terrain, or a promise of one): parts are draped over it as they're parsed
+        // (mapPartParse.js putOnTerrain). terrainUrl lets the workers load it themselves.
+        this.terrainSource = options.terrain || null;
+        this.terrainUrl = options.terrainUrl || null;
+        this.terrain = null;
         this.treeInstances = [];
         this._treeKeys = new Map();
         this._pbrTextureCache = new Map();
@@ -463,6 +413,57 @@ export class AnothermapoLoader {
         this.totalTriangles = 0;
     }
 
+    /**
+     * Module workers running mapPartWorker.js, one per spare core (2..8): { size, run(msg) -> Promise<reply>, close() }.
+     * Null where workers can't start (the parts are then parsed on the page). A worker that dies fails only the parts
+     * it held; the rest carry on with the others.
+     */
+    _startPartWorkers() {
+        if (typeof Worker === 'undefined') return null;
+        const n = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+        const idle = [], queue = [], pending = new Map();
+        let nextId = 1, alive = 0;
+        const pump = () => {
+            while (idle.length && queue.length) {
+                const w = idle.pop(), job = queue.shift();
+                pending.set(job.id, { ...job, w });
+                w.postMessage({ id: job.id, ...job.msg });
+            }
+        };
+        const spawn = () => {
+            let w;
+            try { w = new Worker(new URL('./mapPartWorker.js', import.meta.url), { type: 'module' }); } catch (e) { return; }
+            alive++;
+            w.onmessage = (e) => {
+                const job = pending.get(e.data.id);
+                pending.delete(e.data.id);
+                idle.push(w);
+                if (job) { if (e.data.error) job.reject(new Error(e.data.error)); else job.resolve(e.data); }
+                pump();
+            };
+            w.onerror = (e) => {
+                // the worker can't run (no module workers here, or it crashed): its jobs and new ones go back to the page
+                e.preventDefault();
+                alive--;
+                for (const [id, job] of pending) if (job.w === w) { pending.delete(id); job.reject(Object.assign(new Error('worker failed'), { workerDied: true })); }
+                if (!alive) while (queue.length) queue.shift().reject(Object.assign(new Error('no workers'), { workerDied: true }));
+                w.terminate();
+            };
+            idle.push(w);
+        };
+        for (let i = 0; i < n; i++) spawn();
+        if (!alive) return null;
+        return {
+            size: n,
+            run: (msg) => new Promise((resolve, reject) => {
+                if (!alive) { reject(Object.assign(new Error('no workers'), { workerDied: true })); return; }
+                queue.push({ id: nextId++, msg, resolve, reject });
+                pump();
+            }),
+            close: () => { for (const w of idle) w.terminate(); }
+        };
+    }
+
     _partName(partIndex) {
         const { PART_PREFIX, PART_EXT } = ANOTHERMAPO_CONFIG.PATHS;
         return `${PART_PREFIX}${String(partIndex).padStart(4, '0')}${PART_EXT}`;
@@ -487,6 +488,13 @@ export class AnothermapoLoader {
 
         report(5, 'Loading materials.mtl...');
 
+        if (this.ktx2Loader) {
+            try {
+                const r = await fetch(this.basePath + 'ktx2.json');
+                if (r.ok) this._ktx2 = new Set((await r.json()).files);
+            } catch (e) { /* none baked: the originals */ }
+        }
+
         const mtlLoader = new MTLLoader();
         mtlLoader.setPath(this.basePath);
 
@@ -499,14 +507,19 @@ export class AnothermapoLoader {
                         // and track every texture so load() only resolves once they have all arrived
                         const texCache = new Map();
                         const texLoader = new THREE.TextureLoader(materials.manager);
-                        this._texLoader = texLoader;
+                        this._texLoader = { load: (url, onLoad, onProgress, onError) => {
+                            const resolved = materials.manager.resolveURL(url);
+                            return this._ktx2 && this._ktx2.has(new URL(resolved, location.href).pathname)
+                                ? this._loadKtx2(texLoader, resolved, onLoad, onProgress, onError)
+                                : this._loadTex(texLoader, resolved, onLoad, onProgress, onError);
+                        } };
                         materials.loadTexture = (url, mapping, onLoad, onProgress, onError) => {
                             if (texCache.has(url)) {
                                 return texCache.get(url);
                             }
                             let settle;
                             this.texturePromises.push(new Promise((r) => { settle = r; }));
-                            const texture = texLoader.load(
+                            const texture = this._texLoader.load(
                                 url,
                                 (tex) => {
                                     this._downscaleTexture(tex);
@@ -542,7 +555,34 @@ export class AnothermapoLoader {
             this.materials = null;
         }
 
+        // the ground has to be known before the first part is parsed
+        this.terrain = this.terrainSource ? await Promise.resolve(this.terrainSource).catch(() => null) : null;
+        const groundKey = terrainKey(this.terrain);
+        const terrainUrl = this.terrain && this.terrain.levels && this.terrain.levels.length ? this.terrainUrl : null;
         report(15, `Loaded materials. Loading ${this.totalParts} map parts...`);
+
+        // Parts are fetched and parsed by a pool of workers (mapPartWorker.js), one per spare core, off the page; each
+        // takes the server's baked binary when there is one (server.js) and the OBJ text otherwise
+        const pool = this._startPartWorkers();
+        let useBin = true;   // off after the first part without a binary (a static host): no point asking again
+        const parsePart = async (partName, isTerrain, reload) => {
+            const objUrl = new URL(this.basePath + partName, location.href).href;
+            // (a coarser ground grid (phones, terrain.js plSteps) has its own bake on the server)
+            const pl = this.terrain && this.terrain.plSteps ? this.terrain.plSteps : null;
+            const binUrl = useBin && !this.editBlocks ? objUrl.replace(/\.obj$/, '.bin') + (pl ? `?pl=${pl[0]}-${pl[1]}` : '') : null;
+            const opts = { offset: this.offset, tileSize: this.tileSize, trees: this.extractTrees, isTerrain, blocks: this.registerColliders && !!spatialGrid, edit: !!this.editBlocks,
+                groundKey, terrainUrl, exaggeration: this.terrain ? this.terrain.exaggeration : 1, pl };
+            const onPage = async () => {
+                const resp = await fetch(objUrl, reload ? { cache: 'reload' } : undefined);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                return parseMapPart(await resp.text(), { ...opts, terrain: this.terrain });
+            };
+            if (!pool) return onPage();
+            let msg;
+            try { msg = await pool.run({ objUrl, binUrl, opts, reload }); } catch (err) { if (err.workerDied) return onPage(); throw err; }
+            if (binUrl && !msg.bin) useBin = false;
+            return msg.part;
+        };
 
         let currentIndex = 0;
         const loadPartWorker = async () => {
@@ -552,12 +592,9 @@ export class AnothermapoLoader {
 
                 let partFailed = false;
                 try {
-                    const resp = await fetch(this.basePath + partName, this.reloadParts && this.reloadParts.has(partName) ? { cache: 'reload' } : undefined);
-                    if (!resp.ok) {
-                        throw new Error(`HTTP ${resp.status}`);
-                    }
-                    const rawText = await resp.text();
-                    this._ingestObjText(rawText, partName, this._isTerrainPart(partIndex), spatialGrid);
+                    const isTerrain = this._isTerrainPart(partIndex);
+                    const part = await parsePart(partName, isTerrain, !!(this.reloadParts && this.reloadParts.has(partName)));
+                    this._ingestPart(part, partName, isTerrain, spatialGrid);
                     this.parts.push(partName);
                 } catch (err) {
                     partFailed = true;
@@ -574,10 +611,10 @@ export class AnothermapoLoader {
         };
 
         const workers = [];
-        for (let w = 0; w < this.batchSize; w++) {
+        for (let w = 0; w < (pool ? pool.size * 2 : this.batchSize); w++) {   // two parts queued per worker keeps each busy
             workers.push(loadPartWorker());
         }
-        await Promise.all(workers);
+        try { await Promise.all(workers); } finally { if (pool) pool.close(); }
 
         report(90, 'Building map tiles...');
         await this._buildTileMeshes((built, total) => {
@@ -635,37 +672,54 @@ export class AnothermapoLoader {
         const terrainInfo = this.materialInfoCache.get('TERRAIN_DEFAULT_0|T');
         if (!terrainInfo || !Number.isFinite(tb.minX) || !Number.isFinite(tb.minZ)) return null;
 
-        const corners = [
-            [tb.minX, tb.minZ],
-            [tb.minX, tb.maxZ],
-            [tb.maxX, tb.maxZ],
-            [tb.maxX, tb.minZ]
-        ];
-        const y = -0.05;
-        const pos = new Float32Array(12);
-        const nrm = new Int16Array(12);
-        const uv = new Float32Array(8);
-        const col = new Uint16Array(12);
-        for (let i = 0; i < 4; i++) {
-            const [x, z] = corners[i];
-            pos[i * 3] = x;
-            pos[i * 3 + 1] = y;
-            pos[i * 3 + 2] = z;
-            nrm[i * 3 + 1] = 32767;
-            uv[i * 2] = x - this.offset.x;
-            uv[i * 2 + 1] = -(z - this.offset.z);
-            col[i * 3] = terrainInfo.r;
-            col[i * 3 + 1] = terrainInfo.g;
-            col[i * 3 + 2] = terrainInfo.b;
-        }
+        // On the real ground (terrain.js) the sheet follows the ground's drawn grid, FILLER_DROP below it, so it fills a
+        // hole without ever coming up through a road (a flat sheet at y = -0.05 covered every road lower than that)
+        const t = this.terrain && this.terrain.levels && this.terrain.levels.length ? this.terrain : null;
+        const PL = t ? t.plInfo() : null;
+        const FILLER_DROP = 0.3;
+        const quads = [];   // [x0, z0, x1, z1] grid cells (each its own 2 triangles, split as terrain.js splits them)
+        if (PL) {
+            const F = PL.fine, sc = PL.coarse.s;
+            const gx0 = Math.floor(tb.minX / sc) * sc, gz0 = Math.floor(tb.minZ / sc) * sc;
+            for (let x = gx0; x < tb.maxX; x += sc) for (let z = gz0; z < tb.maxZ; z += sc) {
+                if (F && x >= F.x0 && x + sc <= F.x1 && z >= F.z0 && z + sc <= F.z1) continue;
+                quads.push([x, z, x + sc, z + sc]);
+            }
+            if (F) for (let x = F.x0; x < F.x1; x += F.s) for (let z = F.z0; z < F.z1; z += F.s) quads.push([x, z, x + F.s, z + F.s]);
+        } else quads.push([tb.minX, tb.minZ, tb.maxX, tb.maxZ]);
+        const nq = quads.length;
+        const pos = new Float32Array(nq * 12);
+        const nrm = new Int16Array(nq * 12);
+        const uv = new Float32Array(nq * 8);
+        const col = new Uint16Array(nq * 12);
+        const index = new Uint32Array(nq * 6);
+        const hAt = (x, z) => (t ? t.heightAt(x, z) - FILLER_DROP : -0.05);
+        quads.forEach(([x0, z0, x1, z1], q) => {
+            // corners (x0, z0), (x0, z1), (x1, z1), (x1, z0); split along (x0, z0)-(x1, z1) like the ground's cells
+            const cs = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]];
+            for (let i = 0; i < 4; i++) {
+                const [x, z] = cs[i], k = q * 4 + i;
+                pos[k * 3] = x;
+                pos[k * 3 + 1] = hAt(x, z);
+                pos[k * 3 + 2] = z;
+                nrm[k * 3 + 1] = 32767;
+                uv[k * 2] = x - this.offset.x;
+                uv[k * 2 + 1] = -(z - this.offset.z);
+                col[k * 3] = terrainInfo.r;
+                col[k * 3 + 1] = terrainInfo.g;
+                col[k * 3 + 2] = terrainInfo.b;
+            }
+            // Counter-clockwise when seen from above so the face normal points up
+            const b = q * 4;
+            index.set([b, b + 1, b + 2, b, b + 2, b + 3], q * 6);
+        });
 
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
         geometry.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
         geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
         geometry.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
-        // Counter-clockwise when seen from above so the face normal points up
-        geometry.setIndex([0, 1, 2, 0, 2, 3]);
+        geometry.setIndex(new THREE.BufferAttribute(index, 1));
         geometry.computeBoundingBox();
         geometry.computeBoundingSphere();
 
@@ -790,9 +844,10 @@ export class AnothermapoLoader {
 
         const toUnorm16 = (v) => Math.max(0, Math.min(65535, Math.round(v * 65535)));
         const info = {
+            skip: this.dropDashes && /road_marking_dash\.png$/i.test(map && map.userData ? map.userData.sourceUrl || '' : ''),
             batchKey,
             // Lift road markings slightly above the asphalt; terrain, grass, sidewalks and roads stay flush at y = 0
-            lift: (!isTerrainPart && !mName.endsWith('_0') && (mName.includes('ROAD_MARKING') || mName.endsWith('_1'))) ? 0.012 : 0,
+            lift: materialLift(name, isTerrainPart),
             r: toUnorm16(color.r),
             g: toUnorm16(color.g),
             b: toUnorm16(color.b)
@@ -842,13 +897,7 @@ export class AnothermapoLoader {
      * Record one OSM2World tree billboard triangle. Every tree is two vertical quads that share a centre
      * (x, z), so the XZ centre of any of its triangles' bounding boxes identifies the tree.
      */
-    _collectTreeTriangle(positions, v0, v1, v2, isConifer) {
-        const x0 = positions[v0 * 3], x1 = positions[v1 * 3], x2 = positions[v2 * 3];
-        const y0 = positions[v0 * 3 + 1], y1 = positions[v1 * 3 + 1], y2 = positions[v2 * 3 + 1];
-        const z0 = positions[v0 * 3 + 2], z1 = positions[v1 * 3 + 2], z2 = positions[v2 * 3 + 2];
-        const minX = Math.min(x0, x1, x2), maxX = Math.max(x0, x1, x2);
-        const minY = Math.min(y0, y1, y2), maxY = Math.max(y0, y1, y2);
-        const minZ = Math.min(z0, z1, z2), maxZ = Math.max(z0, z1, z2);
+    _collectTreeTriangle(minX, maxX, minY, maxY, minZ, maxZ, isConifer) {
         const cx = (minX + maxX) * 0.5;
         const cz = (minZ + maxZ) * 0.5;
         const key = (Math.round(cx * 20) / 20) + ',' + (Math.round(cz * 20) / 20);
@@ -866,9 +915,80 @@ export class AnothermapoLoader {
     }
 
     /**
-     * Parse one OSM2World OBJ part, register its obstacle colliders, and append its triangles
-     * (offset into game world space) to the per-tile, per-batch-material vertex buckets.
+     * TextureLoader.load, but the image is decoded off the main thread (createImageBitmap) and flipped / downscaled
+     * there too: a 2048 px JPEG decoded on the page cost its first frame 50-100 ms, ~4 s over the map's textures.
      */
+    _loadTex(fallback, url, onLoad, onProgress, onError, tex = null) {
+        if (typeof createImageBitmap !== 'function' && !tex) return fallback.load(url, onLoad, onProgress, onError);
+        tex = tex || new THREE.Texture();
+        tex.flipY = false;   // flipped as it's decoded: an ImageBitmap ignores UNPACK_FLIP_Y
+        const max = this.maxTextureSize;
+        fetch(url)
+            .then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.blob(); })
+            // a few decodes at a time: a full-size decode is 16 MB before any downscale, and a hundred at once is a phone's whole budget
+            .then((blob) => this._decodeSlot(() => createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+                .then((bmp) => {
+                    if (!max || (bmp.width <= max && bmp.height <= max)) return bmp;
+                    const k = max / Math.max(bmp.width, bmp.height);
+                    return createImageBitmap(bmp, { resizeWidth: Math.max(1, Math.round(bmp.width * k)), resizeHeight: Math.max(1, Math.round(bmp.height * k)), resizeQuality: 'high' })
+                        .finally(() => bmp.close());
+                })
+                .then((bmp) => {
+                    tex.image = bmp;
+                    tex.needsUpdate = true;
+                    if (onLoad) onLoad(tex);
+                    if (this.uploadTexture && tex.image === bmp) {
+                        // once it's on the GPU the decoded copy is only dead weight
+                        tex.onUpdate = () => { tex.onUpdate = null; bmp.close(); };
+                        this.uploadTexture(tex);
+                    }
+                })))
+            .catch((err) => { if (onError) onError(err); });
+        return tex;
+    }
+
+    /**
+     * The baked .ktx2 next to a texture (GPU-compressed, its own mipmaps, already flipped), into a Texture handed out
+     * now (the materials take it before it has loaded) and made a compressed one when it arrives. Falls back to the original.
+     */
+    _loadKtx2(fallback, url, onLoad, onProgress, onError) {
+        const tex = new THREE.Texture();
+        tex.flipY = false;
+        this.ktx2Loader.loadAsync(url.replace(/\.[^./]+$/, '.ktx2'))
+            .then((ct) => {
+                tex.isCompressedTexture = true;     // (what WebGLTextures checks to upload it compressed)
+                tex.image = ct.image;
+                tex.mipmaps = ct.mipmaps;
+                tex.format = ct.format;
+                tex.type = ct.type;
+                tex.generateMipmaps = false;
+                tex.minFilter = ct.mipmaps.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+                tex.needsUpdate = true;
+                if (onLoad) onLoad(tex);
+                if (this.uploadTexture) {
+                    tex.onUpdate = () => { tex.onUpdate = null; tex.mipmaps = []; };   // on the GPU: drop the CPU copy
+                    this.uploadTexture(tex);
+                }
+            }, (err) => {
+                console.warn(`[AnothermapoLoader] ${url}: no usable .ktx2, loading the original`, err);
+                this._loadTex(fallback, url, onLoad, onProgress, onError, tex);
+            });
+        return tex;
+    }
+
+    _decodeSlot(job) {
+        const run = () => {
+            this._decoding++;
+            return job().finally(() => {
+                this._decoding--;
+                const next = this._decodeQueue.shift();
+                if (next) next();
+            });
+        };
+        if (this._decoding < 4) return run();
+        return new Promise((resolve, reject) => this._decodeQueue.push(() => run().then(resolve, reject)));
+    }
+
     _downscaleTexture(tex) {
         const max = this.maxTextureSize;
         const img = tex.image;
@@ -882,321 +1002,77 @@ export class AnothermapoLoader {
         tex.needsUpdate = true;
     }
 
-    _ingestObjText(rawText, partName, isTerrainPart, spatialGrid) {
-        const ox = this.offset.x;
-        const oy = this.offset.y;
-        const oz = this.offset.z;
-        const extractColliders = !isTerrainPart && this.registerColliders && !!spatialGrid;
+    /**
+     * Take in one parsed part (mapPartParse.js): register its obstacle colliders, its trees and its editor blocks,
+     * and add its triangles (already in world space, bucketed per tile and material) to the per-tile, per-batch-
+     * material vertex buckets.
+     */
+    _ingestPart(part, partName, isTerrainPart, spatialGrid) {
+        if (part.terrainBounds) {
+            const tb = this.terrainBounds, pb = part.terrainBounds;
+            tb.minX = Math.min(tb.minX, pb.minX); tb.maxX = Math.max(tb.maxX, pb.maxX);
+            tb.minZ = Math.min(tb.minZ, pb.minZ); tb.maxZ = Math.max(tb.maxZ, pb.maxZ);
+        }
+        if (this.editBlocks && part.edit) for (const e of part.edit) this.editBlocks.push({ part: partName, ord: e.ord, name: e.name, box: e.box });
 
-        const positions = [];
-        const uvs = [];
-        const normals = [];
-        const corners = [];          // 9 ints per triangle: (v, vt, vn) x 3, 0-based, -1 when absent
-        const triangleSlots = [];    // material slot per triangle
-        const slotNames = [];
-        const slotByName = new Map();
-        let currentSlot = -1;
-
-        // Per OBJ 'o'/'g' block AABB for obstacle colliders
-        const ignoredMaterials = ANOTHERMAPO_CONFIG.COLLISION.IGNORED_MATERIALS;
-        const minHeight = ANOTHERMAPO_CONFIG.COLLISION.MIN_OBSTACLE_HEIGHT;
-        const minPlanar = ANOTHERMAPO_CONFIG.COLLISION.MIN_PLANAR_SIZE;
-        let minX = Infinity, minY = Infinity, minZ = Infinity;
-        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-        let blockVertexCount = 0;
-        let blockMatName = '';
-        let blockIsTree = false;
-
-        const flushBlock = () => {
-            if (blockVertexCount >= 3) {
-                const height = maxY - minY;
-                const width = maxX - minX;
-                const depth = maxZ - minZ;
-                if (
-                    height >= minHeight &&
-                    (width >= minPlanar || depth >= minPlanar) &&
-                    width <= 60.0 &&
-                    depth <= 60.0
-                ) {
-                    let isIgnored = false;
-                    for (let i = 0; i < ignoredMaterials.length; i++) {
-                        if (blockMatName.includes(ignoredMaterials[i])) {
-                            isIgnored = true;
-                            break;
-                        }
-                    }
-                    if (!isIgnored) {
-                        if (blockIsTree) {
-                            // Tree billboards span the whole canopy (~7 m); only the trunk should block
-                            const tx = (minX + maxX) * 0.5, tz = (minZ + maxZ) * 0.5;
-                            minX = tx - TREE_TRUNK_HALF; maxX = tx + TREE_TRUNK_HALF;
-                            minZ = tz - TREE_TRUNK_HALF; maxZ = tz + TREE_TRUNK_HALF;
-                        }
-                        this._registerWorldBoundsCollider(
-                            minX, minY, minZ,
-                            maxX, maxY, maxZ,
-                            height, spatialGrid, partName, null
-                        );
-                    }
-                }
-            }
-            minX = Infinity; minY = Infinity; minZ = Infinity;
-            maxX = -Infinity; maxY = -Infinity; maxZ = -Infinity;
-            blockVertexCount = 0;
-            blockMatName = '';
-            blockIsTree = false;
-        };
-
-        const edit = this.editBlocks && !isTerrainPart;
-        let eOrd = -1, eCount = 0, eName = '';
-        let eb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-        const flushEdit = () => {
-            if (eOrd >= 0 && eb[0] <= eb[3] && eb[3] - eb[0] <= 200 && eb[5] - eb[2] <= 200) {
-                this.editBlocks.push({ part: partName, ord: eOrd, name: eName, box: eb });
-            }
-            eb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-        };
-
-        const lines = rawText.split('\n');
-        for (let li = 0, len = lines.length; li < len; li++) {
-            const line = lines[li];
-            const c0 = line.charCodeAt(0);
-            const c1 = line.charCodeAt(1);
-
-            if (c0 === 118) {
-                // 'v ' / 'vt' / 'vn'
-                if (c1 === 32) {
-                    readNumbers(line);
-                    const vx = _num3[0] + ox;
-                    const vy = _num3[1] + oy;
-                    const vz = _num3[2] + oz;
-                    positions.push(vx, vy, vz);
-                    if (isTerrainPart) {
-                        const tb = this.terrainBounds;
-                        if (vx < tb.minX) tb.minX = vx;
-                        if (vx > tb.maxX) tb.maxX = vx;
-                        if (vz < tb.minZ) tb.minZ = vz;
-                        if (vz > tb.maxZ) tb.maxZ = vz;
-                    }
-                    if (extractColliders) {
-                        if (vx < minX) minX = vx;
-                        if (vx > maxX) maxX = vx;
-                        if (vy < minY) minY = vy;
-                        if (vy > maxY) maxY = vy;
-                        if (vz < minZ) minZ = vz;
-                        if (vz > maxZ) maxZ = vz;
-                        blockVertexCount++;
-                    }
-                } else if (c1 === 116) {
-                    readNumbers(line);
-                    uvs.push(_num3[0] || 0, _num3[1] || 0);
-                } else if (c1 === 110) {
-                    readNumbers(line);
-                    normals.push(_num3[0] || 0, _num3[1] || 0, _num3[2] || 0);
-                }
-            } else if (c0 === 102 && c1 === 32) {
-                // 'f ' - triangulated as a fan (OSM2World only emits triangles)
-                const vCount = positions.length / 3;
-                const tCount = uvs.length / 2;
-                const nCount = normals.length / 3;
-                const cornerCount = readFace(line, vCount, tCount, nCount);
-                if (cornerCount < 3) continue;
-                if (edit && eOrd >= 0) {
-                    for (let k = 0; k < cornerCount; k++) {
-                        const vi = _face[k * 3] * 3;
-                        const x = positions[vi], y = positions[vi + 1], z = positions[vi + 2];
-                        if (x < eb[0]) eb[0] = x;
-                        if (y < eb[1]) eb[1] = y;
-                        if (z < eb[2]) eb[2] = z;
-                        if (x > eb[3]) eb[3] = x;
-                        if (y > eb[4]) eb[4] = y;
-                        if (z > eb[5]) eb[5] = z;
-                    }
-                }
-                if (currentSlot < 0) {
-                    currentSlot = slotNames.length;
-                    slotNames.push('');
-                    slotByName.set('', currentSlot);
-                }
-                for (let k = 1; k < cornerCount - 1; k++) {
-                    corners.push(
-                        _face[0], _face[1], _face[2],
-                        _face[k * 3], _face[k * 3 + 1], _face[k * 3 + 2],
-                        _face[(k + 1) * 3], _face[(k + 1) * 3 + 1], _face[(k + 1) * 3 + 2]
-                    );
-                    triangleSlots.push(currentSlot);
-                }
-            } else if (c0 === 117 && line.startsWith('usemtl ')) {
-                const name = line.slice(7).trim();
-                let slot = slotByName.get(name);
-                if (slot === undefined) {
-                    slot = slotNames.length;
-                    slotNames.push(name);
-                    slotByName.set(name, slot);
-                }
-                currentSlot = slot;
-                if (!blockMatName) blockMatName = name.toUpperCase();
-            } else if ((c0 === 111 || c0 === 103) && c1 === 32) {
-                // 'o ' / 'g ' starts a new object block
-                if (edit) {
-                    flushEdit();
-                    if (c0 === 111) { eOrd = eCount++; eName = line.slice(2).trim(); } else eOrd = -1;
-                }
-                if (extractColliders) {
-                    flushBlock();
-                    blockIsTree = c0 === 111 && /^Tree\d/.test(line.slice(2));
-                }
+        // Obstacle colliders from each OBJ object's bounds
+        if (!isTerrainPart && this.registerColliders && spatialGrid) {
+            const ignoredMaterials = ANOTHERMAPO_CONFIG.COLLISION.IGNORED_MATERIALS;
+            const minHeight = ANOTHERMAPO_CONFIG.COLLISION.MIN_OBSTACLE_HEIGHT;
+            const minPlanar = ANOTHERMAPO_CONFIG.COLLISION.MIN_PLANAR_SIZE;
+            const bl = part.blocks;
+            for (let k = 0, n = part.blockTree.length; k < n; k++) {
+                let minX = bl[k * 6], maxX = bl[k * 6 + 3], minZ = bl[k * 6 + 2], maxZ = bl[k * 6 + 5];
+                const minY = bl[k * 6 + 1], maxY = bl[k * 6 + 4];
+                const height = maxY - minY, width = maxX - minX, depth = maxZ - minZ;
+                if (height < minHeight || (width < minPlanar && depth < minPlanar) || width > 60.0 || depth > 60.0) continue;
+                const matName = part.blockMats[k];
+                if (ignoredMaterials.some((m) => matName.includes(m))) continue;
+                // OSM2World's trees aren't drawn (vegetation.js plants the real ones, with their own trunks)
+                if (part.blockTree[k]) continue;
+                this._registerWorldBoundsCollider(minX, minY, minZ, maxX, maxY, maxZ, height, spatialGrid, partName, null);
             }
         }
-        if (edit) flushEdit();
-        if (extractColliders) flushBlock();
 
-        // Bucket every triangle by the world tile its centroid falls in, de-duplicating shared corners per material
-        const slotInfo = slotNames.map((name) => this._getMaterialInfo(name, isTerrainPart));
-        // 0 = ordinary surface, 1 = broad-leaved tree billboard, 2 = coniferous tree billboard
-        const slotTreeKind = slotNames.map((name) => {
-            if (!this.extractTrees) return 0;
-            const upper = name.toUpperCase();
-            if (!upper.includes('TREE_BILLBOARD')) return 0;
-            return upper.includes('CONIFER') ? 2 : 1;
-        });
-        const tileSize = this.tileSize;
-        const posCount = positions.length / 3;
-        const uvCount = uvs.length / 2;
-        const normalCount = normals.length / 3;
+        const tr = part.trees;
+        for (let k = 0; k < tr.length; k += 7) this._collectTreeTriangle(tr[k], tr[k + 1], tr[k + 2], tr[k + 3], tr[k + 4], tr[k + 5], tr[k + 6] === 1);
+
+        const slotInfo = part.slotNames.map((name) => this._getMaterialInfo(name, isTerrainPart));
         const tilePrefix = isTerrainPart ? 'T' : 'M';
-        const accumulators = new Map();
-        // Corner key as one number (cheaper than a string) while v/vt/vn fit in a double
-        const uvSpan = uvCount + 1;
-        const nrmSpan = normalCount + 1;
-        let lastAcc = null;
-        const numericKeys = (posCount + 1) * uvSpan * nrmSpan < 9e15;
-
-        for (let t = 0, triCount = triangleSlots.length; t < triCount; t++) {
-            const base = t * 9;
-            const v0 = corners[base];
-            const v1 = corners[base + 3];
-            const v2 = corners[base + 6];
-            if (v0 < 0 || v1 < 0 || v2 < 0 || v0 >= posCount || v1 >= posCount || v2 >= posCount) continue;
-
-            const treeKind = slotTreeKind[triangleSlots[t]];
-            if (treeKind !== 0) {
-                this._collectTreeTriangle(positions, v0, v1, v2, treeKind === 2);
-                continue;
-            }
-
-            const cx = (positions[v0 * 3] + positions[v1 * 3] + positions[v2 * 3]) / 3;
-            const cz = (positions[v0 * 3 + 2] + positions[v1 * 3 + 2] + positions[v2 * 3 + 2]) / 3;
-            const ix = Math.floor(cx / tileSize);
-            const iz = Math.floor(cz / tileSize);
-            const slot = triangleSlots[t];
-            // (the last accumulator is reused while consecutive triangles share a tile and material)
-            let acc = lastAcc && lastAcc.ix === ix && lastAcc.iz === iz && lastAcc.slot === slot ? lastAcc : null;
-            if (!acc) {
-                const tileKey = tilePrefix + ix + ',' + iz;
-                const accKey = tileKey + '|' + slot;
-                acc = accumulators.get(accKey);
-            }
-            if (!acc) {
-                const tileKey = tilePrefix + ix + ',' + iz;
-                const accKey = tileKey + '|' + slot;
-                acc = { tileKey, ix, iz, slot, info: slotInfo[slot], pos: [], nrm: [], uv: [], idx: [], lookup: new Map() };
-                accumulators.set(accKey, acc);
-            }
-            lastAcc = acc;
-
-            // Flat face normal, only used for corners without a 'vn'
-            let fnx = 0, fny = 1, fnz = 0;
-            let hasFaceNormal = false;
-
-            for (let c = 0; c < 3; c++) {
-                const vi = corners[base + c * 3];
-                const ti = corners[base + c * 3 + 1];
-                const ni = corners[base + c * 3 + 2];
-                const hasNormal = ni >= 0 && ni < normalCount;
-                const key = hasNormal
-                    ? (numericKeys ? (vi * uvSpan + ti + 1) * nrmSpan + ni : vi + '/' + ti + '/' + ni)
-                    : (vi + '/' + ti + '/f' + t);
-                let index = acc.lookup.get(key);
-                if (index === undefined) {
-                    index = acc.pos.length / 3;
-                    acc.lookup.set(key, index);
-                    acc.pos.push(positions[vi * 3], positions[vi * 3 + 1] + acc.info.lift, positions[vi * 3 + 2]);
-                    if (ti >= 0 && ti < uvCount) {
-                        acc.uv.push(uvs[ti * 2], uvs[ti * 2 + 1]);
-                    } else {
-                        acc.uv.push(0, 0);
-                    }
-                    let nx, ny, nz;
-                    if (hasNormal) {
-                        nx = normals[ni * 3];
-                        ny = normals[ni * 3 + 1];
-                        nz = normals[ni * 3 + 2];
-                    } else {
-                        if (!hasFaceNormal) {
-                            const ax = positions[v1 * 3] - positions[v0 * 3];
-                            const ay = positions[v1 * 3 + 1] - positions[v0 * 3 + 1];
-                            const az = positions[v1 * 3 + 2] - positions[v0 * 3 + 2];
-                            const bx = positions[v2 * 3] - positions[v0 * 3];
-                            const by = positions[v2 * 3 + 1] - positions[v0 * 3 + 1];
-                            const bz = positions[v2 * 3 + 2] - positions[v0 * 3 + 2];
-                            fnx = ay * bz - az * by;
-                            fny = az * bx - ax * bz;
-                            fnz = ax * by - ay * bx;
-                            hasFaceNormal = true;
-                        }
-                        nx = fnx; ny = fny; nz = fnz;
-                    }
-                    const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
-                    if (nLen > 1e-12) {
-                        acc.nrm.push(nx / nLen, ny / nLen, nz / nLen);
-                    } else {
-                        acc.nrm.push(0, 1, 0);
-                    }
-                }
-                acc.idx.push(index);
-            }
-            this.totalTriangles++;
-        }
-
-        for (const acc of accumulators.values()) {
-            let tile = this.tileBuckets.get(acc.tileKey);
+        for (const c of part.chunks) {
+            const info = slotInfo[c.slot];
+            if (info.skip) continue;
+            const tileKey = tilePrefix + c.ix + ',' + c.iz;
+            let tile = this.tileBuckets.get(tileKey);
             if (!tile) {
-                tile = { key: acc.tileKey, ix: acc.ix, iz: acc.iz, isTerrain: isTerrainPart, batches: new Map() };
-                this.tileBuckets.set(acc.tileKey, tile);
+                tile = { key: tileKey, ix: c.ix, iz: c.iz, isTerrain: isTerrainPart, batches: new Map() };
+                this.tileBuckets.set(tileKey, tile);
             }
-            let batch = tile.batches.get(acc.info.batchKey);
+            let batch = tile.batches.get(info.batchKey);
             if (!batch) {
-                batch = { batchKey: acc.info.batchKey, chunks: [], vertexCount: 0, indexCount: 0 };
-                tile.batches.set(acc.info.batchKey, batch);
+                batch = { batchKey: info.batchKey, chunks: [], vertexCount: 0, indexCount: 0 };
+                tile.batches.set(info.batchKey, batch);
             }
-            const vertexCount = acc.pos.length / 3;
-            const nrm = new Int16Array(acc.nrm.length);
-            for (let i = 0; i < acc.nrm.length; i++) {
-                nrm[i] = Math.round(acc.nrm[i] * 32767);
-            }
-            batch.chunks.push({
-                pos: new Float32Array(acc.pos),
-                nrm,
-                uv: new Float32Array(acc.uv),
-                idx: new Uint32Array(acc.idx),
-                r: acc.info.r,
-                g: acc.info.g,
-                b: acc.info.b,
-                vertexCount
-            });
+            const vertexCount = c.pos.length / 3;
+            batch.chunks.push({ pos: c.pos, nrm: c.nrm, uv: c.uv, idx: c.idx, r: info.r, g: info.g, b: info.b, vertexCount });
             batch.vertexCount += vertexCount;
-            batch.indexCount += acc.idx.length;
+            batch.indexCount += c.idx.length;
         }
+        this.totalTriangles += part.triangles;
     }
 
     async _buildTileMeshes(onTileBuilt) {
         const tiles = Array.from(this.tileBuckets.values());
         tiles.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+        // yield to the page every ~12 ms of work (yielding every 8 tiles waited out a whole frame each time: three
+        // quarters of this phase was waiting)
+        let slice = performance.now();
         for (let i = 0; i < tiles.length; i++) {
             const mesh = this._buildTileMesh(tiles[i]);
-            // Release the source chunks as soon as the tile geometry owns the data
+            // Release the source chunks as soon as the tile geometry owns the data (this array held them too, so
+            // every part's chunks and every merged tile were in memory together at the end)
             this.tileBuckets.delete(tiles[i].key);
+            tiles[i] = null;
             if (mesh) {
                 this.mapRoot.add(mesh);
                 this.tiles.push(mesh);
@@ -1204,8 +1080,9 @@ export class AnothermapoLoader {
             if (typeof onTileBuilt === 'function') {
                 onTileBuilt(i + 1, tiles.length);
             }
-            if (i % 8 === 7) {
+            if (performance.now() - slice > 12) {
                 await new Promise((r) => setTimeout(r, 0));
+                slice = performance.now();
             }
         }
     }
@@ -1262,8 +1139,22 @@ export class AnothermapoLoader {
         geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
         geometry.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
         geometry.setIndex(new THREE.BufferAttribute(idx, 1));
-        geometry.computeBoundingBox();
-        geometry.computeBoundingSphere();
+        // bounds straight off the array (three's computeBounding* read it a vertex at a time: half of building a tile)
+        let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+        for (let i = 0; i < pos.length; i += 3) {
+            const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+            if (x < x0) x0 = x; if (x > x1) x1 = x;
+            if (y < y0) y0 = y; if (y > y1) y1 = y;
+            if (z < z0) z0 = z; if (z > z1) z1 = z;
+        }
+        geometry.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+        let r2 = 0;
+        for (let i = 0; i < pos.length; i += 3) {
+            const dx = pos[i] - cx, dy = pos[i + 1] - cy, dz = pos[i + 2] - cz, d = dx * dx + dy * dy + dz * dz;
+            if (d > r2) r2 = d;
+        }
+        geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.sqrt(r2));
 
         const mesh = new THREE.Mesh(geometry, materials);
         mesh.name = `${tile.isTerrain ? 'terrain' : 'map'}_tile_${tile.ix}_${tile.iz}`;
@@ -1334,7 +1225,6 @@ export class AnothermapoLoader {
     }
 }
 
-const TREE_TRUNK_HALF = 0.3; // half-width (m) of a tree's collision box
 
 export class OSMRoadNetwork {
     constructor(config = {}) {
@@ -1718,10 +1608,43 @@ export class OSMRoadNetwork {
         }
     }
 
+    /**
+     * The segments whose bounds come within the box (x/z), from a grid over them built on first use (rebuilt if
+     * segments were added since): the map's thousands of colliders each asked about every road in town.
+     */
+    _segmentsNear(minX, minZ, maxX, maxZ) {
+        const C = 64;
+        if (!this._segGrid || this._segGridN !== this.segments.length) {
+            this._segGrid = new Map();
+            this._segGridN = this.segments.length;
+            for (const seg of this.segments) {
+                for (let ix = Math.floor(seg.minX / C); ix <= Math.floor(seg.maxX / C); ix++) {
+                    for (let iz = Math.floor(seg.minZ / C); iz <= Math.floor(seg.maxZ / C); iz++) {
+                        const k = ix * 100003 + iz;
+                        let l = this._segGrid.get(k);
+                        if (!l) this._segGrid.set(k, (l = []));
+                        l.push(seg);
+                    }
+                }
+            }
+            this._segStamp = 0;
+        }
+        const stamp = ++this._segStamp, out = this._segOut || (this._segOut = []);
+        out.length = 0;
+        for (let ix = Math.floor(minX / C); ix <= Math.floor(maxX / C); ix++) {
+            for (let iz = Math.floor(minZ / C); iz <= Math.floor(maxZ / C); iz++) {
+                const l = this._segGrid.get(ix * 100003 + iz);
+                if (l) for (const seg of l) if (seg._near !== stamp) { seg._near = stamp; out.push(seg); }
+            }
+        }
+        return out;
+    }
+
     /** Whether any road centreline runs through the box (x/z). */
     crossesBox(minX, minZ, maxX, maxZ) {
-        for (let i = 0; i < this.segments.length; i++) {
-            const seg = this.segments[i];
+        const near = this._segmentsNear(minX, minZ, maxX, maxZ);
+        for (let i = 0; i < near.length; i++) {
+            const seg = near[i];
             if (seg.maxX < minX || seg.minX > maxX || seg.maxZ < minZ || seg.minZ > maxZ) continue;
             // Clip the segment to the box (slab test)
             const ax = seg.p0.x, az = seg.p0.z;
@@ -1743,8 +1666,9 @@ export class OSMRoadNetwork {
         const threshold = this.halfRoadWidth + clearance;
         const thresholdSq = threshold * threshold;
 
-        for (let i = 0; i < this.segments.length; i++) {
-            const seg = this.segments[i];
+        const near = this._segmentsNear(x - threshold, z - threshold, x + threshold, z + threshold);
+        for (let i = 0; i < near.length; i++) {
+            const seg = near[i];
             if (x < seg.minX - threshold || x > seg.maxX + threshold ||
                 z < seg.minZ - threshold || z > seg.maxZ + threshold) {
                 continue;

@@ -31,7 +31,7 @@ import {
     Kit, mat, rng, hashStr, brickTex, woodTex, checkerTex, concreteTex, tinTex, panelTex, paintTex, dropTex, bottlesTex,
     shotGlassTex, neonTex, signTex, tvTex, posterTex, graffitiTex, muralTex, photosTex, horseTex, wantedTex, menuTex,
     dartTex, ledFloorTex, mirrorTex, upperWindowTex, arcadeTex, labelTex, verticalLabelTex, marqueeTex, tankTex, curtainTex, grilleTex,
-    ribbedTex
+    ribbedTex, mergeWithUV, TextureAtlas, sharedMaterialFor
 } from './barKit.js';
 import { FRONTS, buildFront, viceShelves } from './barFronts.js';
 
@@ -42,10 +42,11 @@ export const BAR_CONFIG = Object.freeze({
     DRAW_DISTANCE: 420,
     CROWD_DISTANCE: 14,      // people inside while you're this close to (or in) a bar
     CROWD_DROP: 30,
-    MAX_RIGS: 180,
+    MAX_RIGS: 280,
     CROWDED_BARS: 2,         // only the nearest two storefronts have people in at once
-    PEOPLE_PER_M2: 1 / 5.5,  // a busy night
-    MAX_PER_BAR: 70,
+    PEOPLE_PER_M2: 1 / 3.4,  // a packed night
+    MAX_PER_BAR: 120,
+    BODY_R: 0.29,            // a person's radius for bumping (jostle) and for each other
     OPEN_NIGHT: 0.5,         // bars are open (people, music) when nightFactor is past this: ~7:30 pm to ~5:30 am
     MUSIC: ['Brightside', 'GasPedal', 'GetLow', 'HateBeinSober', 'NoHands', 'RichBabyDaddy', 'SuperFreakyGirl', 'TrapQueen',
         'Bodyt', 'DontStopTheMusic', 'ImmaBe', 'SexyBack', 'Starships'].map((n) => `./media/barmusic/${n}.mp3`),
@@ -61,6 +62,47 @@ export const BAR_CONFIG = Object.freeze({
     STAIR_RUN: 7.2
 });
 const { T, G, UP, STOREY } = BAR_CONFIG;
+// spots whose people don't get shoved about
+const SEATED = new Set(['sit', 'stool', 'drums']);
+const BAND = new Set(['drums', 'guitar', 'singer', 'dj', 'bass', 'keys']);
+const BUMP_LINES = {
+    polite: ['Excuse you.', 'Hey!', 'Watch it.', 'Easy.', 'Oof.', 'Careful, man.', 'Whoa there.', 'Coming through, huh?', 'Sorry—oh, it was you.'],
+    seated: ['Do you mind?', 'Hey, I’m sitting here.', 'Watch the drink!', 'Dude.'],
+    annoyed: ['Seriously?', 'Watch where you’re going.', 'You spilled my drink!', 'Back off.', 'What’s your problem?', 'Again? Really?'],
+    angry: ['Bro, back up!', 'Touch me again, I dare you.', 'You want a problem?', 'Get off me!'],
+    final: ['That’s it. BOUNCER!', 'Somebody get this guy outta here!']
+};
+const FIGHT_LINES = {
+    start: ['Oh, you’re dead.', 'Come on then!', 'Let’s go!', 'You picked the wrong guy.', 'Big mistake.'],
+    mate: ['Nobody touches my boy!', 'Two on one, let’s go!', 'I got you, bro!'],
+    watch: ['FIGHT! FIGHT!', 'Hit him!', 'Ohhh!', 'Somebody stop them!', 'Get him!', 'Break it up!', 'Damn!', 'Not in here, man!', 'Use your feet!'],
+    filming: ['I’m posting this.', 'World Star!', 'Get his face, get his face!', 'This is going on my story.', 'Are you getting this?'],
+    after: ['That was crazy.', 'He had it coming.', 'Show’s over.'],
+    ko: ['OHHHH!', 'He’s out cold!', 'Somebody call 911!', 'Yo, he’s done!'],
+    bouncer: ['That’s it, you’re out!', 'Not in my bar!', 'Outside. Now.']
+};
+const CONFRONT_LINES = {
+    open: ['You got a problem?', 'Something you wanna say?', 'Watch yourself.', 'You bumped me, man.', 'Excuse YOU.', 'What’s your deal?'],
+    hotter: ['Say that again.', 'Oh, you’re funny, huh?', 'Keep talking.', 'You really wanna do this?'],
+    calmed: ['Yeah... alright.', 'Fine. Watch it next time.', 'All good, man.', 'Whatever. Cheers.', 'You’re lucky I’m in a good mood.'],
+    refuse: ['Nah, you don’t get to walk away.', 'Too late for sorry.', 'That’s not gonna cut it.', 'Don’t “buddy” me.'],
+    backsOff: ['Fine. You’re not worth it.', 'Alright, alright. We’re done.', 'Yeah, you’d better be sorry.'],
+    walkAway: ['Yeah, keep walking!', 'That’s what I thought.'],
+    giveUp: ['Whatever, man.', 'Not worth it.']
+};
+const PLAYER_LINES = {
+    defuse: ['Whoa, my bad, man.', 'Hey, I didn’t mean anything by it.', 'Let me buy you a drink.', 'We’re good. We’re good.', 'Relax, it was an accident.'],
+    aggravate: ['Hey fuck you man.', 'Bitch.', 'Let\'s die right now. Let\'s Die ASAP.', 'Fuckin idiot.', 'I will peel your skin off.']
+};
+const MOMENT_LINES = {
+    toast: ['Cheers!', 'To Bowling Green!', 'Bottoms up!', 'Ayyy!', 'To us!', 'Go Falcons!'],
+    cheer: ['WOOO!', 'LET’S GO!', 'Yesss!', 'No way!'],
+    selfie: ['Say cheese!', 'Get in, get in!', 'One more!'],
+    argue: ['That’s my drink!', 'Say that again.', 'I was here first!', 'You’re unbelievable.', 'Who invited you?'],
+    argueBack: ['Calm down.', 'Whatever, man.', 'You calm down!', 'It’s a bar, relax.'],
+    hug: ['I love you, man!', 'It’s been forever!', 'You came!', 'My favourite person!'],
+    drunk: ['I’m fine.', 'Whoooa.', 'Where’s the bathroom?', 'Is the floor moving?']
+};
 
 // ------------------------------------------------------------------------------------------------
 // What each bar is like
@@ -701,7 +743,12 @@ function buildRoom(k, sf, bar, room) {
             if (r() < 0.6) k.spot('stand', x + (r() - 0.5) * 0.3, z + (r() - 0.5) * 0.3, r() * 6.28, { y });
         }
     }
-    for (let x = xr + 0.6; x < xf - 0.3; x += 1.1) k.spot('stand', x, zSideEdge + s * 0.5 + (r() - 0.5) * 0.3, r() * 6.28, { y });
+    for (let x = xr + 0.6; x < xf - 0.3; x += 0.75) k.spot('stand', x, zSideEdge + s * 0.5 + (r() - 0.5) * 0.3, r() * 6.28, { y });
+    // and the open floor wherever nothing else is: people stand in little knots (later spots that land on
+    // furniture or another spot are dropped by the kit)
+    for (let x = inX0 + 0.8; x < inX1 - 0.8; x += 0.8) for (let z = room.z0 + 0.7; z < room.z1 - 0.7; z += 0.85) {
+        if (r() < 0.5) k.spot('stand', x + (r() - 0.5) * 0.35, z + (r() - 0.5) * 0.35, r() * 6.28, { y, loose: true });
+    }
     // Music comes from the middle of the room
     k.music.push({ x: (room.x0 + room.x1) / 2, z: 0, gain: spec.music || 0.6, y });
     return ctx;
@@ -1478,8 +1525,11 @@ function buildPatio(ctx, x0, x1, front = false) {
     for (let x = x0 + 1.2; x < x1 - 0.8; x += 2.4) {
         const tz = z0 + 1.4;
         k.cyl(C.color(0x2a2a2a, 0.3), 0.45, 0.45, 0.04, x, y + 0.74, tz, { seg: 14 });
-        k.cyl(C.chrome(), 0.025, 0.025, 2.2, x, y + 1.1, tz, { seg: 6 });
-        k.cyl(C.color([0xd02a2a, 0x2a5ad0, 0x2a8a3a][Math.floor(x) % 3], 0.3), 0.05, 1.1, 0.4, x, y + 2.25, tz, { seg: 12 });
+        if (!front) {
+            // umbrellas only out the back: over the street front (The Attic) there are none, and they hid the blue THE ATTIC letters
+            k.cyl(C.chrome(), 0.025, 0.025, 2.2, x, y + 1.1, tz, { seg: 6 });
+            k.cyl(C.color([0xd02a2a, 0x2a5ad0, 0x2a8a3a][Math.floor(x) % 3], 0.3), 0.05, 1.1, 0.4, x, y + 2.25, tz, { seg: 12 });
+        }
         k.collide(x - 0.45, tz - 0.45, x + 0.45, tz + 0.45, y, y + 0.8);
         for (const f of [-1, 1]) spot('sit', x + f * 0.7, tz, f > 0 ? -Math.PI / 2 : Math.PI / 2, { y, seatH: 0.48 });
     }
@@ -1927,7 +1977,9 @@ export class Bars {
         const inB = (b, x, z) => x > b.minX - M && x < b.maxX + M && z > b.minZ - M && z < b.maxZ + M;
         // The map's own awnings and canopies out over the sidewalk in front of a rebuilt storefront
         const strips = this.storefronts.filter((sf) => !sf.filler && FRONTS[sf.name]).map((sf) => ({ sf, c: Math.cos(sf.theta), s: Math.sin(sf.theta) }));
+        const gnd = (x, z) => (this.ground ? this.ground(x, z) : 0);
         const inStrip = (st, x, y, z) => {
+            y -= gnd(x, z);
             const dx = x - st.sf.x, dz = z - st.sf.z;
             const lx = dx * st.c - dz * st.s, lz = dx * st.s + dz * st.c;
             return y > 1.8 && lx > 0.02 && lx < 4.5 && Math.abs(lz) < st.sf.W / 2 + 0.3;
@@ -1956,7 +2008,7 @@ export class Bars {
                     for (const kk of [a, b, c]) {
                         v.fromBufferAttribute(pos, kk).applyMatrix4(mesh.matrixWorld);
                         xs[i] = v.x; zs[i] = v.z; ys[i] = v.y; i++;
-                        top = Math.max(top, v.y);
+                        top = Math.max(top, v.y - gnd(v.x, v.z));   // (above the ground under it)
                     }
                     let drop = false;
                     if (top > 0.7) {
@@ -2004,7 +2056,7 @@ export class Bars {
         const k = new Kit();
         const group = new THREE.Group();
         group.name = `bar_${sf.name}`;
-        group.position.set(sf.x, 0, sf.z);
+        group.position.set(sf.x, this.floorY(sf), sf.z);
         group.rotation.y = sf.theta;
         sf.group = group;
         if (sf.filler) {
@@ -2051,7 +2103,7 @@ export class Bars {
         // Colliders into the spatial grid
         sf.colliders = k.colliders.map(([x0, z0, x1, z1, y0, y1]) => {
             const a = localToWorld(sf, x0, z0), b = localToWorld(sf, x1, z1);
-            return [Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), y0, y1];
+            return [Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), y0 + sf.gy, y1 + sf.gy];
         });
         if (this.spatialGrid && typeof this.spatialGrid.insertStatic === 'function') {
             sf.colliders.forEach(([x0, z0, x1, z1, y0, y1], i) => {
@@ -2059,6 +2111,76 @@ export class Bars {
                 this.spatialGrid.insertStatic(`bar_${sf.name}_${i}`, box, { type: 'building', isBuilding: true, height: y1, worldBox: box });
             });
         }
+    }
+
+    /**
+     * Every storefront's static geometry (what Kit.build made: walls, counters, shelves, signs; not the moving parts),
+     * baked into world space and merged per material and 200 m block. Materials are shared between bars (barKit `mat`
+     * caches them), so this draws exactly the same pixels as one mesh per bar and material, in a fraction of the calls.
+     */
+    _mergeStatics() {
+        if (this._mergePending) return;    // (the last batch is still compiling: called again next update)
+        const CELL = 1000;      // the bars are all within a few hundred metres of each other: one cluster
+        if (!this._merged) {
+            this._merged = new THREE.Group();
+            this._merged.name = 'bars_merged';
+            this._merged.matrixAutoUpdate = false;
+            this.scene.add(this._merged);
+            this._mergeParts = new Map();
+            this._atlas = new TextureAtlas();
+        }
+        const fresh = new Map(), dropped = [];
+        for (const sf of this.storefronts) {
+            if (!sf.built || sf.merged) continue;
+            sf.merged = true;
+            sf.group.updateMatrixWorld(true);
+            const cell = Math.floor(sf.x / CELL) * 100003 + Math.floor(sf.z / CELL);
+            for (const m of [...sf.group.children]) {
+                if (!m.userData.barStatic) continue;
+                const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);   // (the mesh stays drawn until the merged one is ready)
+                // plain colours and small one-off textures share vertex-coloured materials (one per set of settings, the
+                // textures on atlas pages): ~550 materials down to ~150, so a third of the draw calls (barKit sharedMaterialFor)
+                const shared = sharedMaterialFor(m.material, geo, this._atlas);
+                const key = (shared ? shared.key : m.material.uuid) + '|' + m.castShadow + '|' + m.receiveShadow + '|' + m.renderOrder + '|' + cell;
+                if (!fresh.has(key)) fresh.set(key, { src: m, material: shared ? shared.material : m.material, geos: [] });
+                fresh.get(key).geos.push(geo);
+                dropped.push([sf.group, m]);
+            }
+        }
+        this._atlas.flush();
+        const added = [], swaps = [];
+        for (const [key, { src, material, geos }] of fresh) {
+            let part = this._mergeParts.get(key);
+            const geometry = mergeWithUV(part ? [part.mesh.geometry, ...geos] : geos);
+            for (const g of geos) g.dispose();
+            if (!part) {
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.castShadow = src.castShadow;
+                mesh.receiveShadow = src.receiveShadow;
+                mesh.renderOrder = src.renderOrder;
+                mesh.matrixAutoUpdate = false;
+                mesh.visible = false;
+                this._merged.add(mesh);
+                added.push(mesh);
+                part = { mesh };
+                this._mergeParts.set(key, part);
+            } else {
+                swaps.push([part.mesh, geometry]);
+            }
+        }
+        this._merged.updateMatrixWorld(true);
+        // swap the storefronts' own meshes for the merged ones at once, after any new shaders have compiled (game.html sets
+        // `prepare` to a compileAsync: compiled on first draw, a new bar's materials froze the game for up to 2 s)
+        const finish = () => {
+            this._mergePending = false;
+            for (const [g, m] of dropped) { g.remove(m); m.geometry.dispose(); }
+            for (const [mesh, geometry] of swaps) { mesh.geometry.dispose(); mesh.geometry = geometry; }
+            for (const mesh of added) mesh.visible = true;
+        };
+        if (added.length && this.prepare) {
+            this._mergePending = true;
+            this.prepare(this._merged).then(finish, finish);
+        } else finish();
     }
 
     _takeSpots(k, sf, bar) {
@@ -2118,7 +2240,41 @@ export class Bars {
      */
     floorAt(x, z, y = 0) {
         const sf = this.storefrontAt(x, z);
-        if (!sf || !sf.stairs || !sf.built) return 0;
+        if (!sf || !sf.built) return 0;
+        const gy = this.floorY(sf);
+        return gy + this._floorLocal(sf, x, z, y - gy);
+    }
+
+    /** An upstairs floor under (x, z, y) (a real height), or -Infinity: for things that fall (propPhysics). */
+    upperFloorAt(x, z, y = 0) {
+        const sf = this.storefrontAt(x, z);
+        if (!sf || !sf.stairs || !sf.built) return -Infinity;
+        const gy = this.floorY(sf), f = this._floorLocal(sf, x, z, y - gy);
+        return f > 0 ? gy + f : -Infinity;
+    }
+
+    /**
+     * The storefront's floor (its ground floor sits level at sf.gy, the highest ground under it, so no floor is
+     * ever under the street outside): the ground (this.ground, terrain.js) or 0 on the flat world.
+     */
+    floorY(sf) {
+        if (sf.gy === undefined) {
+            let hi = -Infinity;
+            const D = sf.D || 12, W = sf.W || 8;
+            if (this.ground) {
+                for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+                    const w = localToWorld(sf, (D * i) / 4, -W / 2 + (W * j) / 4, {});
+                    hi = Math.max(hi, this.ground(w.x, w.z));
+                }
+            }
+            sf.gy = Number.isFinite(hi) ? hi : 0;
+        }
+        return sf.gy;
+    }
+
+    /** floorAt in the storefront's own heights (its ground floor at 0). */
+    _floorLocal(sf, x, z, y) {
+        if (!sf.stairs) return 0;
         const l = worldToLocal(sf, x, z, this._l);
         const st = sf.stairs;
         const za = Math.min(st.z0, st.z1) - 0.05, zb = Math.max(st.z0, st.z1) + 0.05;
@@ -2133,7 +2289,7 @@ export class Bars {
         if (!sf || !sf.built || !sf.counters) return null;
         const l = worldToLocal(sf, x, z, this._l);
         for (const [x0, z0, x1, z1, cy] of sf.counters) {
-            if (Math.abs(cy - y) > 1.2) continue;
+            if (Math.abs(cy + this.floorY(sf) - y) > 1.2) continue;
             if (l.x > x0 - 0.3 && l.x < x1 + 0.3 && l.z > z0 - 0.3 && l.z < z1 + 0.3) {
                 const bar = cy > 1 ? sf.upper : sf.ground;
                 return { text: 'Order a drink', bar: bar || sf.ground || sf.upper, sf };
@@ -2153,7 +2309,7 @@ export class Bars {
     barAt(x, z, y = 0) {
         const sf = this.storefrontAt(x, z);
         if (!sf) return null;
-        return y > 2 ? sf.upper : sf.ground;
+        return y - this.floorY(sf) > 2 ? sf.upper : sf.ground;
     }
 
     list() {
@@ -2195,6 +2351,9 @@ export class Bars {
      */
     update(dt, eye, player, night = 0.5) {
         this.time += dt;
+        this._pl = player;
+        this._stepBrawl(dt);
+        if (this.confronting && (this.confronting.ped.isDead || this.confronting.phase !== 'confront')) { this.confronting = null; if (this.onConfront) this.onConfront(null); }
         let builtOne = false;
         const extras = this.pedestrians ? this.pedestrians.extraRigs : null;
         // The storefronts that should have people in: the nearest couple within reach of the player
@@ -2213,12 +2372,14 @@ export class Bars {
         }
         // Empty first (freeing people for the bar you're walking into), then fill
         for (const sf of this.storefronts) if (sf.crowded && !want.has(sf)) this._empty(sf);
+        let anyNear = false;
         for (const sf of this.storefronts) {
             const cx = (sf.rect.minX + sf.rect.maxX) / 2, cz = (sf.rect.minZ + sf.rect.maxZ) / 2;
             const d = Math.hypot(eye.x - cx, eye.z - cz);
             if (!sf.built && d < BAR_CONFIG.BUILD_DISTANCE && !builtOne) { this._build(sf); builtOne = true; }
             if (!sf.built) continue;
             const near = d < BAR_CONFIG.DRAW_DISTANCE;
+            anyNear = anyNear || near;
             if (sf.group.visible !== near) sf.group.visible = near;
             if (sf.filler || !near) continue;
             // Dance floors, mirror balls, beams
@@ -2227,6 +2388,9 @@ export class Bars {
             if (!sf.crowded && want.has(sf)) this._fill(sf, night);
             if (sf.crowded) this._tick(sf, dt, night);
         }
+        // fold newly built storefronts into the shared meshes once a frame goes by without a build (spreads the work)
+        if (!builtOne && this.storefronts.some((sf) => sf.built && !sf.merged)) this._mergeStatics();
+        if (this._merged && this._merged.visible !== anyNear) this._merged.visible = anyNear;
         const heard = this._hearing(player, night);
         const panic = this._panicHeard(player);
         this.wantsAudio = heard.level > 0.01 || !!panic;   // game.html makes / wakes the AudioContext for us
@@ -2273,10 +2437,11 @@ export class Bars {
         const py = player.y || 0;
         const here = this.storefrontAt(player.x, player.z);
         if (here && here.built) {
-            const bar = py > 2 ? here.upper : here.ground;
+            const bar = py - this.floorY(here) > 2 ? here.upper : here.ground;
             if (bar) {
                 // In a bar's own room (on the stairs to an upstairs bar it's still muffled)
-                const onStairs = here.stairs && py > 0.2 && py < UP - 0.2;
+                const ly = py - this.floorY(here);
+                const onStairs = here.stairs && ly > 0.2 && ly < UP - 0.2;
                 if (!onStairs) return { inside: true, level: 1, bar };
             }
             // Under / over the bar on another floor, or on the stairs
@@ -2327,7 +2492,7 @@ export class Bars {
             b.cap = Math.round(Math.min(BAR_CONFIG.MAX_PER_BAR, sf.W * sf.D * BAR_CONFIG.PEOPLE_PER_M2 * (b.spec.crowd || 1)));
             for (const s of b.spots) if (s.staff || (s.band && b.spec.band)) this._spawn(sf, b, s, { staff: true });
             // The night's already going when you get there
-            const n = Math.round(b.cap * 0.8);
+            const n = Math.round(b.cap * 0.92);
             for (let i = 0; i < n && this.rigs < BAR_CONFIG.MAX_RIGS; i++) {
                 const s = this._freeSpot(b, this._pickKind(b, null));
                 if (!s) break;
@@ -2353,8 +2518,8 @@ export class Bars {
     _spawn(sf, b, s, { staff = false, arriving = false } = {}) {
         if (this.rigs >= BAR_CONFIG.MAX_RIGS) return null;
         const style = staff ? 'worker' : GUEST_STYLES[Math.floor(Math.random() * GUEST_STYLES.length)];
-        let lx = s.x, lz = s.z, y = s.y || 0;
-        if (arriving && b.nav && b.nav.entry) { [lx, lz] = b.nav.entry[0]; y = 0; }
+        let lx = s.x, lz = s.z, y = (s.y || 0) + this.floorY(sf);
+        if (arriving && b.nav && b.nav.entry) { [lx, lz] = b.nav.entry[0]; y = this.floorY(sf); }
         const w = localToWorld(sf, lx, lz);
         const ped = this.pedestrians.spawnControlled(w.x, w.z, y, sf.theta + (s.yaw || 0), style, this);
         if (staff && ped.mesh.userData.rig) {
@@ -2363,7 +2528,9 @@ export class Bars {
         }
         if (s.kind === 'bouncer') { ped.ai.fighter = true; ped.hp = ped.maxHp = 160; }
         const p = { ped, sf, b, spot: s, role: staff ? s.kind : 'guest', phase: 'do', timer: this._duration(s.kind), route: null, ri: 0,
-            speed: 1.1 + Math.random() * 0.35, phaseT: Math.random() * 10, cower: 0 };
+            speed: 1.1 + Math.random() * 0.35, phaseT: Math.random() * 10, cower: 0,
+            drunk: !staff && Math.random() < 0.22 ? 0.5 + Math.random() * 0.5 : 0,   // weaves when walking, stumbles now and then
+            anger: 0, bump: null, bumpCD: 0, moment: null };
         s.occ = p;
         ped.barPerson = p;
         b.people.push(p);
@@ -2380,6 +2547,7 @@ export class Bars {
             case 'dance': return 30 + r * 70;
             case 'pool': case 'cue': case 'darts': case 'arcade': return 40 + r * 70;
             case 'restroom': return 12 + r * 18;
+            case 'stand': return 10 + r * 28;      // standing about: people drift round the room
             default: return 20 + r * 50;
         }
     }
@@ -2389,7 +2557,7 @@ export class Bars {
         const has = (k) => b.spots.some((s) => s.kind === k && !s.occ);
         const w = [];
         if (after !== 'order') w.push(['order', 0.2]);
-        w.push(['stool', 0.25], ['sit', 0.22], ['stand', 0.14]);
+        w.push(['stool', 0.22], ['sit', 0.2], ['stand', 0.3]);
         if (has('dance')) w.push(['dance', after === 'order' ? 0.3 : 0.22]);
         for (const g of ['pool', 'cue', 'darts', 'arcade']) if (has(g)) w.push([g, 0.06]);
         if (has('restroom') && after !== 'restroom') w.push(['restroom', 0.05]);
@@ -2477,11 +2645,14 @@ export class Bars {
     trouble(x, z, y, kind = 'punch', victim = null) {
         const sf = this.storefrontAt(x, z);
         if (!sf || !sf.crowded) return false;
-        const b = y > 2 ? sf.upper : sf.ground;
+        const b = y - this.floorY(sf) > 2 ? sf.upper : sf.ground;
         if (!b || !b.people) return false;
+        // A fist fight doesn't clear the room: the one you hit fights back and the rest watch (_melee). Only
+        // shots (and the like: an execution, a head popping) send everyone out of the door.
+        if (kind !== 'gun' && kind !== 'kill') return this._melee(sf, b, x, z, kind, victim);
         const first = b.trouble <= 0;
         b.trouble = 45;
-        const gun = kind !== 'punch';
+        const gun = true;
         // Only the few nearest guests square up: a handful the first time, a couple more each time after
         let fightersLeft = gun ? 2 : (first ? 3 : 2);
         const order = b.people.slice().sort((a, c) => Math.hypot(a.ped.position.x - x, a.ped.position.z - z) - Math.hypot(c.ped.position.x - x, c.ped.position.z - z));
@@ -2513,12 +2684,242 @@ export class Bars {
         return true;
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Fights in a bar. Someone you've annoyed squares up (confront): talk them down (defuse) or wind them up
+    // (aggravate) with game.html's Z / X (playerSays). A fight draws a ring of people round it: most watch and
+    // shout, some film it on their phones, plenty don't care and carry on; it breaks up when it's over.
+    // ---------------------------------------------------------------------------------------------
+    _makeFighter(p) {
+        const ped = p.ped;
+        if (p.spot && p.spot.occ === p && p.role === 'guest') { p.spot.occ = null; p.spot = null; }
+        p.phase = 'fight';
+        p.watch = null;
+        p.conf = null;
+        if (this.confronting === p) { this.confronting = null; if (this.onConfront) this.onConfront(null); }
+        ped.ai.fighter = true;
+        ped.ai.fightTime = 0;
+        ped.ai.punchCd = 0.4 + Math.random() * 0.8;
+        ped.ai.punchSlow = 1.5;      // one on one, but it isn't a beating machine
+        ped.state = 'fighting';
+    }
+
+    _say(p, list) {
+        if (this.onSay && p && list && list.length) this.onSay(p.ped, list[Math.floor(Math.random() * list.length)]);
+    }
+
+    /** Hitting someone with your fists (or a thrown thing) in bar `b`. */
+    _melee(sf, b, x, z, kind, victim) {
+        const vp = victim && victim.barPerson;
+        if (kind === 'shove') {                         // barged into one time too many
+            if (vp && vp.role === 'guest') this._startFight(sf, b, vp);
+            return true;
+        }
+        if (!vp) return true;
+        if (kind === 'ko') {
+            // laid out cold: the room gasps, and the bouncer comes for you
+            const w = this._watchers(b);
+            if (w.length) this._say(w[Math.floor(Math.random() * w.length)], FIGHT_LINES.ko);
+            this._callBouncer(b);
+            if (!this.brawl) this._startBrawl(sf, b, null);
+            return true;
+        }
+        if (this.brawl && this.brawl.fighters.has(vp)) return true;          // already at it
+        if (vp.role === 'bouncer') { this._makeFighter(vp); this._startBrawl(sf, b, vp); return true; }
+        if (vp.role === 'bartender' || vp.role === 'cook' || vp.role === 'dj' || BAND.has(vp.role)) {
+            if (Math.random() < 0.5) { this._makeFighter(vp); this._startBrawl(sf, b, vp); } else vp.cower = 6;
+            return true;
+        }
+        this._startFight(sf, b, vp);
+        // a mate might wade in on their side
+        if (Math.random() < 0.15) {
+            const mate = b.people.find((q) => q !== vp && q.role === 'guest' && q.phase === 'do' && !SEATED.has(q.spot && q.spot.kind) &&
+                Math.hypot(q.ped.position.x - vp.ped.position.x, q.ped.position.z - vp.ped.position.z) < 2.5);
+            if (mate) { this._makeFighter(mate); this.brawl.fighters.add(mate); this._say(mate, FIGHT_LINES.mate); }
+        }
+        return true;
+    }
+
+    /** `p` fights the player; the room gathers round to watch. */
+    _startFight(sf, b, p) {
+        this._makeFighter(p);
+        this._say(p, FIGHT_LINES.start);
+        this._startBrawl(sf, b, p);
+    }
+
+    _startBrawl(sf, b, fighter) {
+        if (!this.brawl || this.brawl.b !== b) {
+            if (this.brawl) this._endBrawl();
+            this.brawl = { sf, b, fighters: new Set(), t: 0, quietT: 0, lineT: 0.8, bouncerCalled: false };
+            this._gather(b);
+        }
+        if (fighter) this.brawl.fighters.add(fighter);
+    }
+
+    _watchers(b) { return b.people.filter((q) => q.watch); }
+
+    /** Who comes over to watch (most), who films it (some), who couldn't care less (the rest). */
+    _gather(b) {
+        const pl = this._pl || { x: 0, z: 0 };
+        for (const q of b.people) {
+            if (q.role !== 'guest' || q.phase === 'fight' || q.phase === 'away' || q.phase === 'leave' || q.phase === 'flee' || q.ped.isDead) continue;
+            const d = Math.hypot(q.ped.position.x - pl.x, q.ped.position.z - pl.z);
+            if (d > 13) continue;
+            const r = Math.random();
+            const seated = q.spot && SEATED.has(q.spot.kind);
+            if (r < (seated ? 0.3 : 0.62)) {
+                q.watch = { a: Math.random() * Math.PI * 2, r: 2.2 + Math.random() * 1.5, record: Math.random() < 0.28, style: Math.floor(Math.random() * 3), t: 0 };
+                q.conf = null;
+                if (q.phase === 'do' || q.phase === 'walk') q.phase = 'watch';
+            } else if (seated && r < 0.75) {
+                q.lookT = 6 + Math.random() * 8;        // turns round on the stool for a look
+            }
+            // (everyone else carries on: it's a Saturday)
+        }
+    }
+
+    _callBouncer(b) {
+        if (this.brawl) this.brawl.bouncerCalled = true;
+        for (const q of b.people) if (q.role === 'bouncer' && !q.ped.isDead && q.phase !== 'fight') { this._makeFighter(q); if (this.brawl) this.brawl.fighters.add(q); this._say(q, FIGHT_LINES.bouncer); }
+    }
+
+    _endBrawl() {
+        const B = this.brawl;
+        if (!B) return;
+        this.brawl = null;
+        for (const q of B.b.people) {
+            if (!q.watch) continue;
+            q.watch = null;
+            if (q.phone) q.phone.visible = false;
+            if (q.spot && q.spot.occ === q) this._goTo(q, q.spot);
+            else { const s = this._freeSpot(B.b, 'stand'); if (s) { s.occ = q; q.spot = s; q.timer = this._duration(s.kind); this._goTo(q, s); } else q.phase = 'do'; }
+        }
+    }
+
+    /** Per frame: is the fight still on? The crowd shouts; it breaks up a few seconds after it's over. */
+    _stepBrawl(dt) {
+        const B = this.brawl;
+        if (!B) return;
+        B.t += dt;
+        const pl = this._pl;
+        let active = 0;
+        for (const f of B.fighters) {
+            const st = f.ped.state;
+            if (!f.ped.isDead && (st === 'fighting' || st === 'downed' || st === 'held')) active++;
+            else B.fighters.delete(f);
+        }
+        const away = !pl || !this.storefrontAt(pl.x, pl.z);
+        if (active === 0 || away) B.quietT += dt; else B.quietT = 0;
+        if (B.quietT > 3) { this._endBrawl(); return; }
+        if (B.t > 22 && !B.bouncerCalled) this._callBouncer(B.b);
+        B.lineT -= dt;
+        if (B.lineT <= 0) {
+            B.lineT = 1.2 + Math.random() * 2;
+            const w = this._watchers(B.b);
+            if (w.length) { const q = w[Math.floor(Math.random() * w.length)]; this._say(q, q.watch.record ? FIGHT_LINES.filming : active ? FIGHT_LINES.watch : FIGHT_LINES.after); }
+        }
+    }
+
+    /** `p` squares up to you: chest out, in your face. Z / X decide how it goes (playerSays). */
+    confront(p, anger = 1.4) {
+        if (!p || p.role !== 'guest' || p.phase === 'fight' || p.ped.isDead) return false;
+        if (this.confronting && this.confronting !== p) this._calmDown(this.confronting, null);
+        if (p.spot && p.spot.occ === p) { /* keeps the spot to go back to */ }
+        p.phase = 'confront';
+        p.watch = null;
+        p.conf = { t: 0, anger: Math.max(anger, (p.anger || 0)), tries: 0 };
+        this.confronting = p;
+        this._say(p, CONFRONT_LINES.open);
+        if (this.onConfront) this.onConfront(p);
+        return true;
+    }
+
+    _calmDown(p, lines) {
+        if (lines) this._say(p, lines);
+        p.conf = null;
+        p.anger = 0;
+        if (this.confronting === p) { this.confronting = null; if (this.onConfront) this.onConfront(null); }
+        if (p.spot && p.spot.occ === p) this._goTo(p, p.spot);
+        else { const s = this._freeSpot(p.b, 'stand'); if (s) { s.occ = p; p.spot = s; p.timer = this._duration(s.kind); this._goTo(p, s); } else this._goOut(p, 'leave'); }
+    }
+
+    /**
+     * The player says something (Z defuse / X aggravate, at `pl` facing `yaw`): to whoever's squaring up, the one
+     * fighting them, or (aggravating) the guest in front of them. Returns { line } (what the player says) or null
+     * outside a crowded bar.
+     */
+    playerSays(kind, pl, yaw = 0) {
+        const sf = this.storefrontAt(pl.x, pl.z);
+        if (!sf || !sf.crowded) return null;
+        const b = (pl.y || 0) - this.floorY(sf) > 2 ? sf.upper : sf.ground;
+        if (!b || !b.people) return null;
+        const near = (q, r) => Math.hypot(q.ped.position.x - pl.x, q.ped.position.z - pl.z) < r;
+        let target = this.confronting && near(this.confronting, 6) ? this.confronting : null;
+        let fighting = null;
+        if (!target && this.brawl) {
+            let best = 4;
+            for (const f of this.brawl.fighters) {
+                const d = Math.hypot(f.ped.position.x - pl.x, f.ped.position.z - pl.z);
+                if (d < best && f.ped.state === 'fighting') { best = d; fighting = f; }
+            }
+        }
+        const say = (list) => list[Math.floor(Math.random() * list.length)];
+        const pick = say(kind === 'defuse' ? PLAYER_LINES.defuse : PLAYER_LINES.aggravate);
+        if (target) {
+            const c = target.conf;
+            if (kind === 'defuse') {
+                const chance = Math.max(0.08, Math.min(0.92, 0.95 - (c.anger - 1) * 0.35 - c.tries * 0.12 - (target.drunk ? 0.15 : 0)));
+                c.tries++;
+                if (Math.random() < chance) setTimeout(() => this._calmDown(target, CONFRONT_LINES.calmed), 700);
+                else { c.anger += 0.35; c.t = Math.min(c.t, 4); setTimeout(() => this._say(target, CONFRONT_LINES.refuse), 700); }
+            } else {
+                c.anger += 1 + Math.random() * 0.5;
+                c.t = Math.min(c.t, 3);
+                if (c.anger >= 2.2) setTimeout(() => { if (target.conf) this._startFight(sf, b, target); }, 600);
+                else setTimeout(() => this._say(target, CONFRONT_LINES.hotter), 700);
+            }
+            return { line: pick, target: target.ped };
+        }
+        if (fighting) {
+            if (kind === 'defuse') {
+                // talked down mid-fight: harder
+                if (Math.random() < 0.38 - (fighting.drunk ? 0.12 : 0)) {
+                    setTimeout(() => {
+                        if (fighting.ped.state !== 'fighting') return;
+                        fighting.ped.ai.fighter = false;
+                        fighting.ped.state = 'walking';       // _tick takes them back inside to a spot
+                        this.brawl && this.brawl.fighters.delete(fighting);
+                        this._say(fighting, CONFRONT_LINES.backsOff);
+                    }, 700);
+                } else setTimeout(() => this._say(fighting, CONFRONT_LINES.refuse), 700);
+            } else {
+                fighting.ped.ai.punchSlow = Math.max(0.9, (fighting.ped.ai.punchSlow || 1.5) - 0.25);
+                setTimeout(() => this._say(fighting, FIGHT_LINES.start), 700);
+            }
+            return { line: pick, target: fighting.ped };
+        }
+        if (kind === 'aggravate') {
+            // picking a fight: the guest in front of you
+            const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+            let best = null, bestD = 2.8;
+            for (const q of b.people) {
+                if (q.role !== 'guest' || q.phase === 'away' || q.ped.isDead || q.phase === 'fight') continue;
+                const dx = q.ped.position.x - pl.x, dz = q.ped.position.z - pl.z, d = Math.hypot(dx, dz);
+                if (d < bestD && (dx * fx + dz * fz) / (d || 1) > 0.5) { best = q; bestD = d; }
+            }
+            if (best) setTimeout(() => this.confront(best, 1.2 + Math.random() * 0.5), 650);
+            return { line: pick, target: best ? best.ped : null };
+        }
+        return { line: pick, target: null };
+    }
+
     /** From pedestrians.js, for each bar person in state 'bar'. */
     updatePed(ped, dt) {
         const p = ped.barPerson;
         if (!p) { ped.barCtl = null; ped.state = 'walking'; return; }
         p.phaseT += dt;
         const rig = ped.mesh.userData.rig;
+        if (p.phase === 'confront') { this._stepConfront(p, dt, rig); return; }
+        if (p.phase === 'watch') { this._stepWatch(p, dt, rig); return; }
         if (p.phase === 'walk' || p.phase === 'flee' || p.phase === 'leave') {
             this._walk(p, dt, rig);
             return;
@@ -2528,8 +2929,8 @@ export class Bars {
             if (p.timer <= 0) {
                 const s = p.spot;
                 const w = localToWorld(p.sf, s.x, s.z);
-                ped.position.set(w.x, s.y || 0, w.z);
-                ped.floorY = s.y || 0;
+                ped.floorY = (s.y || 0) + p.sf.gy;
+                ped.position.set(w.x, ped.floorY, w.z);
                 p.phase = 'do';
                 p.timer = 0;
             }
@@ -2603,8 +3004,364 @@ export class Bars {
             rig.elbowL.rotation.x = rig.elbowR.rotation.x = -1.6;
             return;
         }
+        // Bumped: a stagger, a look at whoever did it
+        if (p.bump && p.bump.t > 0) {
+            p.bump.t -= dt;
+            const k = Math.min(1, p.bump.t / 0.35) * p.bump.k;
+            this._doPose(p, rig, this.time + p.phaseT);
+            if (!SEATED.has(s.kind)) {
+                rig.torso.rotation.x = -0.32 * k;
+                rig.shoulderL.rotation.set(-0.7 * k, 0, -0.9 * k);
+                rig.shoulderR.rotation.set(-0.7 * k, 0, 0.9 * k);
+                rig.body.position.y = -0.04 * k;
+            }
+            ped.ai.yaw = Math.atan2(p.bump.px - ped.position.x, p.bump.pz - ped.position.z);
+            ped.mesh.rotation.set(0, ped.ai.yaw, 0);
+            return;
+        }
+        // Pushed off their spot (by you, or squeezed by someone going past): shuffle back to it
+        if (!SEATED.has(s.kind) && p.role !== 'bartender') {
+            const home = localToWorld(p.sf, s.x, s.z);
+            const hx = home.x - ped.position.x, hz = home.z - ped.position.z, hd = Math.hypot(hx, hz);
+            if (hd > 0.12) {
+                const step = Math.min(hd, 0.75 * dt);
+                ped.position.x += hx / hd * step;
+                ped.position.z += hz / hd * step;
+                ped.ai.yaw = Math.atan2(hx, hz);
+                ped.mesh.rotation.set(0, ped.ai.yaw, 0);
+                poseWalk(rig, (p.phaseT * 5) % (Math.PI * 2), 0.6);
+                return;
+            }
+        }
         this._face(p, s.yaw || 0, s.kind === 'dance' ? Math.sin(p.phaseT * 0.4) * 1.2 : 0);
         this._doPose(p, rig, this.time + p.phaseT);
+        if (p.moment) this._momentPose(p, rig, dt);
+        // turned round on their stool to watch a fight
+        if (p.lookT > 0 && this._pl) {
+            p.lookT -= dt;
+            const want = Math.atan2(this._pl.x - ped.position.x, this._pl.z - ped.position.z);
+            let rel = want - ped.ai.yaw;
+            rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+            rig.torso.rotation.y += Math.max(-0.8, Math.min(0.8, rel * 0.6));
+            rig.neck.rotation.y += Math.max(-0.7, Math.min(0.7, rel * 0.5));
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Bumping into people: you shove the standing ones aside (they stagger and look round, and say so);
+    // seated people and the band don't move, the bouncer barely does. Keep barging and someone shoves you
+    // back; keep on and the bouncer comes for you.
+    // ---------------------------------------------------------------------------------------------
+    /**
+     * Pushes the player (`pl`: { x, y, z }, changed in place) and the bar's people apart. `speed` is how fast the
+     * player was going (m/s). Returns { hit, shove: { x, z } | null } (a shove back for game.html to apply).
+     */
+    jostle(pl, speed = 0) {
+        const out = this._jostleOut || (this._jostleOut = { hit: false, shove: null });
+        out.hit = false;
+        out.shove = null;
+        const sf = this.storefrontAt(pl.x, pl.z);
+        if (!sf || !sf.crowded) return out;
+        const R = BAR_CONFIG.BODY_R * 2;
+        for (const b of [sf.ground, sf.upper]) {
+            if (!b || !b.people) continue;
+            for (const p of b.people) {
+                const ped = p.ped;
+                if (ped.isDead || ped.state !== 'bar' || p.phase === 'away') continue;
+                if (Math.abs((ped.floorY || 0) - (pl.y || 0)) > 1.2) continue;
+                const dx = ped.position.x - pl.x, dz = ped.position.z - pl.z;
+                const d = Math.hypot(dx, dz);
+                if (d >= R || d < 1e-4) continue;
+                const nx = dx / d, nz = dz / d, ov = R - d;
+                const kind = p.spot ? p.spot.kind : '';
+                const solid = (p.phase === 'do' && (SEATED.has(kind) || BAND.has(kind))) || p.role === 'bartender' || p.role === 'cook';
+                const share = solid ? 0 : p.role === 'bouncer' ? 0.15 : 0.72;
+                ped.position.x += nx * ov * share;
+                ped.position.z += nz * ov * share;
+                pl.x -= nx * ov * (1 - share);
+                pl.z -= nz * ov * (1 - share);
+                out.hit = true;
+                const shove = this._bumped(p, pl, speed, solid);
+                if (shove) out.shove = shove;
+            }
+        }
+        return out;
+    }
+
+    /** Someone got bumped into by the player: a stagger, words, anger; returns a shove back { x, z } or null. */
+    _bumped(p, pl, speed, solid) {
+        if (p.bumpCD > 0) return null;
+        p.bumpCD = 0.7;
+        const hard = Math.min(1, 0.35 + speed * 0.12);
+        p.bump = { t: solid ? 0.5 : 0.45 + hard * 0.35, k: solid ? 0.15 : hard, px: pl.x, pz: pl.z };
+        p.anger = (p.anger || 0) + 0.3 + speed * 0.12;
+        const say = (list) => { if (this.onSay) this.onSay(p.ped, list[Math.floor(Math.random() * list.length)]); };
+        if (p.phase === 'confront' && p.conf) {
+            // still barging into someone who's squared up to you: that starts it
+            p.conf.anger += 0.6;
+            if (p.conf.anger >= 2.4) this._startFight(p.sf, p.b, p);
+            return null;
+        }
+        if (p.anger >= 1.3 && !solid && p.role === 'guest') {
+            // a shove back, and they square up (Z / X: talk it down, or wind them up)
+            say(BUMP_LINES.angry);
+            const dx = pl.x - p.ped.position.x, dz = pl.z - p.ped.position.z, d = Math.hypot(dx, dz) || 1;
+            p.bump.k = 0.6;
+            setTimeout(() => this.confront(p, p.anger), 450);
+            return { x: dx / d * 0.9, z: dz / d * 0.9 };
+        }
+        if (Math.random() < (p.anger > 0.7 ? 0.8 : 0.45)) say(p.anger > 0.7 ? BUMP_LINES.annoyed : solid ? BUMP_LINES.seated : BUMP_LINES.polite);
+        return null;
+    }
+
+    /** People in the bar squeeze past each other: the ones standing get nudged aside (and shuffle back). */
+    _separate(b, dt) {
+        const R = BAR_CONFIG.BODY_R * 1.75;
+        const P = b.people;
+        for (let i = 0; i < P.length; i++) {
+            const a = P[i];
+            if (a.phase === 'away' || a.ped.isDead || a.ped.state !== 'bar') continue;
+            const aFixed = a.phase === 'do' && a.spot && (SEATED.has(a.spot.kind) || BAND.has(a.spot.kind) || a.role === 'bartender');
+            for (let j = i + 1; j < P.length; j++) {
+                const c = P[j];
+                if (c.phase === 'away' || c.ped.isDead || c.ped.state !== 'bar') continue;
+                if (Math.abs((a.ped.floorY || 0) - (c.ped.floorY || 0)) > 1) continue;
+                const dx = c.ped.position.x - a.ped.position.x, dz = c.ped.position.z - a.ped.position.z;
+                const d2 = dx * dx + dz * dz;
+                if (d2 >= R * R || d2 < 1e-8) continue;
+                const d = Math.sqrt(d2), ov = (R - d), nx = dx / d, nz = dz / d;
+                const cFixed = c.phase === 'do' && c.spot && (SEATED.has(c.spot.kind) || BAND.has(c.spot.kind) || c.role === 'bartender');
+                // someone walking keeps going and pushes the person standing aside
+                const aWalk = a.phase !== 'do', cWalk = c.phase !== 'do';
+                let ka = aFixed ? 0 : cFixed ? 1 : aWalk && !cWalk ? 0.15 : cWalk && !aWalk ? 0.85 : 0.5;
+                if (aFixed && cFixed) continue;
+                const kc = 1 - ka;
+                const move = Math.min(ov, 1.2 * dt + ov * 0.5);
+                a.ped.position.x -= nx * move * ka; a.ped.position.z -= nz * move * ka;
+                c.ped.position.x += nx * move * kc; c.ped.position.z += nz * move * kc;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Moments: things that happen in a busy bar now and then (a round of toasts, a cheer, a selfie, an
+    // argument, a hug, a drunk stumbling about)
+    // ---------------------------------------------------------------------------------------------
+    _moments(b, dt) {
+        b.momentT = (b.momentT === undefined ? 2 : b.momentT) - dt;
+        for (const p of b.people) {
+            if (p.bumpCD > 0) p.bumpCD -= dt;
+            if (p.anger > 0) p.anger = Math.max(0, p.anger - dt * 0.12);
+            if (p.moment) { p.moment.t -= dt; if (p.moment.t <= 0) p.moment = null; }
+        }
+        if (b.momentT > 0 || b.trouble > 0) return;
+        b.momentT = 1.5 + Math.random() * 3.5;
+        const idle = b.people.filter((p) => p.role === 'guest' && p.phase === 'do' && !p.moment && p.spot && !BAND.has(p.spot.kind) && p.spot.kind !== 'restroom');
+        if (!idle.length) return;
+        const near = (p, r) => idle.filter((q) => q !== p && Math.hypot(q.ped.position.x - p.ped.position.x, q.ped.position.z - p.ped.position.z) < r);
+        const say = (p, list) => { if (this.onSay) this.onSay(p.ped, list[Math.floor(Math.random() * list.length)]); };
+        const lead = idle[Math.floor(Math.random() * idle.length)];
+        const roll = Math.random();
+        if (roll < 0.3) {
+            const group = [lead, ...near(lead, 2.4).slice(0, 4)];
+            if (group.length < 2) return;
+            const cx = group.reduce((a, q) => a + q.ped.position.x, 0) / group.length, cz = group.reduce((a, q) => a + q.ped.position.z, 0) / group.length;
+            for (const q of group) q.moment = { kind: 'toast', t: 2.4, T: 2.4, cx, cz };
+            say(lead, MOMENT_LINES.toast);
+        } else if (roll < 0.45) {
+            const crowd = idle.filter(() => Math.random() < 0.35).slice(0, 10);
+            for (const q of crowd) q.moment = { kind: 'cheer', t: 1.8, T: 1.8, ph: Math.random() * 6 };
+            if (crowd[0]) say(crowd[0], MOMENT_LINES.cheer);
+        } else if (roll < 0.6) {
+            lead.moment = { kind: 'selfie', t: 3, T: 3 };
+            const pal = near(lead, 1.4)[0];
+            if (pal) pal.moment = { kind: 'lean', t: 3, T: 3, cx: lead.ped.position.x, cz: lead.ped.position.z };
+            say(lead, MOMENT_LINES.selfie);
+        } else if (roll < 0.75) {
+            const other = near(lead, 1.8).find((q) => !SEATED.has(q.spot.kind));
+            if (!other || SEATED.has(lead.spot.kind)) return;
+            lead.moment = { kind: 'argue', t: 4, T: 4, cx: other.ped.position.x, cz: other.ped.position.z, ph: 0 };
+            other.moment = { kind: 'argue', t: 4, T: 4, cx: lead.ped.position.x, cz: lead.ped.position.z, ph: Math.PI };
+            say(lead, MOMENT_LINES.argue);
+            setTimeout(() => { if (other.moment && this.onSay) say(other, MOMENT_LINES.argueBack); }, 1300);
+        } else if (roll < 0.87) {
+            const other = near(lead, 1.6).find((q) => !SEATED.has(q.spot.kind));
+            if (!other || SEATED.has(lead.spot.kind)) return;
+            lead.moment = { kind: 'hug', t: 2.2, T: 2.2, cx: other.ped.position.x, cz: other.ped.position.z };
+            other.moment = { kind: 'hug', t: 2.2, T: 2.2, cx: lead.ped.position.x, cz: lead.ped.position.z };
+            say(lead, MOMENT_LINES.hug);
+        } else {
+            // a drunk wanders off somewhere else (and weaves on the way)
+            const drunk = idle.find((q) => q.drunk) || lead;
+            const next = this._freeSpot(b, 'stand');
+            if (next && drunk.spot) {
+                drunk.spot.occ = null; next.occ = drunk; drunk.spot = next; drunk.timer = this._duration('stand');
+                drunk.drunk = Math.max(drunk.drunk, 0.7);
+                this._goTo(drunk, next);
+                say(drunk, MOMENT_LINES.drunk);
+            }
+        }
+    }
+
+    /** Layers a moment's arms / head / facing over the pose of what they're doing. */
+    _momentPose(p, r, dt) {
+        const M = p.moment, ped = p.ped;
+        const k = Math.min(1, (M.T - M.t) / 0.3, M.t / 0.3);
+        const faceTo = (x, z) => { ped.ai.yaw = Math.atan2(x - ped.position.x, z - ped.position.z); ped.mesh.rotation.set(0, ped.ai.yaw, 0); };
+        const seated = SEATED.has(p.spot.kind);
+        switch (M.kind) {
+            case 'toast': {
+                if (!seated) faceTo(M.cx, M.cz);
+                const clink = Math.max(0, Math.sin(Math.min(1, (M.T - M.t) / M.T) * Math.PI));
+                r.shoulderR.rotation.set(-1.4 - 0.9 * clink * k, 0, 0.15);
+                r.elbowR.rotation.x = -0.5;
+                r.neck.rotation.x = -0.15 * clink;
+                break;
+            }
+            case 'cheer': {
+                const b = Math.abs(Math.sin(this.time * 7 + M.ph));
+                r.shoulderL.rotation.set(-2.8 * k, 0, -0.3);
+                r.shoulderR.rotation.set(-2.8 * k, 0, 0.3);
+                r.elbowL.rotation.x = r.elbowR.rotation.x = -0.3;
+                if (!seated) r.body.position.y = b * 0.08 * k;
+                r.neck.rotation.x = -0.25 * k;
+                break;
+            }
+            case 'selfie':
+                r.shoulderR.rotation.set(-2.0 * k, 0.5 * k, 0.5 * k);
+                r.elbowR.rotation.x = -0.15;
+                r.neck.rotation.set(-0.15 * k, 0.4 * k, 0.15 * k);
+                r.shoulderL.rotation.set(-0.3, 0, -0.2 - 0.4 * Math.max(0, Math.sin(this.time * 2)) * k);
+                break;
+            case 'lean':
+                faceTo(M.cx, M.cz);
+                r.torso.rotation.z = 0.2 * k;
+                r.neck.rotation.y = -0.6 * k;
+                r.shoulderL.rotation.set(-1.0 * k, 0, -0.6 * k);
+                break;
+            case 'argue': {
+                faceTo(M.cx, M.cz);
+                const g = Math.sin(this.time * 4 + M.ph);
+                r.shoulderR.rotation.set(-1.1 - 0.6 * Math.max(0, g) * k, 0, 0.3);
+                r.shoulderL.rotation.set(-1.1 - 0.6 * Math.max(0, -g) * k, 0, -0.3);
+                r.elbowL.rotation.x = r.elbowR.rotation.x = -0.9;
+                r.torso.rotation.x = 0.12 * k * Math.max(0, g);
+                r.neck.rotation.x = 0.1 * g * k;
+                break;
+            }
+            case 'hug':
+                faceTo(M.cx, M.cz);
+                r.shoulderL.rotation.set(-1.45 * k, 0, 0.5 * k);
+                r.shoulderR.rotation.set(-1.45 * k, 0, -0.5 * k);
+                r.elbowL.rotation.x = r.elbowR.rotation.x = -1.2 * k;
+                r.torso.rotation.x = 0.15 * k;
+                break;
+        }
+    }
+
+    /** Squaring up: in your face, chest out, waiting for what you'll say. */
+    _stepConfront(p, dt, rig) {
+        const ped = p.ped, c = p.conf, pl = this._pl;
+        if (!c || !pl) { p.phase = 'do'; return; }
+        c.t += dt;
+        const dx = pl.x - ped.position.x, dz = pl.z - ped.position.z, d = Math.hypot(dx, dz);
+        ped.ai.yaw = Math.atan2(dx, dz);
+        ped.mesh.rotation.set(0, ped.ai.yaw, 0);
+        if (d > 7) { this._calmDown(p, CONFRONT_LINES.walkAway); return; }
+        if (d > 1.3) {
+            const step = Math.min(d - 1.2, 1.3 * dt);
+            ped.position.x += dx / d * step;
+            ped.position.z += dz / d * step;
+            poseWalk(rig, (p.phaseT * 6) % (Math.PI * 2), 1);
+        } else {
+            resetRig(rig);
+            const k = Math.min(1, c.anger / 2);
+            rig.torso.rotation.x = 0.12 + 0.1 * k;             // leaning in
+            rig.shoulderL.rotation.set(-0.25, 0, -0.35 - 0.2 * k);
+            rig.shoulderR.rotation.set(-0.25 - Math.max(0, Math.sin(p.phaseT * 3)) * 0.9 * k, 0, 0.35 + 0.2 * k);   // jabbing a finger
+            rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.3;
+            rig.neck.rotation.x = -0.1;
+            rig.body.position.y = Math.sin(p.phaseT * 5) * 0.01;
+        }
+        // left hanging: the hot-headed swing, the rest give up
+        if (c.t > 9) {
+            if (c.anger > 1.8) this._startFight(p.sf, p.b, p);
+            else this._calmDown(p, CONFRONT_LINES.giveUp);
+        }
+    }
+
+    /** Watching the fight from the ring round it: cheering, shouting, arms folded, or filming on a phone. */
+    _stepWatch(p, dt, rig) {
+        const ped = p.ped, W = p.watch, pl = this._pl;
+        if (!W || !pl || !this.brawl) { p.watch = null; p.phase = 'do'; return; }
+        W.t += dt;
+        // the middle of it: between you and whoever you're fighting
+        let cx = pl.x, cz = pl.z, n = 1;
+        for (const f of this.brawl.fighters) { cx += f.ped.position.x; cz += f.ped.position.z; n++; }
+        cx /= n; cz /= n;
+        const tx = cx + Math.cos(W.a) * W.r, tz = cz + Math.sin(W.a) * W.r;
+        const dx = tx - ped.position.x, dz = tz - ped.position.z, d = Math.hypot(dx, dz);
+        if (d > 0.35) {
+            const step = Math.min(d, 1.5 * dt);
+            ped.position.x += dx / d * step;
+            ped.position.z += dz / d * step;
+            ped.ai.yaw = Math.atan2(dx, dz);
+            ped.mesh.rotation.set(0, ped.ai.yaw, 0);
+            poseWalk(rig, (p.phaseT * 6) % (Math.PI * 2), 1);
+            if (p.phone) p.phone.visible = false;
+            return;
+        }
+        ped.ai.yaw = Math.atan2(cx - ped.position.x, cz - ped.position.z);
+        ped.mesh.rotation.set(0, ped.ai.yaw, 0);
+        resetRig(rig);
+        const t = this.time + p.phaseT;
+        if (W.record) {
+            // phone up at arm's length, filming
+            rig.shoulderR.rotation.set(-1.45, 0.25, 0.15);
+            rig.elbowR.rotation.x = -0.55;
+            rig.neck.rotation.x = 0.08;
+            rig.torso.rotation.y = Math.sin(t * 0.7) * 0.1;
+            this._phoneFor(p, rig).visible = true;
+        } else if (W.style === 0) {
+            // cheering it on
+            const b = Math.abs(Math.sin(t * 5));
+            rig.shoulderL.rotation.set(-2.2 - b * 0.4, 0, -0.3);
+            rig.shoulderR.rotation.set(-1.0 - (1 - b) * 0.8, 0, 0.3);
+            rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.6;
+            rig.body.position.y = b * 0.04;
+        } else if (W.style === 1) {
+            // arms folded, taking it in
+            rig.shoulderL.rotation.set(-0.7, 0, 0.55);
+            rig.shoulderR.rotation.set(-0.7, 0, -0.55);
+            rig.elbowL.rotation.x = rig.elbowR.rotation.x = -1.9;
+            rig.neck.rotation.x = Math.sin(t * 0.8) * 0.06;
+        } else {
+            // hands on the head: oh no
+            rig.shoulderL.rotation.set(-2.5, 0, -0.6);
+            rig.shoulderR.rotation.set(-2.5, 0, 0.6);
+            rig.elbowL.rotation.x = rig.elbowR.rotation.x = -2.0;
+            rig.torso.rotation.x = -0.08;
+        }
+    }
+
+    /** A phone in someone's right hand (made the first time they film something). */
+    _phoneFor(p, rig) {
+        if (p.phone) return p.phone;
+        if (!this._phoneGeo) {
+            this._phoneGeo = new THREE.BoxGeometry(0.075, 0.15, 0.012);
+            this._phoneMat = [new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.4 }), new THREE.MeshBasicMaterial({ color: 0xcfe3ff })];
+        }
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(this._phoneGeo, this._phoneMat[0]);
+        const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.065, 0.13), this._phoneMat[1]);
+        screen.position.z = -0.0065;
+        screen.rotation.y = Math.PI;
+        g.add(body, screen);
+        g.position.set(0, -0.27, 0.04);
+        g.rotation.x = Math.PI / 2;
+        (rig.elbowR || rig.shoulderR).add(g);
+        p.phone = g;
+        return g;
     }
 
     _face(p, localYaw, extra = 0) {
@@ -2616,7 +3373,14 @@ export class Bars {
     _walk(p, dt, rig) {
         const { ped, sf } = p;
         const run = p.phase === 'flee';
-        const speed = run ? 3.4 : p.speed;
+        const speed = run ? 3.4 : p.speed * (p.drunk ? 0.8 : 1);
+        if (p.drunk && !run) {
+            // weaving: a sideways sway, and now and then a lurch
+            const w = Math.sin(p.phaseT * 2.3) * 0.35 * p.drunk * dt;
+            ped.position.x += Math.cos(ped.ai.yaw || 0) * w;
+            ped.position.z -= Math.sin(ped.ai.yaw || 0) * w;
+            if (rig && rig.torso) rig.torso.rotation.z = Math.sin(p.phaseT * 2.3) * 0.12 * p.drunk;
+        }
         if (!p.route || p.ri >= p.route.length) { this._arrive(p); return; }
         const [tx, tz] = p.route[p.ri];
         const l = worldToLocal(sf, ped.position.x, ped.position.z, {});
@@ -2645,7 +3409,7 @@ export class Bars {
             ped.barCtl = null;
             ped.barPerson = null;
             ped.floorY = 0;
-            ped.position.y = 0;
+            ped.position.y = this.ground ? this.ground(ped.position.x, ped.position.z) : 0;
             ped.state = 'fleeing';
             ped.fleeTimer = 180;
             ped.speed = 0.15;
@@ -2658,7 +3422,7 @@ export class Bars {
             const w = localToWorld(p.sf, s.x, s.z);
             ped.position.x = w.x;
             ped.position.z = w.z;
-            ped.position.y = ped.floorY = s.y || 0;
+            ped.position.y = ped.floorY = (s.y || 0) + p.sf.gy;
             if (p.timer <= 0) p.timer = this._duration(s.kind);
         }
     }
@@ -2682,8 +3446,10 @@ export class Bars {
                 // Keep their floor under them wherever they are (chasing you down the stairs)
                 if (ped.state !== 'bar') ped.floorY = this.floorAt(ped.position.x, ped.position.z, ped.floorY || 0);
                 if (ped.state === 'fleeing' && ped.barCtl) {
-                    // Spooked by a shot (set from outside): out of the door, not back to a stool
-                    if (p.phase !== 'flee' && p.phase !== 'leave') this.onPanic(ped);
+                    // Spooked by a shot (set from outside): out of the door, not back to a stool. Running off from a
+                    // punch inside a bar (no gun about) isn't a panic: they square up instead
+                    if (b.trouble <= 0 && p.role === 'guest' && p.phase !== 'flee' && p.phase !== 'leave') { ped.state = 'bar'; this._startFight(sf, b, p); }
+                    else if (p.phase !== 'flee' && p.phase !== 'leave') this.onPanic(ped);
                     else ped.state = 'bar';
                 } else if ((ped.state === 'walking' || ped.state === 'idle') && ped.barCtl) {
                     // Done fighting: back inside to a spot
@@ -2698,12 +3464,15 @@ export class Bars {
                     }
                 }
             }
+            // People squeeze past each other; now and then something happens
+            this._separate(b, dt);
+            this._moments(b, dt);
             // New arrivals off the street while it isn't kicking off
             let guests = 0;
             for (const p of b.people) if (p.role === 'guest') guests++;
             b.arriveT -= dt;
             if (b.arriveT <= 0 && b.trouble <= 0 && guests < b.cap && night >= BAR_CONFIG.OPEN_NIGHT && b.nav && b.nav.entry) {
-                b.arriveT = 2 + Math.random() * 5;
+                b.arriveT = 0.8 + Math.random() * 2.4;
                 const s = this._freeSpot(b, Math.random() < 0.5 ? 'order' : this._pickKind(b, null));
                 if (s) {
                     const p = this._spawn(sf, b, s, { arriving: true });

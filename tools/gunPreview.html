@@ -37,17 +37,31 @@
     env.background = new THREE.Color(0x8899aa);
     scene.environment = pmrem.fromScene(env).texture;
 
-    const cols = 6;
-    GUN_IDS.forEach((id, i) => {
-        const { group } = buildGunModel(id);
-        const col = i % cols, row = Math.floor(i / cols);
-        group.position.set((col - (cols - 1) / 2) * 0.75, 1.1 - row * 0.32, 0);
-        group.rotation.y = Math.PI / 2; // muzzle points right
-        scene.add(group);
-    });
+    // ?id=<gun> shows one gun up close (?yaw= turns it); otherwise all of them in a rack
+    const q = new URLSearchParams(location.search);
+    const one = q.get('id');
     const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.01, 50);
-    camera.position.set(0, 0.48, 6.4);
-    camera.lookAt(0, 0.48, 0);
+    if (one && GUNS[one]) {
+        const { group, length } = buildGunModel(one);
+        group.rotation.y = parseFloat(q.get('yaw') || '1.25');
+        group.rotation.x = 0.12;
+        scene.add(group);
+        const box = new THREE.Box3().setFromObject(group), c = box.getCenter(new THREE.Vector3());
+        camera.position.set(c.x, c.y + length * 0.15, c.z + length * 1.75 + 0.15);
+        camera.lookAt(c);
+        document.getElementById('icons').style.display = 'none';
+    } else {
+        const cols = 5;
+        GUN_IDS.forEach((id, i) => {
+            const { group } = buildGunModel(id);
+            const col = i % cols, row = Math.floor(i / cols);
+            group.position.set((col - (cols - 1) / 2) * 1.35, 1.6 - row * 0.4, 0);
+            group.rotation.set(0.1, 1.2, 0);   // muzzle points right, turned a little toward the camera
+            scene.add(group);
+        });
+        camera.position.set(0, 0.55, 8.4);
+        camera.lookAt(0, 0.55, 0);
+    }
     renderer.render(scene, camera);
 
     const icons = document.getElementById('icons');

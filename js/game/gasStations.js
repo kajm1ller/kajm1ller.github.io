@@ -227,7 +227,7 @@ export class GasStations {
                     let cx = 0, cz = 0, top = -Infinity;
                     for (const k of [a, b, c]) {
                         v.fromBufferAttribute(pos, k).applyMatrix4(mesh.matrixWorld);
-                        cx += v.x / 3; cz += v.z / 3; top = Math.max(top, v.y);
+                        cx += v.x / 3; cz += v.z / 3; top = Math.max(top, v.y - (this.ground ? this.ground(v.x, v.z) : 0));
                     }
                     let drop = false;
                     if (top > 0.7) {
@@ -280,13 +280,13 @@ export class GasStations {
         clerk.hp -= damage * (hit.y > clerk.mesh.position.y + 1.45 ? 2 : 1);
         site.fear = GAS_CONFIG.CLERK_FEAR_SECONDS;
         if (this.rob && this.rob.site === site) this.rob = null;
-        const pos = { x: clerk.mesh.position.x, y: 1, z: clerk.mesh.position.z };
+        const pos = { x: clerk.mesh.position.x, y: (site.gy || 0) + 1, z: clerk.mesh.position.z };
         if (this.onCrime) this.onCrime('shooting', pos);
         if (clerk.hp > 0) return false;
         clerk.isDead = true;
         clerk.deadFor = 0;
         clerk.mesh.rotation.set(-Math.PI / 2, clerk.mesh.rotation.y, 0, 'YXZ');
-        clerk.mesh.position.y = 0.22;
+        clerk.mesh.position.y = (site.gy || 0) + 0.22;
         if (this.onClerkKilled) this.onClerkKilled(site, pos);
         return true;
     }
@@ -296,7 +296,7 @@ export class GasStations {
         c.isDead = false;
         c.hp = CLERK_HP;
         c.mesh.rotation.set(0, site.clerkYaw, 0);
-        c.mesh.position.set(site.clerk.x, 0, site.clerk.z);
+        c.mesh.position.set(site.clerk.x, site.gy || 0, site.clerk.z);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -308,7 +308,9 @@ export class GasStations {
         const brand = brandOf(site.name);
         const group = new THREE.Group();
         group.name = `gas_${site.name}`;
-        group.position.set(site.x, 0, site.z);
+        // on the ground (this.ground: terrain.js, set by game.html): the lot is level, at the ground under its middle
+        site.gy = this.ground ? this.ground(site.x, site.z) : 0;
+        group.position.set(site.x, site.gy, site.z);
         group.rotation.y = site.theta;
         site.group = group;
         site.windowMats = [];
@@ -419,7 +421,7 @@ export class GasStations {
         if (this.pedestrians && typeof this.pedestrians.createPedestrianMesh === 'function') {
             const body = this.pedestrians.createPedestrianMesh(Math.floor(Math.random() * 1e9), { style: 'worker' });
             for (const b of body.userData.rig.bindings) if (b.part === 'torso' || b.part === 'upperArm') b.color.setHex(brand.body);
-            body.position.set(site.clerk.x, 0, site.clerk.z);
+            body.position.set(site.clerk.x, site.gy, site.clerk.z);
             body.rotation.set(0, site.clerkYaw, 0);
             site.clerkRig = { mesh: body, position: body.position, rig: body.userData.rig, phase: Math.random() * 10, isClerk: true, site, hp: CLERK_HP, isDead: false, deadFor: 0 };
         }

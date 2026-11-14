@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DRUGS, DRUG_IDS, ALCOHOL_IDS, ALCOHOL, DMT_TRIP, buildDrugViewmodel, restPose, DrugUse, DrugEffects } from '../../js/game/drugs.js';
 import { getItemDef, Inventory, createItem } from '../../js/game/items.js';
+import { DT_FOODS } from '../../js/game/driveThruMenu.js';
+import { WM_FOODS } from '../../js/game/walmart/walmartCatalog.js';
+import { SUBWAY_FOODS } from '../../js/game/walmart/subwayMenu.js';
+import { RX_FOODS } from '../../js/game/walmart/pharmacyRx.js';
+import { FRESH_FOODS } from '../../js/game/walmart/freshFoods.js';
 
 const finite = (s) => {
     for (const [k, v] of Object.entries(s)) {
@@ -9,14 +14,14 @@ const finite = (s) => {
     }
 };
 
-test('Drugs: all 19 (16 drugs and 3 drinks) are inventory items', () => {
-    assert.equal(DRUG_IDS.length, 19);
+test('Drugs: every drug, drink, food and Snag item is an inventory item', () => {
+    assert.equal(DRUG_IDS.length, 33 + Object.keys(DT_FOODS).length + Object.keys(WM_FOODS).length + Object.keys(SUBWAY_FOODS).length + Object.keys(RX_FOODS).length + Object.keys(FRESH_FOODS).length);     // (+ the drive-thru menus, Walmart's shelves, Subway, the pharmacy)
     const names = DRUG_IDS.map((id) => getItemDef(id).name);
     for (const n of ['Cigarettes', 'Vape', 'Weed (Dab Pen)', 'Weed (Joint)', 'Weed (Bong)', 'Cocaine', 'Crack Cocaine', 'Heroin',
         'Fentanyl', 'Crystal Meth', 'Ketamine', 'LSD', 'Psilocybin', 'DMT', 'Salvia', 'Lean', 'Beer', 'Whiskey', 'Vodka']) {
         assert.ok(names.includes(n), `${n} missing`);
     }
-    const inv = new Inventory({ hotbarSize: 9, bagSize: 30 });
+    const inv = new Inventory({ hotbarSize: 9, bagSize: DRUG_IDS.length });
     for (const id of DRUG_IDS) inv.add(createItem(id, DRUGS[id].doses));
     for (const id of DRUG_IDS) {
         assert.equal(getItemDef(id).kind, 'drug');
@@ -50,7 +55,7 @@ test('Drugs: every use animation plays through, moves the hands and delivers one
 
 test('Drug effects: come up, peak and wear off; everything stays finite', () => {
     for (const id of DRUG_IDS) {
-        if (DRUGS[id].alcohol) continue;      // alcohol has its own model (below)
+        if (DRUGS[id].alcohol || (DRUGS[id].food && !DRUGS[id].fx)) continue;      // alcohol has its own model (below); plain food has no effect
         const fx = new DrugEffects();
         fx.dose(id);
         const d = DRUGS[id];
@@ -137,7 +142,8 @@ test('Drug effects: mouse feel', () => {
 });
 
 test('Alcohol: beer < whiskey < vodka; drunker with every drink; sick, then out cold', () => {
-    assert.deepEqual(ALCOHOL_IDS, ['beer', 'whiskey', 'vodka']);
+    assert.deepEqual(ALCOHOL_IDS.filter((id) => !DRUGS[id].walmart), ['beer', 'whiskey', 'vodka']);
+    assert.ok(ALCOHOL_IDS.filter((id) => DRUGS[id].walmart).every((id) => id.startsWith('wm_alcohol_')));
     assert.ok(DRUGS.beer.alcohol < DRUGS.whiskey.alcohol && DRUGS.whiskey.alcohol < DRUGS.vodka.alcohol);
     const after = (drinks) => {
         const fx = new DrugEffects();

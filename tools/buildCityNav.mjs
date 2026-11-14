@@ -21,7 +21,7 @@ import { fileURLToPath } from 'url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OSM_FILE = path.join(ROOT, 'newmap2/OSM2World-latest-bin/map.osm');
 const OBJ_DIR = path.join(ROOT, 'mapfinal');
-const OUT_FILE = path.join(ROOT, 'js/game/data/cityNav.json');
+const OUT_FILE = process.env.CITYNAV_OUT ? path.resolve(process.env.CITYNAV_OUT) : path.join(ROOT, 'js/game/data/cityNav.json');
 
 // Must match ANOTHERMAPO_CONFIG.MAP_OFFSET in js/game/mapLoader.js
 const MAP_OFFSET = { x: -2324.73, z: -748.02 };
@@ -711,11 +711,13 @@ function trimForNode(nodeId, ownEdges) {
     if (gn.edges.length < 3 && gn.edges.every((id) => ownEdges.has(id))) return 0;
     let maxHw = 0;
     for (const id of gn.edges) if (!ownEdges.has(id)) maxHw = Math.max(maxHw, roadEdges[id].halfW);
-    return maxHw > 0 ? maxHw + 2.2 : 0;
+    return maxHw > 0 ? maxHw + SIDEWALK_GAP + 0.6 : 0;   // just past the crossing street's own sidewalk
 }
 
 let synthPieces = 0;
-const SIDEWALK_GAP = 1.6;
+// Kerb to the sidewalk's middle: Bowling Green's streets have a ~2 m tree lawn behind the kerb, then a 5 ft (1.5 m)
+// concrete walk (sidewalks.js draws it on these lines, so people walk on it)
+const SIDEWALK_GAP = 2.9;
 for (const ch of chains) {
     const P = ch.pts;
     if (P.length < 2) continue;
@@ -830,7 +832,7 @@ for (const p of dangling) {
                     }
                 } else if (crossed.length === 1) {
                     const road = crossed[0];
-                    if (d > road.halfW * 2 + 7) continue;
+                    if (d > road.halfW * 2 + SIDEWALK_GAP * 2 + 3.8) continue;
                     if (!clearOfRoads(WX[q], WZ[q], 0.5)) continue;
                     // Crosswalks run roughly square to the street they cross
                     const rn = nearestRoad((px + WX[q]) / 2, (pz + WZ[q]) / 2, 12);

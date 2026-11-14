@@ -294,7 +294,7 @@ test('V5: Turning Exit: Disembarkation during active steering turn across all 4 
     ];
 
     for (const { steer, desc } of steerDirections) {
-        for (let runTicks = 15; runTicks <= 90; runTicks += 25) {
+        for (let runTicks = 20; runTicks <= 95; runTicks += 25) {   // (from 1/3 s: a tyre-limited launch is moving by then)
             const grid = new SpatialGrid(300, 15);
             const camera = createMockCamera();
             const myPosition = new THREE.Vector3(0, 0, 0);

@@ -1,0 +1,4 @@
+Bass guitar samples from Black And Blue Basses by Karoryfer Lecords (the solid body, plucked, recorded direct).
+Licence: CC0 1.0 (public domain dedication).
+https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
+Baked by tools/buildStringSamples.mjs.

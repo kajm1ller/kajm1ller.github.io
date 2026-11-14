@@ -30,7 +30,9 @@ export const CRASH_CONFIG = Object.freeze({
     WRECK_IMPACT: 6.5,       // a traffic car hit this hard loses its driver's control
     MASS: 1400,
     RESTITUTION: 0.18,
-    WRECK_FRICTION: 6.5,     // m/s^2 a wreck slides to a stop with
+    WRECK_FRICTION: 13,      // m/s^2 a wreck slides to a stop with (scrubbing tyres sideways: it bites, not skates)
+    WRECK_MAX_SPEED: 14,     // m/s a hit can knock a wreck along at (no sliding half a block)
+    ROLL_IMPACT: 17,         // m/s closing speed from which the struck car rolls over (onRoll)
     PAIR_COOLDOWN: 0.5,
     SMOKE_FROM: 0.5          // damage (0..1+) at which the bonnet smokes
 });
@@ -273,6 +275,7 @@ export class CrashSystem {
         this.time = 0;
         this.onPlayerImpact = null;      // (closingSpeed, severity, other) => void
         this.onCrash = null;             // (a, b, closingSpeed, point) => void
+        this.onRoll = null;              // (car, vx, vz, nx, nz, closingSpeed) => true if it took the car (it's tumbling)
         this._sparks = [];
         this._debris = [];
         this._sparkGeo = new THREE.BoxGeometry(0.03, 0.03, 0.12);
@@ -291,12 +294,19 @@ export class CrashSystem {
     update(dt, vehicles, listener, playerCar = null) {
         if (!dt) return;
         this.time += dt;
+        this._listener = listener;
         const near = this._near || (this._near = []);
         near.length = 0;
+        // (the cars that moved: two cars standing still can't close on each other, so only pairs with one of these
+        // are looked at; with a full car park that's a few hundred thousand pairs a step fewer)
+        const movers = this._movers || (this._movers = []);
+        movers.length = 0;
+        const moving = this._moving || (this._moving = new Map());   // car -> its index in movers
+        moving.clear();
         const seen = this._seen || (this._seen = new Set());
         seen.clear();
         for (const v of vehicles) {
-            if (!v || seen.has(v) || v.isPlane || !v.position) continue;
+            if (!v || seen.has(v) || v.isPlane || !v.position || (v.flight && v.flight.on && v.flight.agl > 3)) continue;
             seen.add(v);
             if (Math.abs(v.position.x - listener.x) > C.RANGE || Math.abs(v.position.z - listener.z) > C.RANGE) continue;
             near.push(v);
@@ -321,16 +331,20 @@ export class CrashSystem {
             if (v === playerCar && v.velocity) { tr.vx = v.velocity.x; tr.vz = v.velocity.y; }
             tr.x = v.position.x;
             tr.z = v.position.z;
+            if (v === playerCar || tr.vx || tr.vz || tr.pvx || tr.pvz) { moving.set(v, movers.length); movers.push(v); }
         }
 
-        // Pairs
-        for (let i = 0; i < near.length; i++) {
-            const a = near[i];
-            for (let j = i + 1; j < near.length; j++) {
+        // Pairs: each moving car against every car near (a pair of two moving cars once)
+        for (let i = 0; i < movers.length; i++) {
+            const a = movers[i];
+            for (let j = 0; j < near.length; j++) {
                 const b = near[j];
+                const bi = moving.get(b);
+                if (b === a || (bi !== undefined && bi < i)) continue;
                 const ra = (a.length || 4.5) / 2 + 0.3, rb = (b.length || 4.5) / 2 + 0.3;
                 const dx = a.position.x - b.position.x, dz = a.position.z - b.position.z;
                 if (dx * dx + dz * dz > (ra + rb) * (ra + rb)) continue;
+                if (Math.abs((a.position.y || 0) - (b.position.y || 0)) > 1.6) continue;   // one flying over the other
                 const c = this._contact(a, b);
                 if (!c) continue;
                 const key = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
@@ -394,7 +408,7 @@ export class CrashSystem {
         this.stats.crashes++;
         const ma = this._mass(a), mb = this._mass(b);
         const s = Math.max(0, Math.min(1, (closing - C.MIN_IMPACT) / 18));
-        const point = new THREE.Vector3(c.x, 0.55, c.z);
+        const point = new THREE.Vector3(c.x, ((a.position.y || 0) + (b.position.y || 0)) / 2 + 0.55, c.z);   // (the cars' own height: the ground isn't flat)
         // Momentum: an impulse along the normal, with a little bounce
         const J = (1 + C.RESTITUTION) * closing / (1 / ma + 1 / mb);
         const dva = J / ma, dvb = J / mb;
@@ -429,7 +443,11 @@ export class CrashSystem {
             const I = this._mass(v) * (L * L + W * W) / 12;
             const spin = (rx * nz - rz * nx) * J / I;
             if (closing >= C.WRECK_IMPACT || this.wrecks.has(v) || v.driverDead || v.isParked) {
-                this._wreck(v, vx + nx * dv, vz + nz * dv, -spin * 1.4);
+                let wx = vx + nx * dv, wz = vz + nz * dv;
+                const ws = Math.hypot(wx, wz);
+                if (ws > C.WRECK_MAX_SPEED) { wx *= C.WRECK_MAX_SPEED / ws; wz *= C.WRECK_MAX_SPEED / ws; }
+                if (closing >= C.ROLL_IMPACT && this.onRoll && this.onRoll(v, wx, wz, nx, nz, closing)) continue;
+                this._wreck(v, wx, wz, -spin * 1.4);
             } else if (wasMoving < 0.5 && dv > 0.5) {
                 // A stopped car nudged: shoved along (traffic.js eases the shove out)
                 v.position.x += nx * Math.min(0.6, dv * 0.08);
@@ -454,16 +472,115 @@ export class CrashSystem {
         this._mount(v);
     }
 
+    /**
+     * A car whose driver's just been shot carries on with nobody driving it (the traffic AI lets go):
+     *   'swerve' the body jerks the wheel over: it lurches out of its lane, sliding, foot off the gas
+     *   'floor'  the foot's gone down on the gas: it speeds up, the slumped weight pulling the wheel slowly round
+     *   'drift'  it carries on off the line, slowing, wandering into the kerb or whatever's there
+     *   'creep'  stopped or slow: the foot's off the brake and it idles forward, wandering
+     * Off the gas it never quite stops: an automatic in drive with nobody on the brake creeps on at idle (`creep`
+     * m/s). It stays one of `wrecks` (v.wreck with `drive`) until it hits something (a building: a crash, here; a
+     * car: _impact makes it an ordinary wreck; a pole: poles.js).
+     */
+    runaway(v, mode) {
+        if (!v || !v.position || v.isPlane || this.wrecks.has(v)) return;
+        const fx = -Math.sin(v.yaw || 0), fz = -Math.cos(v.yaw || 0);
+        const sp = Math.max(0, v.speed || 0);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const drive = {
+            mode, t: 0, side,
+            throttle: mode === 'floor' ? 0.75 + Math.random() * 0.25 : 0,
+            steer: 0,
+            target: mode === 'swerve' ? side * (0.35 + Math.random() * 0.25) : side * (0.02 + Math.random() * 0.05),
+            wander: 1 + Math.random(),
+            top: Math.max(sp + 8, 22 + Math.random() * 12),
+            creep: 1.6 + Math.random() * 1.0
+        };
+        this._wreck(v, fx * sp, fz * sp, 0);
+        v.wreck.drive = drive;
+    }
+
+    _drive(v, w, dt) {
+        const d = w.drive;
+        d.t += dt;
+        const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
+        let along = w.vx * fx + w.vz * fz;
+        // the wheel: where the body leans on it
+        if (d.mode === 'swerve' && d.t > 0.5 && d.t < 0.6) d.target *= 0.35;
+        if (d.mode !== 'swerve' && (d.wander -= dt) <= 0) {
+            d.wander = 0.8 + Math.random() * 1.6;
+            d.target = d.side * (0.01 + Math.random() * (d.mode === 'floor' ? 0.09 : 0.06)) * (Math.random() < 0.15 ? -1 : 1);
+        }
+        d.steer += (d.target - d.steer) * Math.min(1, dt * (d.mode === 'swerve' ? 9 : 2));
+        if (d.t > 25) d.throttle = 0;     // the foot slides off in the end
+        // off the gas: slowing down to the idle creep, or pulled up to it from a standstill
+        const acc = d.throttle > 0 ? d.throttle * 4.2 * Math.max(0, 1 - along / d.top)
+            : along > d.creep ? -(d.mode === 'swerve' ? 2.2 : 1.1) : Math.min(1.2, (d.creep - along) * 1.5);
+        along = Math.max(0, along + acc * dt);
+        // turning: the bicycle model, as far as the tyres let it; past that it slides (the velocity lags the heading)
+        let r = along * Math.tan(d.steer) / 2.7;
+        const maxR = along > 1 ? 7.5 / along : r;
+        const sliding = Math.abs(r) > Math.abs(maxR);
+        v.yaw += r * dt;
+        const grip = sliding ? 2.2 : 7;
+        const nfx = -Math.sin(v.yaw), nfz = -Math.cos(v.yaw);
+        const k = Math.min(1, grip * dt);
+        // the new speed along where it's going now, its direction turned towards the heading as the tyres grip
+        // (from a standstill there's no direction yet: the way it's pointing)
+        const sp0 = Math.hypot(w.vx, w.vz);
+        const cx = sp0 > 0.05 ? (w.vx / sp0) * along : nfx * along, cz = sp0 > 0.05 ? (w.vz / sp0) * along : nfz * along;
+        w.vx = cx + (nfx * along - cx) * k;
+        w.vz = cz + (nfz * along - cz) * k;
+        v.steerAngle = d.steer;
+        v.tyreSlip = sliding ? 0.5 : 0;
+        const sp = Math.hypot(w.vx, w.vz);
+        const nx = v.position.x + w.vx * dt, nz = v.position.z + w.vz * dt;
+        if (this._blocked(v, nx + nfx * ((v.length || 4.5) / 2 - 0.8), nz + nfz * ((v.length || 4.5) / 2 - 0.8))) {
+            this._wallHit(v, w, sp, nfx, nfz);
+            return;
+        }
+        v.position.x = nx;
+        v.position.z = nz;
+        v.speed = w.vx * nfx + w.vz * nfz;
+        if (v.velocity) { v.velocity.x = w.vx; v.velocity.y = w.vz; }
+        v.wheelRoll = (v.wheelRoll || 0) + (v.speed * dt) / (v.wheelRadius || 0.33);
+    }
+
+    /** A runaway car into a building: crumpled, glass gone if it was hard, stopped (bounced a little). */
+    _wallHit(v, w, sp, fx, fz) {
+        w.drive = null;
+        const s = Math.max(0, Math.min(1, (sp - C.MIN_IMPACT) / 18));
+        const L = (v.length || 4.5) / 2;
+        const px = v.position.x + fx * L, pz = v.position.z + fz * L;
+        if (s > 0.02) {
+            this.stats.crashes++;
+            this._dent(v, px, pz, -fx, -fz, s * 1.3);
+            v.damage = (v.damage || 0) + s * 0.9;
+            const ctx = this.audioCtx ? this.audioCtx() : null;
+            if (ctx) this.audio.setContext(ctx);
+            const L2 = this._listener;
+            this.audio.impact(s, L2 ? Math.hypot(px - L2.x, pz - L2.z) : 50, { glass: this._breakGlass(v, px, pz, s, ctx) });
+            const point = new THREE.Vector3(px, (v.position.y || 0) + 0.55, pz);
+            this._sparksAt(point, -fx, -fz, 6 + Math.round(s * 24));
+            if (s > 0.15) this._debrisAt(point, v, v, 2 + Math.round(s * 8));
+            if (this.onCrash) this.onCrash(v, null, sp, point);
+        }
+        w.vx = -fx * sp * 0.12;
+        w.vz = -fz * sp * 0.12;
+        w.spin = (Math.random() - 0.5) * s * 2;
+    }
+
     _slide(v, dt) {
         const w = v.wreck;
-        if (!w) return;
+        if (!w || v.psyFly) return;     // (lifted / thrown by telekinesis: game.html moves it)
+        if (w.drive) { this._drive(v, w, dt); return; }
         const sp = Math.hypot(w.vx, w.vz);
         if (sp > 0.01 || Math.abs(w.spin) > 0.01) {
             const dec = Math.max(0, sp - C.WRECK_FRICTION * dt);
             const k = sp > 1e-4 ? dec / sp : 0;
             w.vx *= k;
             w.vz *= k;
-            w.spin *= Math.exp(-2.2 * dt);
+            w.spin *= Math.exp(-3 * dt);
             if (Math.abs(w.spin) < 0.02) w.spin = 0;
             const nx = v.position.x + w.vx * dt, nz = v.position.z + w.vz * dt;
             if (this._blocked(v, nx, nz)) { w.vx *= -0.2; w.vz *= -0.2; }
@@ -486,6 +603,7 @@ export class CrashSystem {
         const res = this._q || (this._q = []);
         g.queryRadius(x, z, 1.2, res, 'STATIC');
         for (const it of res) {
+            if (it.userData && it.userData.knock) continue;   // (poles: poles.js)
             if (it.box && x > it.minX - 0.8 && x < it.maxX + 0.8 && z > it.minZ - 0.8 && z < it.maxZ + 0.8 && (it.maxY === undefined || it.maxY > 0.5)) return true;
         }
         return false;
@@ -507,9 +625,36 @@ export class CrashSystem {
 
     _syncMesh(v) {
         if (!v._crashMounted || !v.mesh) return;
+        if (!v.psyQuat && v._followGround) v._followGround(0);   // (a wreck sliding to a stop stays on the ground)
         v.mesh.position.set(v.position.x, v.position.y || 0, v.position.z);
+        if (v.psyQuat) { v.mesh.quaternion.copy(v.psyQuat); return; }   // tumbled by telekinesis: lies as it landed
         v.mesh.rotation.order = 'YXZ';
         v.mesh.rotation.y = v.yaw || 0;
+        v.mesh.rotation.x = v.groundPitch || 0;
+        v.mesh.rotation.z = v.groundRoll || 0;
+    }
+
+    /**
+     * The body shop (autoShop.js): every dent beaten out and what fell off put back, the smoke stopped, on a car that
+     * stays where it is (unlike _restore, nothing's unmounted). @returns {boolean} there was something to fix
+     */
+    repair(v) {
+        if (!v || !v.mesh) return false;
+        let any = (v.damage || 0) > 0;
+        v.mesh.traverse((o) => {
+            if (o.isMesh && o.userData.crashOrig) { o.geometry.dispose(); o.geometry = o.userData.crashOrig; o.userData.crashOrig = null; any = true; }
+            if (o.isMesh && o.userData.crashHidden) { o.visible = true; o.userData.crashHidden = false; any = true; }
+        });
+        v.damage = 0;
+        this.wrecks.delete(v);
+        return any;
+    }
+    /** How battered it looks: dented meshes, parts off, `damage` (0 = like new). */
+    bodyDamage(v) {
+        if (!v || !v.mesh) return 0;
+        let n = 0;
+        v.mesh.traverse((o) => { if (o.isMesh && (o.userData.crashOrig || o.userData.crashHidden)) n++; });
+        return n ? Math.max(0.05, v.damage || 0) + n * 0.02 : v.damage || 0;
     }
 
     /** Back to new (a recycled traffic car): original geometry, glass back, instanced again. */
@@ -530,21 +675,31 @@ export class CrashSystem {
      * Dents the car in around the world point (x, z), pushing panels along (dx, dz) (into the
      * car) by up to `s` (0..1+) of the worst a crash does, a bit up and rumpled too.
      */
-    _dent(v, x, z, dx, dz, s) {
+    /**
+     * A small dent where something (a fist) hit car `v` at world (x, y, z), pushed along (dx, dz): `radius` and `depth`
+     * in metres (`dy`: pushed down / up too, e.g. landing on it). Repeated hits on the same spot add up.
+     */
+    dentAt(v, x, y, z, dx, dz, radius = 0.3, depth = 0.04, dy = 0) {
+        this._dent(v, x, z, dx, dz, 1, { y, radius, depth, dy });
+    }
+
+    _dent(v, x, z, dx, dz, s, o = null) {
         if (!v.mesh || s < 0.04) return;
         if (!v.isPlayer && !v.mesh.parent) this._mount(v);
         const root = v.mesh;
         root.updateMatrixWorld(true);
         _rootInv.copy(root.matrixWorld).invert();
-        const hit = _p.set(x, (v.position.y || 0) + 0.65, z).applyMatrix4(_rootInv).clone();
-        const dir = _dir.set(dx, 0, dz).transformDirection(_rootInv).clone();
-        const R = 0.7 + Math.min(1.4, s) * 1.1;
-        const depth = Math.min(0.55, 0.06 + s * 0.42);
+        const hit = _p.set(x, o && o.y !== undefined ? o.y : (v.position.y || 0) + 0.65, z).applyMatrix4(_rootInv).clone();
+        const dir = _dir.set(dx, (o && o.dy) || 0, dz).transformDirection(_rootInv).clone();
+        const R = o && o.radius ? o.radius : 0.7 + Math.min(1.4, s) * 1.1;
+        const depth = o && o.depth ? o.depth : Math.min(0.55, 0.06 + s * 0.42);
         const seed = Math.random() * 100;
         root.traverse((o) => {
             if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
             if (GLASS_NAMES.test(o.name || '') || /wheel|tire|rim/i.test(o.name || '')) return;
-            for (let p = o; p && p !== root; p = p.parent) if (/wheel|vehicle_driver_npc/i.test(p.name || '')) return;
+            // (nor skinned meshes, whose vertices aren't where the mesh draws them, nor what's marked noDent: the driver's arms)
+            if (o.isSkinnedMesh) return;
+            for (let p = o; p && p !== root; p = p.parent) if (p.userData.noDent || /wheel|vehicle_driver_npc/i.test(p.name || '')) return;
             if (o.material && o.material.transparent) return;
             // Each car gets its own geometry the first time it's hurt
             if (!o.userData.crashOrig) { o.userData.crashOrig = o.geometry; o.geometry = o.geometry.clone(); }
@@ -568,7 +723,7 @@ export class CrashSystem {
                 const push = depth * k * rumple;
                 _p.x += dir.x * push;
                 _p.z += dir.z * push;
-                _p.y += push * 0.22 * (n > 0.4 ? 1 : -0.4);
+                _p.y += dir.y * push + push * 0.22 * (n > 0.4 ? 1 : -0.4);
                 _p.applyMatrix4(_inv);
                 pos.setXYZ(i, _p.x, _p.y, _p.z);
                 moved = true;
@@ -603,16 +758,27 @@ export class CrashSystem {
     // --------------------------------------------------------------------------------------------
     // Sparks, debris, smoke
     // --------------------------------------------------------------------------------------------
-    _sparksAt(point, nx, nz, n) {
+    /**
+     * Sparks at `point` thrown along (nx, nz): a burst round the impact height (point.y), or with `low` a stream off the
+     * road from metal dragged on it (a bare rim: game.html), fast along (nx, nz) at `speed` and hardly lifting.
+     */
+    _sparksAt(point, nx, nz, n, low = false, speed = 0) {
         for (let i = 0; i < n && this._sparks.length < 160; i++) {
             const m = new THREE.Mesh(this._sparkGeo, this._sparkMat);
             m.position.copy(point);
-            m.position.y = 0.3 + Math.random() * 0.6;
             const tx = -nz, tz = nx;
             const side = (Math.random() - 0.5) * 2;
-            const v = new THREE.Vector3(tx * side * 6 + nx * (Math.random() - 0.3) * 3, 1 + Math.random() * 3.5, tz * side * 6 + nz * (Math.random() - 0.3) * 3);
+            let v;
+            if (low) {
+                m.position.y = point.y + Math.random() * 0.05;
+                const f = 3 + Math.random() * 4 + speed * 0.35;
+                v = new THREE.Vector3(nx * f + tx * side * 1.5, 0.4 + Math.random() * 1.6, nz * f + tz * side * 1.5);
+            } else {
+                m.position.y = point.y - 0.25 + Math.random() * 0.6;
+                v = new THREE.Vector3(tx * side * 6 + nx * (Math.random() - 0.3) * 3, 1 + Math.random() * 3.5, tz * side * 6 + nz * (Math.random() - 0.3) * 3);
+            }
             m.userData.v = v;
-            m.userData.life = 0.25 + Math.random() * 0.45;
+            m.userData.life = (low ? 0.15 : 0.25) + Math.random() * 0.45;
             m.lookAt(m.position.clone().add(v));
             this.scene.add(m);
             this._sparks.push(m);

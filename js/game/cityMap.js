@@ -158,6 +158,23 @@ export class CityMap {
             }
         }
 
+        // Wanted zones (police.js heatZone): a red wash with a dashed edge
+        if (opts.zones) {
+            for (const zn of opts.zones) {
+                const sx = X(zn.x, zn.z), sy = Y(zn.x, zn.z), r = zn.r * s;
+                if (sx < -r || sy < -r || sx > w + r || sy > h + r) continue;
+                ctx.fillStyle = zn.fill || 'rgba(220, 30, 30, 0.22)';
+                ctx.strokeStyle = zn.color || 'rgba(255, 60, 60, 0.9)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([6, 5]);
+                ctx.beginPath();
+                ctx.arc(sx, sy, r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+        }
+
         // Places of interest
         if (opts.pois) {
             ctx.textAlign = 'left';

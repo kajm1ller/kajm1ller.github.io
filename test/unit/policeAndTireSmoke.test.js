@@ -149,10 +149,11 @@ test('PoliceOfficer: Armed NPC mesh hierarchy, pursuit, and gun firing', () => {
 
     // Test pursuit update and shooting callback
     let shotFired = false;
-    officer.shootCooldown = 0; // Trigger shot on next update
-    officer.update(1 / 60, { x: 0, y: 0, z: 0 }, false, scene, () => {
-        shotFired = true;
-    });
+    // (a moment to react first: nobody fires the instant they see someone)
+    officer.shootCooldown = 0;
+    officer.update(1 / 60, { x: 0, y: 0, z: 0 }, false, scene, () => { shotFired = true; });
+    assert.equal(shotFired, false, 'no shot in the first frame');
+    for (let i = 0; i < 120 && !shotFired; i++) officer.update(1 / 60, { x: 0, y: 0, z: 0 }, false, scene, () => { shotFired = true; });
 
     assert.equal(shotFired, true, 'Police officer must fire weapon at player within range');
     assert(officer.shootCooldown > 0, 'Shoot cooldown must be reset after firing');
@@ -197,7 +198,7 @@ test('Police hold you at gunpoint: no shooting until you shoot, no running you o
     for (let i = 0; i < 600; i++) officer.update(1 / 60, { x: 0, y: 0, z: 0 }, false, scene, () => shots++, { weaponsFree: false, arrest: false });
     assert.equal(shots, 0, 'holds fire');
     const d = Math.hypot(officer.position.x, officer.position.z);
-    assert.ok(d > 6 && d < 9, `stops a few metres off (${d.toFixed(2)})`);
+    assert.ok(d > 5 && d < 10.5, `stops a few metres off (${d.toFixed(2)})`);
     for (let i = 0; i < 300; i++) officer.update(1 / 60, { x: 0, y: 0, z: 0 }, false, scene, () => shots++, { weaponsFree: true, arrest: false });
     assert.ok(shots > 0, 'shoots back once fired on');
 

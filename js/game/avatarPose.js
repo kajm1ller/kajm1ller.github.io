@@ -123,6 +123,15 @@ export function poseSeated(rig, seatH, scaleY, kind = 'ride', t = 0, look = 0) {
         rig.elbowL.rotation.x = -0.55;
         rig.elbowR.rotation.x = -0.55;
         rig.torso.rotation.x = -0.04;
+    } else if (kind === 'yell') {
+        // One hand on the wheel, the other in the air, leaning forward to give you a piece of their mind
+        rig.shoulderL.rotation.set(-1.15, 0, -0.18);
+        rig.elbowL.rotation.x = -0.55;
+        rig.shoulderR.rotation.set(-2.2 + Math.sin(t * 9) * 0.25, 0, 0.3);
+        rig.elbowR.rotation.x = -1.3 + Math.sin(t * 11) * 0.3;
+        rig.torso.rotation.x = 0.16 + Math.sin(t * 6) * 0.04;
+        rig.neck.rotation.x = Math.sin(t * 7) * 0.08;
+        rig.neck.rotation.y = Math.sin(t * 2.5) * 0.15;
     } else if (kind === 'table') {
         rig.shoulderL.rotation.x = rig.shoulderR.rotation.x = -0.85;
         rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.55;

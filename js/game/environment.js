@@ -1,15 +1,11 @@
 /**
  * Kaj Simulator - Environment visuals
  *
- *  - TreeSystem: real low-poly 3D trees (instanced, shadow casting) near the camera, instanced
- *    crossed-quad billboards further out, built from the tree positions AnothermapoLoader pulls
- *    out of the OSM2World export.
  *  - CloudLayer: soft procedural cumulus puffs drifting over the player, billboarded on the GPU.
  *  - createSkyMaterial / buildEnvironmentMap: atmospheric sky dome shader and a PMREM image of it
  *    that lights every MeshStandardMaterial (cars, glass, wet roads) with sky reflections.
  */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------------------------------------------------------------------------
 // Deterministic pseudo random so the world looks the same on every load
@@ -49,6 +45,10 @@ export function createSkyMaterial(sunDirection) {
             uHorizonColor: { value: new THREE.Color(SKY_COLORS.horizon) },
             uHazeColor: { value: new THREE.Color(SKY_COLORS.haze) },
             uGroundColor: { value: new THREE.Color(SKY_COLORS.ground) },
+            // The scene's fog colour (game.html hands over scene.fog.color itself, so it follows the day): the sky fades
+            // into it at the horizon, where the fogged ground meets it
+            uFogColor: { value: new THREE.Color(SKY_COLORS.fog) },
+            uFogBlend: { value: 0 },
             uSunColor: { value: new THREE.Color(SKY_COLORS.sun) },
             // Day/night cycle (dayNight.js): solar disc strength, star field, moon disc and its direction
             uSunDisc: { value: 1 },
@@ -61,7 +61,8 @@ export function createSkyMaterial(sunDirection) {
             varying vec3 vWorldDir;
             void main() {
                 vec4 wp = modelMatrix * vec4(position, 1.0);
-                vWorldDir = normalize(position);
+                // (seen from the eye, not the dome's centre: from up high the horizon stays level with the eye)
+                vWorldDir = normalize(wp.xyz - cameraPosition);
                 gl_Position = projectionMatrix * viewMatrix * wp;
             }
         `,
@@ -71,6 +72,8 @@ export function createSkyMaterial(sunDirection) {
             uniform vec3 uHorizonColor;
             uniform vec3 uHazeColor;
             uniform vec3 uGroundColor;
+            uniform vec3 uFogColor;
+            uniform float uFogBlend;
             uniform vec3 uSunColor;
             uniform float uSunDisc;
             uniform float uStars;
@@ -98,6 +101,9 @@ export function createSkyMaterial(sunDirection) {
                 } else {
                     skyCol = mix(uHazeColor, uGroundColor, clamp(-y * 6.0, 0.0, 1.0));
                 }
+                // Into the fog at the horizon: the ground past the fog is drawn in its colour, so without this a pale
+                // band with a hard top edge showed between the fogged ground and the sky (badly so from up high)
+                skyCol = mix(skyCol, uFogColor, uFogBlend * (y > 0.0 ? exp(-y * 26.0) : 1.0));
                 // Mie forward scattering: warm glow around the sun, strongest near the horizon
                 float mie = pow(sunDot, 10.0) * 0.28 + pow(sunDot, 90.0) * 0.55;
                 skyCol += uSunColor * mie;
@@ -141,332 +147,6 @@ export function buildEnvironmentMap(renderer, skyMaterial) {
     dome.geometry.dispose();
     pmrem.dispose();
     return target.texture;
-}
-
-// ---------------------------------------------------------------------------
-// TREES
-// ---------------------------------------------------------------------------
-const TREE_TEXTURE_DIR = '/newmap2/OSM2World-latest-bin/textures/';
-
-function addVertexColors(geometry, colorFn) {
-    const pos = geometry.getAttribute('position');
-    const colors = new Float32Array(pos.count * 3);
-    const c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-        colorFn(c, pos.getX(i), pos.getY(i), pos.getZ(i), i);
-        colors[i * 3] = c.r;
-        colors[i * 3 + 1] = c.g;
-        colors[i * 3 + 2] = c.b;
-    }
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    return geometry;
-}
-
-function jitterVertices(geometry, amount, rand) {
-    const pos = geometry.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-        pos.setXYZ(
-            i,
-            pos.getX(i) * (1 + (rand() - 0.5) * amount),
-            pos.getY(i) * (1 + (rand() - 0.5) * amount),
-            pos.getZ(i) * (1 + (rand() - 0.5) * amount)
-        );
-    }
-    pos.needsUpdate = true;
-    return geometry;
-}
-
-const TRUNK_COLOR = new THREE.Color(0x5a4030);
-
-/** Unit-height broad-leaved tree: short trunk and a cluster of lumpy canopy blobs. Canopy width ~0.7. */
-function buildBroadleafGeometry(seed) {
-    const rand = mulberry32(seed);
-    const parts = [];
-
-    const trunk = new THREE.CylinderGeometry(0.011, 0.02, 0.5, 7, 1, false);
-    trunk.translate(0, 0.25, 0);
-    addVertexColors(trunk, (c, x, y) => {
-        c.copy(TRUNK_COLOR).multiplyScalar(0.8 + y * 0.5);
-    });
-    parts.push(trunk.toNonIndexed());
-
-    const blobs = [
-        { x: 0, y: 0.70, z: 0, r: 0.33, sy: 0.82 },
-        { x: 0.17, y: 0.60, z: 0.12, r: 0.22, sy: 0.9 },
-        { x: -0.16, y: 0.63, z: -0.10, r: 0.21, sy: 0.9 },
-        { x: 0.04, y: 0.86, z: -0.12, r: 0.19, sy: 0.85 },
-        { x: -0.06, y: 0.58, z: 0.19, r: 0.18, sy: 0.9 }
-    ];
-    const base = new THREE.Color(0x3f8a34);
-    const tipTint = new THREE.Color(0x8ec84a);
-    for (const b of blobs) {
-        const g = new THREE.IcosahedronGeometry(b.r, 1);
-        jitterVertices(g, 0.22, rand);
-        g.scale(1 + (rand() - 0.5) * 0.2, b.sy, 1 + (rand() - 0.5) * 0.2);
-        g.rotateY(rand() * Math.PI * 2);
-        g.translate(b.x + (rand() - 0.5) * 0.04, b.y, b.z + (rand() - 0.5) * 0.04);
-        addVertexColors(g, (c, x, y) => {
-            // Lit from above: the top of the canopy is lighter and yellower, the underside darker
-            const t = THREE.MathUtils.clamp((y - 0.4) / 0.65, 0, 1);
-            c.copy(base).lerp(tipTint, t * 0.55).multiplyScalar(0.72 + t * 0.45 + (rand() - 0.5) * 0.08);
-        });
-        parts.push(g);
-    }
-    const merged = mergeGeometries(parts, false);
-    merged.computeVertexNormals();
-    return merged;
-}
-
-/** Unit-height conifer: trunk plus three stacked cone tiers. Canopy width ~0.6. */
-function buildConiferGeometry(seed) {
-    const rand = mulberry32(seed);
-    const parts = [];
-
-    const trunk = new THREE.CylinderGeometry(0.009, 0.016, 0.3, 6, 1, false);
-    trunk.translate(0, 0.15, 0);
-    addVertexColors(trunk, (c, x, y) => c.copy(TRUNK_COLOR).multiplyScalar(0.75 + y));
-    parts.push(trunk.toNonIndexed());
-
-    const tiers = [
-        { y: 0.24, r: 0.30, h: 0.40 },
-        { y: 0.46, r: 0.23, h: 0.36 },
-        { y: 0.66, r: 0.16, h: 0.34 }
-    ];
-    const dark = new THREE.Color(0x1f4a24);
-    const light = new THREE.Color(0x4c8a3a);
-    for (const t of tiers) {
-        // Non-indexed like the trunk and the icosahedron blobs so mergeGeometries accepts it
-        const g = new THREE.ConeGeometry(t.r, t.h, 7, 1, false).toNonIndexed();
-        g.translate(0, t.y + t.h * 0.5, 0);
-        jitterVertices(g, 0.1, rand);
-        g.rotateY(rand() * Math.PI * 2);
-        addVertexColors(g, (c, x, y) => {
-            const up = THREE.MathUtils.clamp((y - t.y) / t.h, 0, 1);
-            c.copy(dark).lerp(light, up * 0.8).multiplyScalar(0.9 + (rand() - 0.5) * 0.1);
-        });
-        parts.push(g);
-    }
-    const merged = mergeGeometries(parts, false);
-    merged.computeVertexNormals();
-    return merged;
-}
-
-/** Unit-size crossed quads with their base at the origin (the far LOD) */
-function buildBillboardGeometry() {
-    const a = new THREE.PlaneGeometry(1, 1);
-    a.translate(0, 0.5, 0);
-    const b = a.clone();
-    b.rotateY(Math.PI / 2);
-    return mergeGeometries([a, b], false);
-}
-
-const BROADLEAF_MODEL_WIDTH = 0.72;
-const CONIFER_MODEL_WIDTH = 0.6;
-
-export class TreeSystem {
-    /**
-     * @param {Array<{x:number,y:number,z:number,h:number,w:number,type:number}>} trees type 0 = broad-leaved, 1 = conifer
-     * @param {object} options
-     *   cellSize       world units per LOD cell (default 160)
-     *   lod0Distance   cells closer than this get full 3D trees (default 240)
-     *   castShadows    3D trees cast shadows (default true)
-     *   variants       number of distinct 3D models per species (default 2)
-     */
-    constructor(trees, options = {}) {
-        this.cellSize = options.cellSize || 160;
-        this.lod0Distance = options.lod0Distance !== undefined ? options.lod0Distance : 240;
-        this.castShadows = options.castShadows !== false;
-        this.variants = Math.max(1, options.variants || 2);
-        this.root = new THREE.Group();
-        this.root.name = 'tree_system_root';
-        this.cells = [];
-        this.treeCount = trees.length;
-
-        const texLoader = new THREE.TextureLoader();
-        const loadLeafTexture = (file) => {
-            const tex = texLoader.load(TREE_TEXTURE_DIR + file);
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.anisotropy = options.anisotropy || 4;
-            return tex;
-        };
-
-        this.geometries = {
-            broad: Array.from({ length: this.variants }, (_, i) => buildBroadleafGeometry(1000 + i * 7919)),
-            conifer: Array.from({ length: this.variants }, (_, i) => buildConiferGeometry(2000 + i * 7919)),
-            billboard: buildBillboardGeometry()
-        };
-        this.materials = {
-            solid: new THREE.MeshStandardMaterial({
-                vertexColors: true,
-                flatShading: true,
-                roughness: 0.95,
-                metalness: 0,
-                envMapIntensity: 0.35
-            }),
-            broadBillboard: new THREE.MeshLambertMaterial({
-                map: loadLeafTexture('arbaro_tree_broad_leaved.png'),
-                alphaTest: 0.5,
-                side: THREE.DoubleSide
-            }),
-            coniferBillboard: new THREE.MeshLambertMaterial({
-                map: loadLeafTexture('arbaro_tree_coniferous.png'),
-                alphaTest: 0.5,
-                side: THREE.DoubleSide
-            })
-        };
-
-        this._build(trees);
-    }
-
-    _build(trees) {
-        const cellSize = this.cellSize;
-        const buckets = new Map();
-        for (let i = 0; i < trees.length; i++) {
-            const t = trees[i];
-            if (!Number.isFinite(t.x) || !Number.isFinite(t.z) || !(t.h > 0.5)) continue;
-            const ix = Math.floor(t.x / cellSize);
-            const iz = Math.floor(t.z / cellSize);
-            const key = ix + ',' + iz;
-            let bucket = buckets.get(key);
-            if (!bucket) {
-                bucket = { ix, iz, trees: [] };
-                buckets.set(key, bucket);
-            }
-            bucket.trees.push(t);
-        }
-
-        const matrix = new THREE.Matrix4();
-        const position = new THREE.Vector3();
-        const quaternion = new THREE.Quaternion();
-        const scale = new THREE.Vector3();
-        const up = new THREE.Vector3(0, 1, 0);
-        const color = new THREE.Color();
-
-        for (const bucket of buckets.values()) {
-            const rand = mulberry32((bucket.ix * 73856093) ^ (bucket.iz * 19349663) ^ 0x5bd1e995);
-            const minX = bucket.ix * cellSize, minZ = bucket.iz * cellSize;
-            const cell = {
-                minX, minZ, maxX: minX + cellSize, maxZ: minZ + cellSize,
-                lod0: [], lod1: [], mode: -1
-            };
-
-            // Per tree: yaw, size jitter and tint are decided once so both LODs match
-            const decorated = bucket.trees.map((t) => {
-                const hueShift = (rand() - 0.5) * 0.08;
-                const bright = 0.85 + rand() * 0.3;
-                color.setHSL(0.28 + hueShift, 0.55, 0.5).multiplyScalar(bright);
-                return {
-                    t,
-                    yaw: rand() * Math.PI * 2,
-                    stretch: 0.92 + rand() * 0.16,
-                    variant: Math.floor(rand() * this.variants),
-                    // Near-white multiplier so the vertex colours keep their own shading
-                    tint: [0.75 + color.r * 0.5, 0.75 + color.g * 0.5, 0.75 + color.b * 0.5]
-                };
-            });
-
-            const finishMesh = (mesh) => {
-                mesh.instanceMatrix.needsUpdate = true;
-                if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-                mesh.computeBoundingSphere();
-                mesh.visible = false;
-                mesh.matrixAutoUpdate = false;
-                this.root.add(mesh);
-            };
-
-            for (let type = 0; type <= 1; type++) {
-                const isConifer = type === 1;
-                const species = decorated.filter((d) => d.t.type === type);
-                if (species.length === 0) continue;
-                const modelWidth = isConifer ? CONIFER_MODEL_WIDTH : BROADLEAF_MODEL_WIDTH;
-
-                // Far LOD: one crossed-quad billboard mesh per species per cell
-                const billboard = new THREE.InstancedMesh(
-                    this.geometries.billboard,
-                    isConifer ? this.materials.coniferBillboard : this.materials.broadBillboard,
-                    species.length
-                );
-                billboard.castShadow = false;
-                billboard.receiveShadow = false;
-                billboard.name = 'trees_lod1';
-                for (let i = 0; i < species.length; i++) {
-                    const d = species[i];
-                    const w = Math.max(d.t.w, d.t.h * 0.4);
-                    position.set(d.t.x, d.t.y, d.t.z);
-                    quaternion.setFromAxisAngle(up, d.yaw);
-                    scale.set(w, d.t.h, w);
-                    matrix.compose(position, quaternion, scale);
-                    billboard.setMatrixAt(i, matrix);
-                    billboard.setColorAt(i, color.setRGB(d.tint[0], d.tint[1], d.tint[2]));
-                }
-                finishMesh(billboard);
-                cell.lod1.push(billboard);
-
-                // Near LOD: one solid instanced mesh per model variant
-                for (let variant = 0; variant < this.variants; variant++) {
-                    const group = species.filter((d) => d.variant === variant);
-                    if (group.length === 0) continue;
-                    const solidGeo = isConifer ? this.geometries.conifer[variant] : this.geometries.broad[variant];
-                    const solid = new THREE.InstancedMesh(solidGeo, this.materials.solid, group.length);
-                    solid.castShadow = this.castShadows;
-                    solid.receiveShadow = true;
-                    solid.name = 'trees_lod0';
-                    for (let i = 0; i < group.length; i++) {
-                        const d = group[i];
-                        const widthScale = THREE.MathUtils.clamp(d.t.w, d.t.h * 0.35, d.t.h * 0.75) / modelWidth;
-                        position.set(d.t.x, d.t.y, d.t.z);
-                        quaternion.setFromAxisAngle(up, d.yaw);
-                        scale.set(widthScale * d.stretch, d.t.h, widthScale / d.stretch);
-                        matrix.compose(position, quaternion, scale);
-                        solid.setMatrixAt(i, matrix);
-                        solid.setColorAt(i, color.setRGB(d.tint[0], d.tint[1], d.tint[2]));
-                    }
-                    finishMesh(solid);
-                    cell.lod0.push(solid);
-                }
-            }
-            this.cells.push(cell);
-        }
-    }
-
-    /**
-     * Pick a LOD per cell from the camera's distance to the cell's footprint.
-     * @param {THREE.Vector3} cameraPosition
-     * @param {number} viewDistance beyond this (fog far) trees are hidden entirely
-     */
-    update(cameraPosition, viewDistance) {
-        const cx = cameraPosition.x, cz = cameraPosition.z;
-        const lod0 = this.lod0Distance;
-        for (let i = 0, len = this.cells.length; i < len; i++) {
-            const cell = this.cells[i];
-            const dx = Math.max(cell.minX - cx, 0, cx - cell.maxX);
-            const dz = Math.max(cell.minZ - cz, 0, cz - cell.maxZ);
-            const d = Math.sqrt(dx * dx + dz * dz);
-            const mode = d < lod0 ? 0 : (d < viewDistance ? 1 : 2);
-            if (mode === cell.mode) continue;
-            cell.mode = mode;
-            for (let k = 0; k < cell.lod0.length; k++) cell.lod0[k].visible = mode === 0;
-            for (let k = 0; k < cell.lod1.length; k++) cell.lod1[k].visible = mode === 1;
-        }
-    }
-
-    setEnvironmentMap(texture) {
-        this.materials.solid.envMap = texture;
-        this.materials.solid.needsUpdate = true;
-    }
-
-    dispose() {
-        for (const list of Object.values(this.geometries)) {
-            if (Array.isArray(list)) list.forEach((g) => g.dispose());
-            else list.dispose();
-        }
-        for (const m of Object.values(this.materials)) {
-            if (m.map) m.map.dispose();
-            m.dispose();
-        }
-        this.root.clear();
-        this.cells.length = 0;
-    }
 }
 
 // ---------------------------------------------------------------------------

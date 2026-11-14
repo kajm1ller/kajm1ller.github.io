@@ -1,0 +1,4 @@
+Drum samples mixed down from Virtuosity Drums by Versilian Studios LLC and Karoryfer Lecords.
+Licence: CC0 1.0 (public domain dedication).
+https://github.com/sfzinstruments/virtuosity_drums
+Baked by tools/buildDrumSamples.mjs.

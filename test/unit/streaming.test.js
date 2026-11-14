@@ -16,7 +16,7 @@ test('Streaming: only the player\'s district (plus a margin) is loaded', () => {
     st.update(-1822, -760);                       // downtown bars
     assert.equal(st.name, 'Downtown Bars');
     assert.ok(st.contains(-1822, -900));
-    assert.ok(!st.contains(-2300, -760), 'the parking district next door is not loaded');
+    assert.ok(!st.contains(-2300, -760), 'the houses west of downtown are not loaded');
     assert.ok(!st.contains(-700, -900), 'campus is not loaded');
     // The margin reaches across the boundary street
     const edge = st.boxes[0].minX;
@@ -35,11 +35,11 @@ test('Streaming: only the player\'s district (plus a margin) is loaded', () => {
 test('Streaming: the next district takes over only once you are well inside it', () => {
     const st = new DistrictStreamer({ hysteresis: 14 });
     st.update(-1822, -760);
-    const edge = st.boxes[0].minX;                 // west edge of the bars strip, parking beyond
-    assert.equal(districtAt(edge - 5, -760).type, 'PARKING');
+    const edge = st.boxes[0].minX;                 // west edge of downtown (Church St), old houses beyond
+    assert.equal(districtAt(edge - 5, -760).type, 'OLDER');
     assert.equal(st.update(edge - 5, -760), false, 'just across the line: still downtown');
-    assert.equal(st.update(edge - 30, -760), true, 'well into the lots: parking loads');
-    assert.equal(st.name, 'Downtown Parking');
+    assert.equal(st.update(edge - 30, -760), true, 'well into the houses: they load');
+    assert.equal(st.name, 'Older Residential');
     assert.ok(!st.contains(-1822, -900), 'the bars are unloaded');
     // A teleport switches at once
     assert.equal(st.update(-700, -900), true);
@@ -48,7 +48,7 @@ test('Streaming: the next district takes over only once you are well inside it',
 
 test('Streaming: same-type boxes that touch load together, the outskirts are everything else', () => {
     const st = new DistrictStreamer();
-    st.update(-2100, -2150);                       // student housing north of downtown (several boxes)
+    st.update(-1000, -200);                        // student housing south of Wooster (several boxes)
     assert.equal(st.district.type, 'STUDENT');
     assert.ok(st.boxes.length >= 2, `${st.boxes.length} boxes`);
     st.update(4000, 4000);

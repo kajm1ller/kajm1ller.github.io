@@ -1,0 +1,2783 @@
+{
+ "98537673": {
+  "kind": "civic",
+  "wc": "#9a4232",
+  "style": "brick",
+  "trim": "#c9b48e",
+  "fl": 3,
+  "h": 13,
+  "roof": "hipped",
+  "rc": "#3a3b3f",
+  "win": "arch",
+  "awning": null,
+  "bays": 4,
+  "plate": "City Building",
+  "face": "N"
+ },
+ "182131905": {
+  "wc": "#f2f2ee",
+  "style": "siding",
+  "trim": "#f2f2ee",
+  "fl": 1,
+  "h": 8.5,
+  "roof": "gabled",
+  "rc": "#55575a",
+  "plate": "St. John's Episcopal Church",
+  "kind": "house",
+  "chimney": 0.4,
+  "awning": null,
+  "crossGable": false,
+  "face": "S"
+ },
+ "182150769": {
+  "wc": "#c9a77a",
+  "style": "brick",
+  "trim": "#5a5d61",
+  "fl": 1,
+  "h": 4.8,
+  "awning": "#ffbc0d",
+  "bays": 5,
+  "face": "N",
+  "sign": {
+   "text": "McDonald's",
+   "kind": "bare",
+   "w": 3.6,
+   "h": 0.7,
+   "y": 3.4,
+   "at": 0.55
+  },
+  "pylons": [
+   {
+    "text": "McDonald's",
+    "h": 9,
+    "w": 3.2,
+    "ph": 3.2,
+    "poles": 1,
+    "poleColor": "#8a8d90",
+    "x": -131.2625,
+    "z": -579.95966469428,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 22.65966469428008,
+   "side": 12,
+   "back": 14
+  },
+  "model": "mcdonalds"
+ },
+ "182150771": {
+  "wc": "#d9cbb0",
+  "style": "concrete",
+  "trim": "#8a7a66",
+  "fl": 1,
+  "h": 4.6,
+  "awning": null,
+  "bays": 6,
+  "foundation": "#8f8a80",
+  "signs": [
+   {
+    "bay": 1,
+    "text": "The Oasis"
+   },
+   {
+    "bay": 3,
+    "text": "College Connection"
+   }
+  ],
+  "face": "N",
+  "pylons": [
+   {
+    "texts": [
+     {
+      "text": "The Oasis",
+      "ph": 1
+     },
+     {
+      "text": "College Connection",
+      "ph": 0.8
+     }
+    ],
+    "h": 4.5,
+    "w": 2.6,
+    "poles": 1,
+    "x": -246.30714285714285,
+    "z": -580.8673147365455,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 9.267314736545472,
+   "side": 4
+  }
+ },
+ "182429805": {
+  "wc": "#8c3b2e",
+  "trim": "#f2efe6",
+  "fl": 2,
+  "h": 9.5,
+  "face": "N",
+  "awning": null
+ },
+ "182429806": {
+  "wc": "#7a4a42",
+  "trim": "#d8c8b0",
+  "fl": 2,
+  "h": 9,
+  "face": "N",
+  "awning": "#2a1f1d",
+  "sign": {
+   "text": "Agnes Sutter's Frame & Art Gallery",
+   "bg": "#3a1f2a",
+   "fg": "#f2dcc0"
+  }
+ },
+ "182444898": {
+  "wc": "#8f5a3c",
+  "style": "brick",
+  "trim": "#e9e2d0",
+  "fl": 2,
+  "h": 7.6,
+  "mansard": "#5a4232",
+  "awning": null,
+  "bays": 4,
+  "sign": false,
+  "face": "N"
+ },
+ "182444899": {
+  "wc": "#c9c4b8",
+  "style": "concrete",
+  "trim": "#d12a4a",
+  "fl": 1,
+  "h": 6.2,
+  "awning": null,
+  "bays": 5,
+  "face": "N",
+  "sign": false
+ },
+ "182446822": {
+  "wc": "#e8dcc0",
+  "style": "concrete",
+  "trim": "#f2efe6",
+  "fl": 1,
+  "h": 4.6,
+  "face": "W",
+  "awning": "#1f6a3a",
+  "bays": 4,
+  "sign": {
+   "text": "McKenzie's Flower Basket",
+   "kind": "band"
+  }
+ },
+ "182446825": {
+  "wc": "#a9aa78",
+  "style": "siding",
+  "trim": "#6a2a2a",
+  "fl": 2,
+  "h": 8,
+  "face": "E",
+  "awning": "#e9e2d0",
+  "bays": 4,
+  "sign": {
+   "text": "Edward Jones",
+   "kind": "box",
+   "w": 2.8,
+   "h": 0.6
+  }
+ },
+ "182560088": {
+  "wc": "#a0503a",
+  "style": "brick",
+  "trim": "#e9e2d0",
+  "fl": 1,
+  "h": 4.8,
+  "awning": null,
+  "bays": 8,
+  "face": "S"
+ },
+ "182748640": {
+  "wc": "#a0583c",
+  "style": "brick",
+  "trim": "#e9e2d0",
+  "fl": 1,
+  "h": 4.6,
+  "awning": null,
+  "bays": 5,
+  "face": "S"
+ },
+ "189103434": {
+  "wc": "#7d654a",
+  "style": "siding",
+  "trim": "#e9e2d0",
+  "fl": 1,
+  "h": 5.6,
+  "awning": "#e0661c",
+  "bays": 3,
+  "roof": "gabled",
+  "rc": "#4a4540",
+  "face": "N",
+  "sign": {
+   "text": "Pizza Pub 516",
+   "kind": "box",
+   "w": 3,
+   "h": 0.8
+  },
+  "pylons": [
+   {
+    "text": "Pizza Pub 516",
+    "h": 3.5,
+    "w": 1.8,
+    "ph": 1,
+    "poles": 1,
+    "poleColor": "#e9e2d0",
+    "x": -1277.185714285714,
+    "z": -600.5912087912088,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 7.091208791208828,
+   "side": 3,
+   "back": 6
+  }
+ },
+ "189103443": {
+  "wc": "#d63a30",
+  "style": "siding",
+  "trim": "#f2f2f2",
+  "fl": 1,
+  "h": 4.6,
+  "roof": "hipped",
+  "rc": "#6a6b6e",
+  "awning": null,
+  "bays": 3,
+  "sign": {
+   "text": "Snag",
+   "kind": "box",
+   "w": 2.4,
+   "h": 0.9,
+   "y": 3.3
+  },
+  "face": "N",
+  "lot": {
+   "out": 7.129259259259243,
+   "side": 3
+  },
+  "crossGable": true,
+  "signs": [
+   {
+    "at": 0.2,
+    "text": "Snag",
+    "kind": "box",
+    "w": 3,
+    "h": 0.75,
+    "y": 3.2,
+    "boxColor": "#d63a30"
+   },
+   {
+    "at": 0.8,
+    "text": "Snag",
+    "kind": "box",
+    "w": 3,
+    "h": 0.75,
+    "y": 3.2,
+    "boxColor": "#d63a30"
+   }
+  ]
+ },
+ "189103446": {
+  "wc": "#8a7a66",
+  "style": "siding",
+  "trim": "#d8d2c0",
+  "fl": 1,
+  "h": 4.8,
+  "awning": {
+   "color": "#1f1f22",
+   "bays": [
+    1
+   ]
+  },
+  "bays": 4,
+  "signs": [
+   {
+    "at": 0.1,
+    "text": "Smoketown"
+   },
+   {
+    "at": 0.33,
+    "text": "Underground Printing"
+   },
+   {
+    "at": 0.58,
+    "text": "Sweetfish"
+   },
+   {
+    "at": 0.82,
+    "text": "Subway"
+   }
+  ],
+  "face": "N"
+ },
+ "189103451": {
+  "wc": "#4a3a32",
+  "style": "brick",
+  "trim": "#e2203d",
+  "fl": 1,
+  "h": 4.6,
+  "awning": null,
+  "bays": 4,
+  "tower": {
+   "at": 0.2,
+   "w": 3.2,
+   "h": 2.6,
+   "color": "#e2203d"
+  },
+  "face": "N",
+  "sign": {
+   "text": "Wendy's",
+   "kind": "bare",
+   "w": 3.6,
+   "h": 0.9,
+   "y": 3.3,
+   "at": 0.35
+  },
+  "pylons": [
+   {
+    "text": "Wendy's",
+    "h": 7,
+    "w": 3,
+    "ph": 2.4,
+    "poles": 1,
+    "poleColor": "#4a4a4e",
+    "x": -28.5,
+    "z": -579.125,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 18.524999999999977,
+   "side": 10,
+   "back": 12
+  }
+ },
+ "190005743": {
+  "wc": "#c68a52",
+  "style": "brick",
+  "trim": "#6a3b1e",
+  "fl": 1,
+  "h": 4.6,
+  "awning": "#e8731c",
+  "bays": 6,
+  "face": "N",
+  "sign": {
+   "text": "Fricker's",
+   "kind": "box",
+   "w": 5.5,
+   "h": 1.4,
+   "y": 3
+  },
+  "pylons": [
+   {
+    "text": "Fricker's",
+    "h": 8,
+    "w": 3,
+    "ph": 2,
+    "poles": 1,
+    "x": 775.84,
+    "z": -567.7958490566037,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 55.99584905660373,
+   "side": 14,
+   "back": 14
+  }
+ },
+ "190005757": {
+  "wc": "#9b2a22",
+  "style": "siding",
+  "trim": "#f2efe6",
+  "fl": 1,
+  "h": 6,
+  "roof": "gabled",
+  "rc": "#5a5d61",
+  "awning": null,
+  "bays": 6,
+  "sign": {
+   "text": "Bob Evans",
+   "kind": "bare",
+   "w": 4.4,
+   "h": 1,
+   "y": 3.4
+  },
+  "pylons": [
+   {
+    "text": "Bob Evans",
+    "h": 8,
+    "w": 3,
+    "ph": 2,
+    "poles": 1,
+    "poleColor": "#a31f2d",
+    "x": 857.68,
+    "z": -570.8841509433962,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 95.28415094339618,
+   "side": 12,
+   "back": 14
+  }
+ },
+ "190006050": {
+  "wc": "#d9d4c8",
+  "style": "concrete",
+  "trim": "#e31837",
+  "fl": 1,
+  "h": 4.2,
+  "awning": null,
+  "bays": 5,
+  "face": "N",
+  "sign": {
+   "text": "Speedway",
+   "kind": "bare",
+   "w": 5,
+   "h": 0.9,
+   "y": 3.1
+  },
+  "pylons": [
+   {
+    "texts": [
+     {
+      "text": "Speedway",
+      "ph": 1.6
+     },
+     {
+      "text": "UNLEADED 2.87  DIESEL 3.45",
+      "ph": 1.8,
+      "bg": "#1a1a1a",
+      "fg": "#ff4040",
+      "stack": true
+     }
+    ],
+    "h": 6,
+    "w": 3.4,
+    "poles": 2,
+    "poleColor": "#c8c8c4",
+    "x": 681.8299999999999,
+    "z": -568.3309454545455,
+    "yaw": 0
+   }
+  ]
+ },
+ "190032893": {
+  "wc": "#6f7f95",
+  "trim": "#e9ecef",
+  "rc": "#26282c",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e9ecef",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -194,
+   -46,
+   -216,
+   -47
+  ]
+ },
+ "190032895": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#3a3835",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#ece4d2",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -196,
+   40,
+   -217,
+   40
+  ]
+ },
+ "190032896": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -168,
+   -43,
+   -167,
+   -23
+  ]
+ },
+ "190032897": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -151,
+   112,
+   -150,
+   78
+  ]
+ },
+ "190032898": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -194,
+   10,
+   -216,
+   10
+  ]
+ },
+ "190032900": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -177,
+   43,
+   -178,
+   77
+  ]
+ },
+ "190032902": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -115,
+   112,
+   -114,
+   78
+  ]
+ },
+ "190032904": {
+  "wc": "#6f7f95",
+  "trim": "#e9ecef",
+  "rc": "#26282c",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e9ecef",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -122,
+   -41,
+   -121,
+   -22
+  ]
+ },
+ "190032906": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#5a5d61",
+  "style": "siding",
+  "fl": 1,
+  "h": 5.4,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -196,
+   -92,
+   -215,
+   -92
+  ]
+ },
+ "190032907": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -138,
+   -2,
+   -140,
+   -22
+  ]
+ },
+ "190032909": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#efe6d0",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -131,
+   -42,
+   -130,
+   -22
+  ]
+ },
+ "190032910": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -249,
+   -52,
+   -216,
+   -51
+  ]
+ },
+ "190032913": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -250,
+   3,
+   -216,
+   3
+  ]
+ },
+ "190032914": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 5.4,
+  "roof": "gabled",
+  "garage": 1,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -120,
+   -99,
+   -119,
+   -121
+  ]
+ },
+ "190032918": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -104,
+   60,
+   -104,
+   79
+  ]
+ },
+ "190032919": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -142,
+   43,
+   -142,
+   78
+  ]
+ },
+ "190032920": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -180,
+   142,
+   -181,
+   176
+  ]
+ },
+ "190032922": {
+  "wc": "#c3b49a",
+  "trim": "#ece4d2",
+  "rc": "#3a3835",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#ece4d2",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -143,
+   143,
+   -144,
+   177
+  ]
+ },
+ "190032924": {
+  "wc": "#d8cfa4",
+  "trim": "#f0ead2",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f0ead2",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -93,
+   -40,
+   -94,
+   -22
+  ]
+ },
+ "190032928": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 7.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -158,
+   -102,
+   -156,
+   -122
+  ]
+ },
+ "190032929": {
+  "wc": "#4f5d72",
+  "trim": "#e6e9ec",
+  "rc": "#24262a",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e6e9ec",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -103,
+   97,
+   -103,
+   79
+  ]
+ },
+ "190032930": {
+  "wc": "#6f7f95",
+  "trim": "#e9ecef",
+  "rc": "#26282c",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e9ecef",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -200,
+   112,
+   -218,
+   112
+  ]
+ },
+ "190032932": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -157,
+   -42,
+   -159,
+   -23
+  ]
+ },
+ "190032933": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -123,
+   57,
+   -123,
+   78
+  ],
+  "door": 0,
+  "grow": 1.1,
+  "own": true
+ },
+ "190032934": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -142,
+   99,
+   -142,
+   78
+  ]
+ },
+ "190032935": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -150,
+   -5,
+   -149,
+   -22
+  ]
+ },
+ "190032936": {
+  "wc": "#c3b49a",
+  "trim": "#ece4d2",
+  "rc": "#3a3835",
+  "style": "siding",
+  "fl": 1,
+  "h": 5.4,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#ece4d2",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -166,
+   -105,
+   -165,
+   -122
+  ]
+ },
+ "190032937": {
+  "wc": "#4f5d72",
+  "trim": "#e6e9ec",
+  "rc": "#24262a",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e6e9ec",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -232,
+   -35,
+   -216,
+   -34
+  ]
+ },
+ "190032938": {
+  "wc": "#4f5d72",
+  "trim": "#e6e9ec",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -236,
+   21,
+   -216,
+   22
+  ]
+ },
+ "190032939": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -101,
+   -4,
+   -104,
+   -22
+  ]
+ },
+ "190032940": {
+  "wc": "#4f5d72",
+  "trim": "#e6e9ec",
+  "rc": "#24262a",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e6e9ec",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -159,
+   57,
+   -160,
+   78
+  ]
+ },
+ "190032941": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 5.4,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -129,
+   -103,
+   -129,
+   -122
+  ]
+ },
+ "190032943": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#efe6d0",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -113,
+   -4,
+   -112,
+   -22
+  ]
+ },
+ "190032944": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#efe6d0",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -175,
+   -3,
+   -176,
+   -23
+  ]
+ },
+ "190032945": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#efe6d0",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -125,
+   156,
+   -125,
+   177
+  ]
+ },
+ "190032947": {
+  "wc": "#6f7f95",
+  "trim": "#e9ecef",
+  "rc": "#26282c",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e9ecef",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -161,
+   156,
+   -162,
+   176
+  ]
+ },
+ "190032948": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#efe6d0",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -231,
+   -72,
+   -215,
+   -71
+  ]
+ },
+ "190032949": {
+  "wc": "#c3b49a",
+  "trim": "#ece4d2",
+  "rc": "#3a3835",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#ece4d2",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -170,
+   98,
+   -169,
+   77
+  ]
+ },
+ "190032950": {
+  "wc": "#ecebe6",
+  "trim": "#f6f5f1",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 5.4,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -99,
+   -100,
+   -102,
+   -121
+  ]
+ },
+ "190032951": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#efe6d0",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -236,
+   -15,
+   -216,
+   -15
+  ]
+ },
+ "190227431": {
+  "wc": "#e8c43a",
+  "style": "concrete",
+  "trim": "#1a1a1a",
+  "fl": 1,
+  "h": 3.8,
+  "awning": null,
+  "bays": 4,
+  "face": "N",
+  "sign": {
+   "text": "Waffle House",
+   "kind": "bare",
+   "w": 5.5,
+   "h": 1.1,
+   "y": 2.6
+  },
+  "pylons": [
+   {
+    "text": "Waffle House",
+    "h": 8,
+    "w": 2.6,
+    "ph": 2.6,
+    "poles": 1,
+    "poleColor": "#55575a",
+    "x": 272.24,
+    "z": -576.5906741573034,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 17.19067415730342,
+   "side": 6,
+   "back": 8
+  }
+ },
+ "191149888": {
+  "wc": "#8a96a2",
+  "style": "siding",
+  "trim": "#c0392b",
+  "fl": 1,
+  "h": 3.8,
+  "awning": null,
+  "bays": 3,
+  "face": "N",
+  "sign": {
+   "text": "Quick Stop",
+   "kind": "box",
+   "w": 3.6,
+   "h": 0.8
+  },
+  "lot": {
+   "out": 20.96644295302019,
+   "side": 4
+  }
+ },
+ "191149968": {
+  "wc": "#8f5a3c",
+  "style": "brick",
+  "trim": "#e9e2d0",
+  "fl": 1,
+  "h": 4.4,
+  "mansard": "#5a4232",
+  "awning": null,
+  "bays": 3,
+  "face": "N"
+ },
+ "191149991": {
+  "wc": "#9a4a38",
+  "style": "brick",
+  "trim": "#f2efe6",
+  "fl": 1,
+  "h": 5.2,
+  "roof": "gabled",
+  "rc": "#3a3b3f",
+  "awning": {
+   "color": "#1f5a3a",
+   "bays": [
+    0
+   ]
+  },
+  "bays": 2,
+  "face": "N",
+  "sign": {
+   "text": "LeGalley Insurance",
+   "kind": "plaque",
+   "w": 1,
+   "h": 0.6,
+   "y": 1.6,
+   "at": 0.75
+  }
+ },
+ "191422802": {
+  "wc": "#c8c8c4",
+  "trim": "#9a9a96",
+  "fl": 3,
+  "h": 11.5,
+  "face": "N",
+  "awning": {
+   "color": "#1a1a1a",
+   "bays": [
+    0
+   ]
+  },
+  "bays": 5,
+  "sign": false,
+  "signs": [
+   {
+    "at": 0.22,
+    "text": "D.P. Dough"
+   },
+   {
+    "at": 0.58,
+    "text": "Kabob It"
+   }
+  ]
+ },
+ "192366513": {
+  "wc": "#d8cfb8",
+  "style": "concrete",
+  "trim": "#efe8d6",
+  "fl": 3,
+  "h": 14,
+  "face": "E",
+  "win": "arch",
+  "awning": null,
+  "bays": 6,
+  "plate": "Four Corners Center"
+ },
+ "192366521": {
+  "wc": "#c3d2cf",
+  "trim": "#5f7c76",
+  "fl": 2,
+  "h": 9.5,
+  "awning": "#7a2a2a",
+  "sign": {
+   "text": "Ace Hardware",
+   "kind": "box",
+   "w": 4.6,
+   "h": 0.9
+  },
+  "face": "E",
+  "bays": 4
+ },
+ "192366532": {
+  "wc": "#c3d2cf",
+  "trim": "#5f7c76",
+  "fl": 2,
+  "h": 9.5,
+  "face": "E",
+  "awning": null
+ },
+ "192460843": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#f4f2ea",
+  "fl": 2,
+  "h": 8.6,
+  "roof": "gabled",
+  "rc": "#4a4540",
+  "wc": "#c9b48e",
+  "face": "N",
+  "grid": 2
+ },
+ "192460970": {
+  "wc": "#d8d2c0",
+  "style": "concrete",
+  "trim": "#7bb83d",
+  "fl": 1,
+  "h": 5,
+  "awning": null,
+  "bays": 5,
+  "face": "N"
+ },
+ "192462857": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#f4f2ea",
+  "fl": 2,
+  "h": 11.5,
+  "roof": "hipped",
+  "rc": "#3a3d44",
+  "chimney": 0.3,
+  "wc": "#7f93b8",
+  "face": "N",
+  "grid": 2
+ },
+ "321351658": {
+  "wc": "#d9d9d6",
+  "style": "concrete",
+  "trim": "#4a4d50",
+  "fl": 1,
+  "h": 6,
+  "awning": null,
+  "bays": 6,
+  "face": "N",
+  "sign": {
+   "text": "Panera Bread",
+   "kind": "bare",
+   "w": 4.6,
+   "h": 0.8,
+   "y": 4.3
+  },
+  "pylons": [
+   {
+    "text": "Panera Bread",
+    "h": 0.6,
+    "w": 3,
+    "ph": 1.3,
+    "poles": 2,
+    "poleColor": "#6a6a66",
+    "x": 244.11428571428573,
+    "z": -576.8276886035313,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 27.127688603531283,
+   "side": 8,
+   "back": 10
+  }
+ },
+ "321351659": {
+  "wc": "#f2f2ef",
+  "style": "concrete",
+  "trim": "#cd040b",
+  "fl": 1,
+  "h": 5,
+  "awning": null,
+  "bays": 4,
+  "foundation": "#9a4a38",
+  "face": "N",
+  "sign": {
+   "text": "Verizon",
+   "kind": "bare",
+   "w": 3.6,
+   "h": 0.8,
+   "y": 3.6
+  },
+  "pylons": [
+   {
+    "text": "Verizon",
+    "h": 0.6,
+    "w": 3,
+    "ph": 1.3,
+    "poles": 2,
+    "poleColor": "#9a9a96",
+    "x": 176.37999999999997,
+    "z": -577.3984831460674,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 15.998483146067429,
+   "side": 8,
+   "back": 10
+  }
+ },
+ "321492812": {
+  "wc": "#5a5d61",
+  "style": "brick",
+  "trim": "#d8d8d8",
+  "fl": 1,
+  "h": 5.4,
+  "awning": null,
+  "bays": 3,
+  "signs": [
+   {
+    "bay": 0,
+    "text": "Jersey Mike's"
+   },
+   {
+    "bay": 2,
+    "text": "Wingstop"
+   }
+  ],
+  "face": "N",
+  "pylons": [
+   {
+    "texts": [
+     {
+      "text": "Jersey Mike's",
+      "ph": 1
+     },
+     {
+      "text": "Wingstop",
+      "ph": 1
+     }
+    ],
+    "h": 4.5,
+    "w": 2.8,
+    "poles": 2,
+    "x": 8.799999999999999,
+    "z": -578.8106741573034,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 19.910674157303447,
+   "side": 6
+  }
+ },
+ "321550265": {
+  "wc": "#e6dcc8",
+  "style": "concrete",
+  "trim": "#5c2a86",
+  "fl": 1,
+  "h": 4.8,
+  "roof": "flat",
+  "awning": null,
+  "bays": 5,
+  "tower": null,
+  "face": "N",
+  "sign": {
+   "text": "Taco Bell",
+   "kind": "bare",
+   "w": 1.6,
+   "h": 2,
+   "y": 3.2,
+   "at": 0.5
+  },
+  "pylons": [
+   {
+    "texts": [
+     {
+      "text": "Drive Thru",
+      "ph": 0.6,
+      "bg": "#3b2a5a",
+      "fg": "#ffffff",
+      "boxColor": "#3b2a5a"
+     },
+     {
+      "text": "Taco Bell",
+      "ph": 3,
+      "boxColor": "#f4f4f4"
+     }
+    ],
+    "h": 5.5,
+    "w": 2.4,
+    "poles": 1,
+    "poleColor": "#3b2a5a",
+    "x": -1505.6399999999999,
+    "z": -607.9308724832215,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 9.33087248322147,
+   "side": 10,
+   "back": 8
+  }
+ },
+ "322514858": {
+  "wc": "#d8c9a8",
+  "style": "concrete",
+  "trim": "#f0e9d6",
+  "fl": 3,
+  "h": 13,
+  "win": "arch",
+  "awning": null,
+  "sign": {
+   "text": "Wizard Graphics",
+   "bg": "#2b2118",
+   "fg": "#e8a33a"
+  },
+  "plate": "Hotel Millikin"
+ },
+ "322514983": {
+  "wc": "#b9946a",
+  "trim": "#e6d9b8",
+  "fl": 3,
+  "h": 12.5,
+  "face": "W",
+  "win": "arch",
+  "awning": "#2a2a2d"
+ },
+ "322515206": {
+  "kind": "house",
+  "crossGable": false,
+  "wc": "#9a4a38",
+  "style": "brick",
+  "trim": "#f2efe6",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "rc": "#4a4b4e",
+  "face": "N"
+ },
+ "322696993": {
+  "wc": "#c3d2cf",
+  "trim": "#5f7c76",
+  "fl": 2,
+  "h": 9.5,
+  "face": "E",
+  "awning": null
+ },
+ "322696995": {
+  "wc": "#8c4636",
+  "trim": "#e8dfcb",
+  "fl": 2,
+  "h": 10,
+  "face": "N",
+  "awning": "#1f5a3a"
+ },
+ "322696996": {
+  "wc": "#c9d3d0",
+  "trim": "#7a928c",
+  "signColor": "#6c8680",
+  "fl": 3,
+  "h": 11.5,
+  "face": "S",
+  "bays": 3,
+  "awning": null
+ },
+ "322696997": {
+  "wc": "#a8553f",
+  "trim": "#e8dfcb",
+  "fl": 2,
+  "h": 10,
+  "face": "N",
+  "awning": "#1a1a1c"
+ },
+ "322697060": {
+  "wc": "#c3d2cf",
+  "trim": "#5f7c76",
+  "fl": 3,
+  "h": 11.5,
+  "awning": null
+ },
+ "322697062": {
+  "wc": "#c3d2cf",
+  "trim": "#5f7c76",
+  "fl": 2,
+  "h": 9.5,
+  "awning": null
+ },
+ "322697063": {
+  "kind": "civic",
+  "wc": "#ddd2bc",
+  "style": "concrete",
+  "trim": "#efe8d6",
+  "fl": 2,
+  "h": 8.5,
+  "awning": null,
+  "bays": 6,
+  "face": "S"
+ },
+ "322697381": {
+  "wc": "#a8503c",
+  "trim": "#cdb98f",
+  "fl": 4,
+  "h": 14.5,
+  "face": "E",
+  "awning": {
+   "color": "#6a2a6a",
+   "bays": [
+    1,
+    2
+   ]
+  },
+  "bays": 4,
+  "sign": {
+   "text": "Loonar Station",
+   "kind": "box",
+   "w": 4,
+   "h": 0.9
+  }
+ },
+ "322697382": {
+  "wc": "#b79a70",
+  "trim": "#d9cdb0",
+  "fl": 1,
+  "h": 5.2,
+  "face": "E",
+  "awning": null,
+  "bays": 3,
+  "sign": {
+   "text": "Lulu's Place",
+   "kind": "box",
+   "w": 3.2,
+   "h": 0.8
+  }
+ },
+ "322697383": {
+  "wc": "#c9b48a",
+  "style": "concrete",
+  "trim": "#e6dcc0",
+  "fl": 3,
+  "h": 12.2,
+  "face": "E",
+  "win": "arch",
+  "awning": {
+   "color": "#8a2b2b",
+   "bays": [
+    2,
+    3
+   ]
+  },
+  "bays": 4,
+  "sign": {
+   "text": "Pisanello's Pizza",
+   "kind": "box",
+   "w": 4.2,
+   "h": 0.9
+  },
+  "plate": "McKenzie Kabic"
+ },
+ "322698095": {
+  "wc": "#d5b36f",
+  "trim": "#efe6cf",
+  "fl": 1,
+  "h": 5,
+  "face": "N",
+  "awning": null,
+  "sign": {
+   "text": "Black Swamp Homebrewing",
+   "bg": "#1a1a1a",
+   "fg": "#e6c36a"
+  }
+ },
+ "323361290": {
+  "kind": "civic",
+  "wc": "#8c7868",
+  "style": "brick",
+  "trim": "#8a8d90",
+  "fl": 2,
+  "h": 9.5,
+  "roof": "flat",
+  "awning": null,
+  "face": "N",
+  "bays": 10,
+  "signs": [
+   {
+    "at": 0.27,
+    "text": "Falcon Health Center",
+    "kind": "bare",
+    "w": 5.5,
+    "h": 1.8,
+    "y": 6.9
+   },
+   {
+    "at": 0.02,
+    "text": "Primary Care Center & Walk-In Urgent Care",
+    "kind": "box",
+    "w": 2.4,
+    "h": 0.9,
+    "y": 3.2,
+    "bg": "#1f8a4c",
+    "fg": "#ffffff"
+   }
+  ]
+ },
+ "328222674": {
+  "wc": "#e9eef2",
+  "style": "concrete",
+  "trim": "#1d4ea0",
+  "fl": 1,
+  "h": 4.4,
+  "awning": null,
+  "bays": 5,
+  "face": "S",
+  "sign": {
+   "text": "Meijer Express",
+   "kind": "bare",
+   "w": 5,
+   "h": 0.9,
+   "y": 3.2
+  },
+  "pylons": [
+   {
+    "texts": [
+     {
+      "text": "Meijer",
+      "ph": 1.6
+     },
+     {
+      "text": "UNLEADED 2.85",
+      "ph": 1.2,
+      "bg": "#1a1a1a",
+      "fg": "#ff4040"
+     }
+    ],
+    "h": 6,
+    "w": 3.2,
+    "poles": 2,
+    "x": 1613.5666666666666,
+    "z": -579.9816367265469,
+    "yaw": 0
+   }
+  ]
+ },
+ "333294483": {
+  "wc": "#d3c3a0",
+  "style": "concrete",
+  "trim": "#b8402e",
+  "fl": 1,
+  "h": 6.4,
+  "awning": null,
+  "bays": 7,
+  "tower": {
+   "at": 0.5,
+   "w": 11,
+   "h": 0.9,
+   "color": "#a8402e"
+  },
+  "face": "N",
+  "sign": {
+   "text": "CVS Pharmacy",
+   "kind": "bare",
+   "w": 8,
+   "h": 1.3,
+   "y": 4.3,
+   "at": 0.5
+  },
+  "pylons": [
+   {
+    "text": "CVS Pharmacy",
+    "h": 5.5,
+    "w": 3.4,
+    "ph": 1.6,
+    "poles": 1,
+    "x": -1637.8666666666668,
+    "z": -612.2152073732719,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 24.31520737327196,
+   "side": 14,
+   "back": 10
+  }
+ },
+ "333585803": {
+  "wc": "#c58f5a",
+  "trim": "#e8dcc0",
+  "fl": 3,
+  "h": 13,
+  "face": "E",
+  "win": "arch",
+  "awning": "#7a2a2a",
+  "sign": false,
+  "bays": 2
+ },
+ "333585804": {
+  "wc": "#c3d2cf",
+  "trim": "#5f7c76",
+  "fl": 2,
+  "h": 9.5,
+  "awning": null
+ },
+ "333585805": {
+  "wc": "#c3d2cf",
+  "trim": "#5f7c76",
+  "fl": 2,
+  "h": 9.5,
+  "awning": null
+ },
+ "333586688": {
+  "wc": "#c4ad88",
+  "style": "siding",
+  "trim": "#e9e2d0",
+  "fl": 1,
+  "h": 4.4,
+  "face": "S",
+  "awning": "#8a2a4a",
+  "bays": 2,
+  "roof": "hipped",
+  "rc": "#33343a",
+  "sign": {
+   "text": "Insomnia Cookies",
+   "kind": "box",
+   "w": 3.6,
+   "h": 0.8
+  }
+ },
+ "333855049": {
+  "wc": "#1f4fa8",
+  "style": "brick",
+  "trim": "#2f6ad0",
+  "fl": 1,
+  "h": 3.2,
+  "roof": "flat",
+  "pylons": [
+   {
+    "texts": [
+     {
+      "text": "GET READY TO PARTY WITH DQ CAKES!",
+      "ph": 0.55,
+      "bg": "#ffffff",
+      "fg": "#1a1a1a",
+      "boxColor": "#1a1a1a"
+     },
+     {
+      "text": "Dairy Queen",
+      "ph": 2.5,
+      "boxColor": "#1f5fbf"
+     }
+    ],
+    "h": 3.1,
+    "w": 2,
+    "poles": 1,
+    "poleColor": "#1a1a1a",
+    "x": -1357,
+    "z": -604,
+    "yaw": 1.5707963267948966
+   }
+  ],
+  "face": "N"
+ },
+ "334691251": {
+  "wc": "#9a4a38",
+  "style": "brick",
+  "trim": "#f2efe6",
+  "fl": 2,
+  "h": 8.4,
+  "awning": null,
+  "bays": 3,
+  "kind": "house",
+  "roof": "hipped",
+  "rc": "#3a3b3f",
+  "face": "S",
+  "grid": 2
+ },
+ "334691255": {
+  "wc": "#9a5a3c",
+  "style": "brick",
+  "trim": "#e9e2d0",
+  "fl": 1,
+  "h": 4.2,
+  "mansard": "#8a7158",
+  "awning": null,
+  "bays": 4,
+  "face": "S",
+  "sign": false,
+  "signs": [
+   {
+    "at": 0.25,
+    "text": "Papa John's"
+   },
+   {
+    "at": 0.72,
+    "text": "Pufftopia Tobacco & Vape",
+    "bare": true
+   }
+  ]
+ },
+ "334691259": {
+  "wc": "#a0643f",
+  "style": "brick",
+  "trim": "#e9e2d0",
+  "fl": 1,
+  "h": 4.4,
+  "awning": null,
+  "bays": 3,
+  "mansard": "#5a4636",
+  "face": "S",
+  "sign": false
+ },
+ "335064084": {
+  "wc": "#d8c9a8",
+  "style": "concrete",
+  "trim": "#9a5a42",
+  "fl": 2,
+  "h": 9.4,
+  "face": "S",
+  "awning": "#2a2a2d",
+  "bays": 9,
+  "sign": {
+   "text": "Market Square",
+   "bg": "#c8b48a",
+   "fg": "#3a2a20"
+  },
+  "win": "arch",
+  "tower": {
+   "at": 0.49,
+   "w": 7,
+   "h": 2.2,
+   "color": "#8f5a40",
+   "sign": "Market Square 215",
+   "arch": true
+  },
+  "signs": [
+   {
+    "at": 0.065,
+    "text": "Jimmy John's",
+    "bare": true
+   },
+   {
+    "at": 0.29,
+    "text": "Grub Guys",
+    "bare": true
+   },
+   {
+    "at": 0.44,
+    "text": "Milan Laser Hair Removal",
+    "bare": true,
+    "w": 3.4
+   },
+   {
+    "at": 0.54,
+    "text": "Biggby Coffee",
+    "bare": true,
+    "w": 3.4
+   },
+   {
+    "at": 0.68,
+    "text": "Bric's",
+    "bare": true,
+    "w": 3
+   },
+   {
+    "at": 0.79,
+    "text": "homemade ice cream",
+    "bare": true,
+    "w": 4.4
+   },
+   {
+    "at": 0.93,
+    "text": "Domino's",
+    "bare": true
+   }
+  ],
+  "foundation": "#8a7a66"
+ },
+ "335064143": {
+  "wc": "#3a3d42",
+  "style": "siding",
+  "trim": "#c0392b",
+  "fl": 1,
+  "h": 4.4,
+  "awning": null,
+  "bays": 4,
+  "face": "N",
+  "sign": {
+   "text": "Ziggy's",
+   "kind": "box",
+   "w": 3.2,
+   "h": 0.9
+  },
+  "pylons": [
+   {
+    "text": "Ziggy's",
+    "h": 0.5,
+    "w": 2,
+    "ph": 1,
+    "poles": 2,
+    "x": -1553.97,
+    "z": -609.5526845637584,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 7.452684563758339,
+   "side": 2
+  },
+  "rc": "#3a3c40",
+  "signs": [
+   {
+    "at": 0.7,
+    "text": "Ziggy's",
+    "kind": "bare",
+    "w": 1,
+    "h": 1.25,
+    "y": 1.3
+   },
+   {
+    "at": 0.92,
+    "text": "Ziggy's",
+    "kind": "bare",
+    "w": 1,
+    "h": 1.25,
+    "y": 1.3
+   }
+  ]
+ },
+ "335065301": {
+  "kind": "house",
+  "wc": "#e6d68a",
+  "style": "siding",
+  "trim": "#f4f1e6",
+  "fl": 2,
+  "h": 10.4,
+  "roof": "hipped",
+  "rc": "#55524c",
+  "chimney": 0.7,
+  "face": "S",
+  "grid": 2
+ },
+ "335065304": {
+  "kind": "house",
+  "wc": "#e3d48e",
+  "style": "siding",
+  "trim": "#f4f1e6",
+  "fl": 2,
+  "h": 9.8,
+  "roof": "hipped",
+  "rc": "#4a4b4e",
+  "face": "S",
+  "grid": 2
+ },
+ "335065447": {
+  "kind": "house",
+  "wc": "#e9e8e2",
+  "style": "siding",
+  "trim": "#f6f5f1",
+  "fl": 2,
+  "h": 8.8,
+  "roof": "gabled",
+  "rc": "#5a524a",
+  "face": "S",
+  "grid": 2
+ },
+ "335065630": {
+  "kind": "house",
+  "wc": "#a9b3c0",
+  "style": "siding",
+  "trim": "#f2f2f0",
+  "fl": 2,
+  "h": 8.6,
+  "roof": "gabled",
+  "rc": "#4a4b4e",
+  "face": "S",
+  "grid": 2
+ },
+ "335065632": {
+  "kind": "house",
+  "wc": "#e4e4e0",
+  "style": "siding",
+  "trim": "#f6f5f1",
+  "fl": 2,
+  "h": 8.8,
+  "roof": "gabled",
+  "rc": "#6a6058",
+  "face": "S",
+  "grid": 2
+ },
+ "335614712": {
+  "wc": "#a0503a",
+  "fl": 1,
+  "h": 4,
+  "face": "N",
+  "awning": null,
+  "bays": 2,
+  "sign": false
+ },
+ "335615212": {
+  "wc": "#a0503a",
+  "trim": "#5a3a2a",
+  "fl": 2,
+  "h": 7.6,
+  "face": "S",
+  "awning": null,
+  "bays": 2,
+  "sign": false
+ },
+ "335615213": {
+  "wc": "#e6dcc6",
+  "style": "concrete",
+  "trim": "#6a4a3a",
+  "fl": 1,
+  "h": 6.6,
+  "roof": "gabled",
+  "rc": "#5a4a40",
+  "face": "S",
+  "awning": "#6a4a3a",
+  "bays": 2,
+  "sign": {
+   "text": "The City Space",
+   "bg": "#efe9dc",
+   "fg": "#3a3a40"
+  }
+ },
+ "335615244": {
+  "wc": "#eeeeea",
+  "style": "concrete",
+  "fl": 1,
+  "h": 4.2,
+  "awning": null
+ },
+ "339619253": {
+  "wc": "#c9b08a",
+  "style": "concrete",
+  "trim": "#8a3a2a",
+  "fl": 1,
+  "h": 5,
+  "awning": null,
+  "bays": 6,
+  "mansard": "#9a3a2a",
+  "foundation": "#8a7f70",
+  "tower": {
+   "at": 0.5,
+   "w": 6,
+   "h": 1.8,
+   "color": "#a8977a"
+  },
+  "face": "N",
+  "sign": {
+   "text": "El Zarape",
+   "kind": "box",
+   "w": 4.6,
+   "h": 1.3,
+   "y": 3.6,
+   "at": 0.5
+  },
+  "pylons": [
+   {
+    "text": "El Zarape",
+    "h": 8,
+    "w": 3.2,
+    "ph": 2.2,
+    "poles": 1,
+    "x": 530.48,
+    "z": -569.9820363636363,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 20.28203636363628,
+   "side": 12,
+   "back": 10
+  }
+ },
+ "341099575": {
+  "wc": "#9a4a38",
+  "style": "brick",
+  "trim": "#f2efe6",
+  "fl": 2,
+  "h": 8,
+  "roof": "gabled",
+  "rc": "#3a3b3f",
+  "awning": null,
+  "bays": 3,
+  "kind": "house",
+  "face": "N",
+  "grid": 2
+ },
+ "355386653": {
+  "wc": "#2f3a4e",
+  "style": "siding",
+  "trim": "#e9ecef",
+  "fl": 2,
+  "h": 7.5,
+  "awning": null,
+  "bays": 3,
+  "sign": {
+   "text": "First Insurance Group",
+   "kind": "box",
+   "w": 3.6,
+   "h": 0.7
+  },
+  "face": "N"
+ },
+ "362863287": {
+  "wc": "#a39d92",
+  "style": "concrete",
+  "trim": "#b9b4aa",
+  "fl": 2,
+  "h": 8.6,
+  "mansard": null,
+  "awning": null,
+  "bays": 3,
+  "face": "N",
+  "roof": "flat",
+  "sign": false
+ },
+ "362866058": {
+  "kind": "house",
+  "wc": "#9a4a38",
+  "style": "brick",
+  "trim": "#f2efe6",
+  "fl": 2,
+  "h": 8.2,
+  "roof": "gabled",
+  "rc": "#3a3b3f",
+  "crossGable": true,
+  "face": "S",
+  "grid": 2
+ },
+ "365726943": {
+  "wc": "#d9d4c4",
+  "style": "concrete",
+  "trim": "#efe9dc",
+  "fl": 2,
+  "h": 9.5,
+  "face": "S",
+  "awning": "#2d2d2d",
+  "bays": 6
+ },
+ "365726944": {
+  "wc": "#6b4a38",
+  "trim": "#d9cdb4",
+  "fl": 2,
+  "h": 9,
+  "face": "S",
+  "awning": "#2b2b2b"
+ },
+ "366905494": {
+  "wc": "#9c4a3a",
+  "trim": "#f4f4f0",
+  "fl": 3,
+  "h": 9.5,
+  "face": "N",
+  "style": "brick"
+ },
+ "366905730": {
+  "wc": "#9a5a44",
+  "trim": "#f0e8d8",
+  "roof": "hipped",
+  "rc": "#4a3a34"
+ },
+ "366905849": {
+  "wc": "#c9b98f",
+  "trim": "#f4f0e0",
+  "roof": "hipped",
+  "rc": "#5a4a3a"
+ },
+ "367524781": {
+  "wc": "#e9ebf2",
+  "trim": "#3a3a3e",
+  "fl": 3,
+  "h": 11,
+  "face": "S",
+  "awning": "#1a1a1a",
+  "plate": "Sentinel Place"
+ },
+ "371647911": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#f4f2ea",
+  "fl": 2,
+  "h": 11.5,
+  "roof": "gabled",
+  "rc": "#3a3533",
+  "wc": "#6a4a38",
+  "face": "S",
+  "grid": 2
+ },
+ "371648428": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#f4f2ea",
+  "fl": 2,
+  "h": 11,
+  "roof": "hipped",
+  "rc": "#55585c",
+  "chimney": 0.7,
+  "wc": "#9aa8bc",
+  "face": "S",
+  "grid": 2
+ },
+ "371648429": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#e9e2d0",
+  "fl": 2,
+  "h": 9.4,
+  "roof": "hipped",
+  "rc": "#4a4b4e",
+  "wc": "#8a9a88",
+  "face": "S",
+  "grid": 2
+ },
+ "371648430": {
+  "kind": "house",
+  "style": "brick",
+  "trim": "#efe9dc",
+  "fl": 2,
+  "h": 11.5,
+  "roof": "hipped",
+  "rc": "#5a524a",
+  "wc": "#c7a882",
+  "face": "S",
+  "grid": 2
+ },
+ "382512068": {
+  "wc": "#8f4a38",
+  "trim": "#e9e2d0",
+  "fl": 2,
+  "h": 8,
+  "face": "S",
+  "awning": "#1a1a1a",
+  "bays": 3,
+  "sign": {
+   "text": "Sterling's Amish Pie",
+   "kind": "box",
+   "w": 4.4,
+   "h": 0.8
+  }
+ },
+ "384779169": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#f4f2ea",
+  "fl": 2,
+  "h": 9,
+  "roof": "gabled",
+  "rc": "#4a4b4e",
+  "wc": "#ecebe4",
+  "face": "S",
+  "grid": 2
+ },
+ "398390144": {
+  "wc": "#f0efe8",
+  "trim": "#ffffff",
+  "roof": "hipped",
+  "rc": "#5a5550"
+ },
+ "398390145": {
+  "wc": "#7fa6c9",
+  "trim": "#f4f4f0",
+  "roof": "gabled",
+  "rc": "#3f4a5a"
+ },
+ "407589731": {
+  "wc": "#e8e0c8",
+  "style": "concrete",
+  "trim": "#8aa586",
+  "fl": 2,
+  "h": 9.5,
+  "face": "W",
+  "awning": {
+   "color": "#2d2a4a"
+  },
+  "bays": 3,
+  "sign": {
+   "text": "Juniper",
+   "kind": "bare",
+   "w": 2.6,
+   "h": 0.6,
+   "y": 3.9,
+   "at": 0.5
+  },
+  "plate": "Buckeye Building"
+ },
+ "407589732": {
+  "wc": "#e4dcc4",
+  "style": "concrete",
+  "trim": "#8aa586",
+  "fl": 2,
+  "h": 9.5,
+  "face": "W",
+  "awning": null,
+  "bays": 6
+ },
+ "407589733": {
+  "wc": "#9a5a44",
+  "trim": "#d2c4a4",
+  "fl": 3,
+  "h": 11.5,
+  "face": "W",
+  "awning": null,
+  "bays": 3,
+  "plate": "J.R. Hankey Building"
+ },
+ "415575163": {
+  "wc": "#b86a3c",
+  "trim": "#d9c9a0",
+  "fl": 2,
+  "h": 8.2,
+  "face": "E",
+  "awning": null
+ },
+ "442218717": {
+  "wc": "#e3e8ea",
+  "trim": "#3a5fa8",
+  "fl": 3,
+  "h": 12.5,
+  "face": "W",
+  "awning": {
+   "color": "#1d3a7a",
+   "bays": [
+    1
+   ]
+  },
+  "win": "arch",
+  "sign": {
+   "text": "Rayle Matthews & Coon",
+   "bg": "#e9edef",
+   "fg": "#2a3f7a"
+  },
+  "plate": "Lincoln Building"
+ },
+ "442218718": {
+  "wc": "#efe8d8",
+  "trim": "#c9b98f",
+  "fl": 2,
+  "h": 9.5,
+  "face": "N",
+  "awning": null
+ },
+ "468830641": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#9a4a38",
+  "fl": 2,
+  "h": 11.5,
+  "roof": "hipped",
+  "rc": "#4a4b4e",
+  "wc": "#ecebe4",
+  "face": "N",
+  "grid": 2
+ },
+ "468830643": {
+  "kind": "house",
+  "style": "siding",
+  "trim": "#f4f2ea",
+  "fl": 2,
+  "h": 9.8,
+  "roof": "hipped",
+  "rc": "#4a4b4e",
+  "wc": "#f0efe8",
+  "face": "N",
+  "grid": 2
+ },
+ "616128330": {
+  "wc": "#c9ac7c",
+  "trim": "#e0d3b4",
+  "fl": 3,
+  "h": 11.5,
+  "face": "E",
+  "awning": "#3a3a40",
+  "bays": 4,
+  "sign": false,
+  "signs": [
+   {
+    "at": 0.27,
+    "text": "Coyote Beads & Jewelry"
+   },
+   {
+    "at": 0.76,
+    "text": "Lahey Appliance & TV",
+    "bg": "#f2efe6",
+    "fg": "#1d3a7a"
+   }
+  ]
+ },
+ "616128331": {
+  "wc": "#a9aa78",
+  "style": "siding",
+  "trim": "#6a2a2a",
+  "fl": 2,
+  "h": 8,
+  "face": "E",
+  "awning": "#e9e2d0",
+  "bays": 2,
+  "sign": {
+   "text": "Grounds For Thought",
+   "kind": "box",
+   "w": 3.4,
+   "h": 0.6,
+   "bg": "#2a2a2d",
+   "fg": "#f4ead0"
+  }
+ },
+ "616128332": {
+  "wc": "#e6dcc4",
+  "trim": "#c9b98f",
+  "fl": 2,
+  "h": 8.6,
+  "face": "E",
+  "awning": "#8a8f94",
+  "bays": 3,
+  "sign": {
+   "text": "The Clay Pot",
+   "kind": "box",
+   "w": 2.6,
+   "h": 0.6
+  }
+ },
+ "623954756": {
+  "wc": "#c8b48e",
+  "style": "brick",
+  "trim": "#e9e2d0",
+  "fl": 2,
+  "h": 7.8,
+  "awning": null,
+  "bays": 3,
+  "sign": {
+   "text": "Tropical Smoothie Cafe",
+   "kind": "box",
+   "w": 4,
+   "h": 1.6,
+   "y": 3,
+   "at": 0.5,
+   "boxColor": "#d9ccb0"
+  },
+  "face": "N"
+ },
+ "625150437": {
+  "kind": "civic",
+  "wc": "#c2b29a",
+  "style": "concrete",
+  "trim": "#4a4d52",
+  "fl": 4,
+  "h": 14.5,
+  "awning": null,
+  "bays": 6,
+  "plate": false,
+  "sign": {
+   "text": "Home2 Suites",
+   "kind": "bare",
+   "w": 6,
+   "h": 1.1,
+   "y": 11.8
+  },
+  "pylons": [
+   {
+    "text": "Home2 Suites",
+    "h": 0.8,
+    "w": 3.2,
+    "ph": 1.4,
+    "poles": 2,
+    "poleColor": "#6a6a66",
+    "x": 670.175,
+    "z": -568.4580909090909,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 73.25809090909087,
+   "side": 12,
+   "back": 20
+  }
+ },
+ "633979834": {
+  "wc": "#b9c4b0",
+  "style": "siding",
+  "trim": "#8a9a86",
+  "fl": 2,
+  "h": 8.8,
+  "face": "W",
+  "awning": null,
+  "bays": 2,
+  "sign": {
+   "text": "Myla",
+   "kind": "box",
+   "w": 1.3,
+   "h": 0.7,
+   "y": 3.2,
+   "at": 0.5,
+   "boxColor": "#51473d"
+  }
+ },
+ "633979835": {
+  "wc": "#e8e0c8",
+  "style": "concrete",
+  "trim": "#8aa586",
+  "fl": 2,
+  "h": 10,
+  "face": "W",
+  "win": "arch",
+  "awning": {
+   "color": "#6a4f7a"
+  },
+  "bays": 6,
+  "sign": {
+   "text": "Waddington Jewelers",
+   "kind": "bare",
+   "w": 6.5,
+   "h": 0.75,
+   "y": 4.3,
+   "at": 0.5
+  }
+ },
+ "633992778": {
+  "wc": "#d8ccb4",
+  "style": "siding",
+  "fl": 2,
+  "h": 6.4,
+  "sign": {
+   "text": "WASH HOUSE LAUNDROMAT",
+   "bg": "#f3ead2",
+   "fg": "#b02a2a"
+  }
+ },
+ "633993219": {
+  "wc": "#d8ccb4",
+  "style": "siding",
+  "fl": 1,
+  "h": 4.6
+ },
+ "1317471937": {
+  "wc": "#d4d6d6",
+  "trim": "#f2f3f4",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 1,
+  "h": 6.2,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f2f3f4",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -103,
+   160,
+   -102,
+   177
+  ]
+ },
+ "1317471938": {
+  "wc": "#4f5d72",
+  "trim": "#e6e9ec",
+  "rc": "#24262a",
+  "style": "siding",
+  "fl": 1,
+  "h": 5.4,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#e6e9ec",
+  "doorColor": "#2f4a38",
+  "drive": [
+   -204,
+   149,
+   -219,
+   149
+  ]
+ },
+ "1317471939": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#2c2f34",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#f6f5f1",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -255,
+   30,
+   -217,
+   31
+  ]
+ },
+ "1317471940": {
+  "wc": "#cdb58f",
+  "trim": "#efe6d0",
+  "rc": "#33322f",
+  "style": "siding",
+  "fl": 2,
+  "h": 9.6,
+  "roof": "gabled",
+  "garage": 2,
+  "garageColor": "#efe6d0",
+  "doorColor": "#3a2a22",
+  "drive": [
+   -256,
+   93,
+   -218,
+   94
+  ]
+ },
+ "1372798765": {
+  "wc": "#8a5a42",
+  "style": "brick",
+  "trim": "#c8102e",
+  "fl": 1,
+  "h": 4.6,
+  "awning": null,
+  "bays": 3,
+  "sign": {
+   "text": "Tim Hortons",
+   "kind": "bare",
+   "w": 3.8,
+   "h": 0.8,
+   "y": 3.2
+  },
+  "face": "N",
+  "pylons": [
+   {
+    "text": "Tim Hortons",
+    "h": 6,
+    "w": 2.8,
+    "ph": 1.4,
+    "poles": 1,
+    "x": -57.275000000000006,
+    "z": -579.3674859550562,
+    "yaw": 0
+   }
+  ],
+  "lot": {
+   "out": 16.067485955056213,
+   "side": 8,
+   "back": 10
+  }
+ }
+}

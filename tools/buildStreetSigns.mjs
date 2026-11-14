@@ -135,8 +135,15 @@ console.log(`named streets ${streets.length}, buildings ${buildingRings.length}`
 // 2. Rendered asphalt (1 m bitset) and buildings (grid), to keep posts off roads and out of houses
 // ---------------------------------------------------------------------------------------------
 console.time('asphalt raster');
-const RX0 = Math.floor(bMinX) - 64, RZ0 = Math.floor(bMinZ) - 64;
-const RW = Math.ceil(bMaxX - bMinX) + 128, RH = Math.ceil(bMaxZ - bMinZ) + 128;
+// (over every node, not just the extract's <bounds>: the roads carry on past them, and posts out there were planted
+// on asphalt the raster never saw)
+let nMinX = bMinX, nMaxX = bMaxX, nMinZ = bMinZ, nMaxZ = bMaxZ;
+for (let i = 0; i < NX.length; i++) {
+    if (NX[i] < nMinX) nMinX = NX[i]; if (NX[i] > nMaxX) nMaxX = NX[i];
+    if (NZ[i] < nMinZ) nMinZ = NZ[i]; if (NZ[i] > nMaxZ) nMaxZ = NZ[i];
+}
+const RX0 = Math.floor(nMinX) - 64, RZ0 = Math.floor(nMinZ) - 64;
+const RW = Math.ceil(nMaxX - nMinX) + 128, RH = Math.ceil(nMaxZ - nMinZ) + 128;
 const asphalt = new Uint8Array(Math.ceil((RW * RH) / 8));
 function setCell(x, z) {
     if (x < RX0 || z < RZ0 || x >= RX0 + RW || z >= RZ0 + RH) return;
@@ -170,7 +177,7 @@ if (fs.existsSync(OBJ_DIR)) {
                     const ax = V[p[0]], az = V[p[0] + 1], bx = V[p[k]], bz = V[p[k] + 1], cx = V[p[k + 1]], cz = V[p[k + 1] + 1];
                     const minx = Math.floor(Math.min(ax, bx, cx)), maxx = Math.floor(Math.max(ax, bx, cx));
                     const minz = Math.floor(Math.min(az, bz, cz)), maxz = Math.floor(Math.max(az, bz, cz));
-                    if ((maxx - minx + 1) * (maxz - minz + 1) > 250000) continue;
+                    if ((maxx - minx + 1) * (maxz - minz + 1) > 4000000) continue;   // (long straight country roads are single huge triangles)
                     const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
                     if (Math.abs(d) < 1e-9) continue;
                     rasterOk = true;
@@ -225,8 +232,12 @@ function inBuilding(x, z) {
 const ROAD_HALF = { trunk: 7, primary: 6.5, secondary: 6, tertiary: 5, unclassified: 4.2, residential: 4, living_street: 3 };
 function onRoad(x, z) {
     if (rasterOk) {
-        // The post and the space a pedestrian needs around it
-        for (const [ox, oz] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) if (isAsphalt(x + ox, z + oz)) return true;
+        // The post and the space a pedestrian needs around it (a ring, so no corner of it touches the road)
+        if (isAsphalt(x, z)) return true;
+        for (let k = 0; k < 8; k++) {
+            const a = (k * Math.PI) / 4;
+            if (isAsphalt(x + Math.cos(a) * 0.7, z + Math.sin(a) * 0.7)) return true;
+        }
         return false;
     }
     return false;

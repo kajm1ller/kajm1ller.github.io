@@ -112,6 +112,9 @@ export class StreetSigns {
         const P = new THREE.Vector3(), N = new THREE.Vector3();
         for (const sign of this.signs) {
             const buf = cellOf(sign.x, sign.z);
+            // (where its blades and bracket are in the merged mesh: cut out if a car knocks it over, detachBlades)
+            sign.buf = buf;
+            sign.v0 = buf.pos.length / 3;
             sign.blades.forEach((b, k) => {
                 this.counts.blades++;
                 const L = bladeLength(this.names[b.name] || '');
@@ -156,6 +159,7 @@ export class StreetSigns {
                     buf.uv.push(t[0], t[1]);
                 }
             }
+            sign.v1 = buf.pos.length / 3;
         }
         this.chunks = [];
         for (const buf of cells.values()) {
@@ -165,6 +169,7 @@ export class StreetSigns {
             g.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uv, 2));
             g.computeBoundingSphere();
             const mesh = new THREE.Mesh(g, this.material);
+            buf.mesh = mesh;
             mesh.name = 'street_sign_blades';
             mesh.castShadow = false;
             mesh.receiveShadow = true;
@@ -178,8 +183,10 @@ export class StreetSigns {
         const cap = new THREE.CylinderGeometry(0.045, 0.045, 0.05, 8);
         cap.translate(0, POST_H + 0.02, 0);
         const postMat = new THREE.MeshStandardMaterial({ color: 0x8d9399, roughness: 0.45, metalness: 0.8 });
+        this.instanced = [];
         for (const [geo, name] of [[postGeo, 'street_sign_posts'], [cap, 'street_sign_caps']]) {
             const inst = new THREE.InstancedMesh(geo, postMat, this.signs.length);
+            this.instanced.push(inst);
             inst.name = name;
             const m = new THREE.Matrix4();
             this.signs.forEach((sg, i) => inst.setMatrixAt(i, m.makeTranslation(sg.x, 0, sg.z)));
@@ -189,6 +196,41 @@ export class StreetSigns {
             inst.receiveShadow = true;
             this.group.add(inst);
         }
+    }
+
+    /** Signs a car can knock over (knockSigns.js): { x, z, parts } each, the post and its cap. */
+    knockable() {
+        if (!this.instanced) return [];
+        return this.signs.map((s, i) => ({ x: s.x, z: s.z, kind: 'street', parts: this.instanced.map((mesh) => ({ mesh, index: i })) }));
+    }
+
+    /**
+     * Sign i's name blades and bracket cut out of their merged mesh into a mesh of their own, in the frame of the foot
+     * of its post (`baseY`: the ground there), for the knocked sign to carry. Null if there's nothing to cut.
+     */
+    detachBlades(i, baseY) {
+        const s = this.signs[i];
+        if (!s || !s.buf || !s.buf.mesh || s.v1 <= s.v0) return null;
+        const src = s.buf.mesh.geometry, P = src.attributes.position, Nn = src.attributes.normal, U = src.attributes.uv;
+        const n = s.v1 - s.v0, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+        for (let k = 0; k < n; k++) {
+            const j = s.v0 + k;
+            pos[k * 3] = P.getX(j) - s.x; pos[k * 3 + 1] = P.getY(j) - baseY; pos[k * 3 + 2] = P.getZ(j) - s.z;
+            nor[k * 3] = Nn.getX(j); nor[k * 3 + 1] = Nn.getY(j); nor[k * 3 + 2] = Nn.getZ(j);
+            uv[k * 2] = U.getX(j); uv[k * 2 + 1] = U.getY(j);
+            P.setXYZ(j, s.x, baseY, s.z);         // (gone from the merged mesh: every corner on one point)
+        }
+        P.needsUpdate = true;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        g.computeBoundingSphere();
+        const mesh = new THREE.Mesh(g, this.material);
+        mesh.name = 'street_sign_knocked';
+        mesh.frustumCulled = false;
+        s.buf = null;
+        return mesh;
     }
 
     /** Shows only the chunks of blades near the camera. */

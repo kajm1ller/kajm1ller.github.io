@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arm Preview</title>
+<style>
+    html, body { margin: 0; height: 100%; background: #2a2f36; overflow: hidden; font-family: Arial, sans-serif; color: #ddd; }
+    #lbl { position: absolute; left: 8px; top: 6px; font-size: 13px; }
+</style>
+<script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="lbl"></div>
+<script type="module">
+    // Dev page for vmArms.js. ?view=poses (every HAND_POSES entry, palm down and from the side), ?view=gun&id=<gun>
+    // (the gun with both hands, seen roughly as in first person, ?cam=side for the side), ?view=fists, ?view=hold
+    import * as THREE from 'three';
+    import { buildArm, HAND_POSES, attachGunHands, buildFist, buildHoldingHand } from '../js/game/vmArms.js';
+    import { GUNS, buildGunModel } from '../js/game/guns.js';
+
+    const q = new URLSearchParams(location.search);
+    const view = q.get('view') || 'poses';
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    document.body.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x3a4350);
+    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x403830, 1.1));
+    const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
+    sun.position.set(1.5, 3, 2);
+    scene.add(sun);
+    const pm = new THREE.PMREMGenerator(renderer);
+    const env = new THREE.Scene();
+    env.background = new THREE.Color(0x8899aa);
+    scene.environment = pm.fromScene(env).texture;
+    const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.005, 20);
+    document.getElementById('lbl').textContent = view;
+
+    if (view === 'poses') {
+        const names = Object.keys(HAND_POSES);
+        const cols = 6;
+        names.forEach((n, i) => {
+            const arm = buildArm({ side: 1, sleeve: false });
+            arm.setPose(HAND_POSES[n]);
+            const g = new THREE.Group();
+            g.add(arm.root);
+            // seen from the thumb side, a little above and in front
+            g.rotation.set(0.5, 0.9, 0);
+            g.position.set((i % cols - (cols - 1) / 2) * 0.17, 0.1 - Math.floor(i / cols) * 0.2, 0);
+            scene.add(g);
+        });
+        camera.position.set(0, 0, 1.2);
+        camera.lookAt(0, 0, 0);
+    } else if (view === 'one') {
+        // one pose up close from three sides: above, the thumb side, the front
+        const pose = { ...HAND_POSES[q.get('pose') || 'relaxed'] };
+        if (q.get('thumb')) pose.thumb = q.get('thumb').split(',').map(Number);   // (tuning: ?thumb=yaw,pitch,curl,roll)
+        [[-1.2, 0, 0], [0, Math.PI / 2, 0], [0.2, Math.PI, 0]].forEach((r, i) => {
+            const arm = buildArm({ side: 1, sleeve: q.get('sleeve') !== '0' });
+            arm.setPose(pose);
+            const g = new THREE.Group();
+            g.add(arm.root);
+            g.rotation.set(r[0], r[1], r[2]);
+            g.position.set((i - 1) * 0.2, 0, 0);
+            scene.add(g);
+        });
+        camera.position.set(0, 0, 0.55);
+        camera.lookAt(0, 0, 0);
+        document.getElementById('lbl').textContent = q.get('pose');
+    } else if (view === 'gun') {
+        const id = q.get('id') || 'rifle';
+        const gun = GUNS[id];
+        const { group, muzzle } = buildGunModel(id);
+        const vm = new THREE.Group();
+        vm.add(group);
+        const H = attachGunHands(vm, gun, { muzzleZ: muzzle.z });
+        // the support hand at its rest spot (game.html: vmHandAnchor 'rest')
+        const fam = gun.model.family, handgun = fam === 'pistol' || fam === 'revolver';
+        H.support.position.set(handgun ? 0.012 : 0, handgun ? -0.03 : 0.026, handgun ? 0 : muzzle.z * 0.55);
+        scene.add(vm);
+        if (q.get('trig')) H.setTrigger(+q.get('trig'));
+        if (q.get('cam') === 'quad') {
+            // right side, left side, from below, from behind the shooter: four views in one shot
+            const W = innerWidth / 2, Hh = innerHeight / 2;
+            const views = [[[0.45, 0.05, -0.08], [0, -0.02, -0.08]], [[-0.45, 0.05, -0.08], [0, -0.02, -0.08]], [[0.08, -0.45, -0.1], [0, -0.02, -0.1]], [[0.12, 0.16, 0.42], [0, -0.01, -0.12]]];
+            renderer.setScissorTest(true);
+            views.forEach(([p, t], i) => {
+                const c = new THREE.PerspectiveCamera(35, W / Hh, 0.005, 20);
+                c.position.set(...p); c.lookAt(...t);
+                const x = (i % 2) * W, y = (1 - Math.floor(i / 2)) * Hh;
+                renderer.setViewport(x, y, W, Hh); renderer.setScissor(x, y, W, Hh);
+                renderer.render(scene, c);
+            });
+            throw 'done';
+        }
+        if (q.get('cam') === 'side') { camera.position.set(0.7, 0.1, -0.15); camera.lookAt(0, 0, -0.15); }
+        else if (q.get('cam') === 'under') { camera.position.set(0.15, -0.5, -0.2); camera.lookAt(0, 0, -0.2); }
+        else { vm.scale.set(-0.85, 0.85, 0.85); vm.position.set(-0.21, -0.21, -0.36); camera.fov = 70; camera.updateProjectionMatrix(); camera.position.set(0, 0, 0); camera.lookAt(0, 0, -1); }
+    } else if (view === 'fists') {
+        const g = new THREE.Group();
+        const a = buildFist(1), b = buildFist(-1);
+        a.root.parent || g.add(a.root);
+        b.root.parent || g.add(b.root);
+        a.root.position.x += 0.16; b.root.position.x -= 0.16;
+        g.position.set(0, -0.15, -0.4);
+        g.rotation.x = 0.25;
+        scene.add(g);
+        camera.fov = 70; camera.updateProjectionMatrix();
+        camera.position.set(0, 0, 0); camera.lookAt(0, 0, -1);
+    } else if (view === 'hold') {
+        const h = buildHoldingHand({ side: 1 });
+        const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 12), new THREE.MeshStandardMaterial({ color: 0xcc3333 }));
+        h.group.add(stick);
+        h.group.position.set(0, 0, 0);
+        scene.add(h.group);
+        camera.position.set(0.2, 0.08, 0.3); camera.lookAt(0, 0, 0);
+    }
+    renderer.render(scene, camera);
+</script>
+</body>
+</html>

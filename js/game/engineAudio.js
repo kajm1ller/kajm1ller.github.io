@@ -29,6 +29,8 @@ export const ENGINE_VOICES = Object.freeze({
     v8muscle: { harm: [1, 0.7, 0.25, 0.08], wave: 'sawtooth', lope: 0.55, lopeRatio: 0.25, drive: 0.7, cutoff: 150, cutoffK: 2.6, q: 2.0, intake: 0.08, volume: 0.2, pops: 1, turbo: 0, whine: 1, rasp: 0.1 },
     v8truck: { harm: [1, 0.6, 0.2, 0.06], wave: 'sawtooth', lope: 0.4, lopeRatio: 0.25, drive: 0.55, cutoff: 130, cutoffK: 2.0, q: 1.5, intake: 0.06, volume: 0.19, pops: 0.3, turbo: 0, whine: 0, rasp: 0.06 },
     v8cruiser: { harm: [1, 0.5, 0.25, 0.08], wave: 'sawtooth', lope: 0.3, lopeRatio: 0.25, drive: 0.45, cutoff: 160, cutoffK: 2.8, q: 1.6, intake: 0.07, volume: 0.18, pops: 0.2, turbo: 0, whine: 0, rasp: 0.05 },
+    v12: { harm: [1, 0.05, 0.6, 0.35], wave: 'sawtooth', lope: 0.02, lopeRatio: 0.5, drive: 0.5, cutoff: 380, cutoffK: 6.0, q: 2.2, intake: 0.1, volume: 0.18, pops: 0.6, turbo: 0, whine: 0, rasp: 0.15 },
+    electric: { harm: [1, 0, 0.12, 0], wave: 'triangle', lope: 0, lopeRatio: 0.5, drive: 0, cutoff: 600, cutoffK: 3.0, q: 0.7, intake: 0, volume: 0.06, pops: 0, turbo: 0, whine: 1, rasp: 0 },
     prop: { harm: [1, 0.25, 0.35, 0.15], wave: 'sawtooth', lope: 0.18, lopeRatio: 0.5, drive: 0.35, cutoff: 260, cutoffK: 2.0, q: 1.0, intake: 0.08, volume: 0.17, pops: 0, turbo: 0, whine: 0, rasp: 0.05 }
 });
 
@@ -68,7 +70,10 @@ export class EngineSound {
         this.cabin.type = 'lowpass';
         this.cabin.frequency.value = 9000;
         this.cabin.connect(this.output);
-        this.output.connect(destination || ctx.destination);
+        this._dest = destination || ctx.destination;
+        this.output.connect(this._dest);
+        this._asleep = false;
+        this._sleepTimer = null;
 
         // Engine: oscillators -> lope -> waveshaper -> body low-pass -> engine gain
         this.engineGain = ctx.createGain();
@@ -184,6 +189,7 @@ export class EngineSound {
     update(s, dt = 1 / 60) {
         const ctx = this.ctx;
         const t = ctx.currentTime;
+        this._wake();
         if (s.voice) this.setVoice(s.voice);
         const v = this.voice;
         const rpm = Math.max(0, s.rpm || 0);
@@ -239,6 +245,15 @@ export class EngineSound {
             }
         }
         this._prevThrottle = throttle;
+        // Floored (vehicle.js boost): on the limiter, the exhaust crackles and bangs the whole time (not an electric)
+        if (s.boost && alive && this.voiceId !== 'electric') {
+            this._boostPop = (this._boostPop || 0) - dt;
+            if (this._boostPop <= 0) {
+                this._pops(1 + Math.floor(Math.random() * 3), Math.max(0.85, v.pops));
+                this._boostPop = 0.14 + Math.random() * 0.32;
+                this.boostPops = (this.boostPops || 0) + 1;
+            }
+        }
 
         // Tyre roar and wind
         const spd = Math.abs(s.speed || 0);
@@ -259,10 +274,25 @@ export class EngineSound {
         for (const n of [this.intake.gain, this.rasp.gain, this.road.gain, this.wind.gain, this.turboGain, this.whineGain]) n.gain.setTargetAtTime(0, t, 0.05);
         this.spool = 0;
         this._prevThrottle = 0;
+        // Once faded out, unplug the output: a graph not reaching the speakers isn't rendered, so an idle voice (your
+        // car while on foot, a traffic voice with no car) stops costing the audio thread its ~20 running nodes
+        if (!this._asleep && !this._sleepTimer) {
+            this._sleepTimer = setTimeout(() => {
+                this._sleepTimer = null;
+                try { this.output.disconnect(); } catch (e) { /* not connected */ }
+                this._asleep = true;
+            }, 500);
+        }
+    }
+
+    _wake() {
+        if (this._sleepTimer) { clearTimeout(this._sleepTimer); this._sleepTimer = null; }
+        if (this._asleep) { this.output.connect(this._dest); this._asleep = false; }
     }
 
     /** Starter motor cranking, then the engine catches with a flare of revs. */
     playStart(voiceId) {
+        this._wake();
         if (voiceId) this.setVoice(voiceId);
         const ctx = this.ctx;
         const t0 = ctx.currentTime + 0.01;

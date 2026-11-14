@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
-    CAR_MODEL_IDS, CAR_MODELS, getCarModel, buildCarMesh, getModelGeometry, getWindowFrames,
+    CAR_MODEL_IDS, TRAFFIC_MODEL_IDS, CAR_MODELS, getCarModel, buildCarMesh, getModelGeometry, getWindowFrames,
     getFleetGeometry, pickCarModel, pickCarColor, pointInPoly, cabinShape
 } from '../../js/game/carModels.js';
 import { Vehicle } from '../../js/game/vehicle.js';
@@ -141,7 +141,8 @@ test('Vehicle: automatic gearbox shifts up under full throttle and revs stay und
 test('Traffic picks: weighted model picks and model colours', () => {
     const seen = new Set();
     for (let i = 0; i < 200; i++) seen.add(pickCarModel(i / 200));
-    assert.equal(seen.size, CAR_MODEL_IDS.length, 'every model can be picked');
+    assert.equal(seen.size, TRAFFIC_MODEL_IDS.length, 'every traffic model can be picked');
+    assert(!TRAFFIC_MODEL_IDS.includes('lifted'), 'the lifted pickup only comes out downtown at night');
     assert.equal(pickCarColor('taxi', 0.7), 0xf2c200, 'taxis are yellow');
     for (const id of CAR_MODEL_IDS) assert(CAR_MODELS[id].palette.includes(pickCarColor(id, 0.5)));
 });
@@ -165,7 +166,8 @@ test('InstancedVehicleFleet: batches cars by model and scales wheels per model',
     assert(Math.abs(s.y - CAR_MODELS.pickup.wheels.radius) < 1e-6, 'pickup wheel scaled to its radius');
     const metrics = fleet.getMetrics();
     assert.equal(metrics.vehicleCount, ids.length);
-    assert.equal(metrics.drawCalls, 4 * 2 + 2, 'body and glass per model on the road plus tyres and rims');
+    assert.equal(metrics.drawCalls, 4 * 2 + 2 + 1, 'body and glass per model on the road plus tyres and rims and the plates');
+    assert.equal(fleet.meshes.plates.count, ids.length * 2, 'a front and a back plate per car');
     assert.equal(fleet.batches.get('van').glass.count, 3, 'see-through glass drawn for each car');
     fleet.dispose();
 });

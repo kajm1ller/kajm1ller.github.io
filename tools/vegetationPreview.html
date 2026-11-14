@@ -1,0 +1,143 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Vegetation preview</title>
+<style>
+    html, body { margin: 0; height: 100%; background: #86b4e8; overflow: hidden; font: 13px system-ui, sans-serif; }
+    canvas { display: block; }
+    #atlas { position: absolute; inset: 0; overflow: auto; background: #6f8f6a; display: none; }
+    #atlas canvas { display: inline-block; margin: 8px; background: repeating-conic-gradient(#7c9a78 0 25%, #6c8a68 0 50%) 0 0 / 32px 32px; }
+    #note { position: absolute; left: 8px; bottom: 8px; color: #fff; text-shadow: 0 1px 2px #000; }
+</style>
+<script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="atlas"></div>
+<div id="note"></div>
+<script type="module">
+// The grass, the wild plants and the trees without the town:
+//   ?view=atlas                      the two painted sheets
+//   ?view=trees[&sp=3,7][&h=12]      a row of every species (or just those), each at its own usual size
+//   ?view=grass[&cls=3]              a field: strips of every ground class, or all one class
+//   ?view=scene                      trees over a meadow and a lawn
+// &cam=x,y,z&look=x,y,z  &time=14 (hour)  &wind=1.5  &still=1 (no wind)  &shadow=0
+import * as THREE from 'three';
+import { TreeSystem, SPECIES, GROUND } from '../js/game/vegetation.js';
+import { GrassSystem, GRASS_CLASSES } from '../js/game/grass.js';
+import { updateWind } from '../js/game/vegetationWind.js';
+import { paintPlants, paintLeaves } from '../js/game/vegetationArt.js';
+
+const Q = new URLSearchParams(location.search);
+const view = Q.get('view') || 'scene';
+const vec = (s, d) => (s ? s.split(',').map(Number) : d);
+
+if (view === 'atlas') {
+    const el = document.getElementById('atlas');
+    el.style.display = 'block';
+    el.append(paintPlants(), paintLeaves());
+    window.__READY__ = true;
+} else {
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = Q.get('shadow') !== '0';
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x86b4e8);
+    scene.fog = new THREE.Fog(0xa9c8ea, 120, 520);
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1200);
+
+    // the game's lights at that hour, near enough
+    const hour = +(Q.get('time') || 14), elev = Math.max(0.12, Math.sin((hour - 6) / 12 * Math.PI)) * 1.15, az = (hour - 12) / 6 * 1.2 + 0.5;
+    const sunDir = new THREE.Vector3(Math.cos(elev) * Math.sin(az), Math.sin(elev), Math.cos(elev) * Math.cos(az)).normalize();
+    scene.add(new THREE.HemisphereLight(0xa9cdf2, 0x6b7d4e, 0.42), new THREE.AmbientLight(0xdfe8ff, 0.12));
+    const sun = new THREE.DirectionalLight(0xfff0dc, 2.6);
+    sun.position.copy(sunDir).multiplyScalar(200);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096);
+    Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 10, far: 500 });
+    sun.shadow.bias = -0.0004;
+    scene.add(sun, sun.target);
+    const fill = new THREE.DirectionalLight(0xbfd6f5, 0.45);
+    fill.position.copy(sunDir).multiplyScalar(-100).setY(60);
+    scene.add(fill);
+
+    // the ground: the map's grass texture is an olive green, about this
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x6f7f3a }));
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // ground cover: strips of every class 24 m wide along x, or all one class
+    const cls = Q.get('cls');
+    const cover = { w: 300, h: 300, x0: -600, z0: -600, cell: 4, data: new Uint8Array(300 * 300) };
+    for (let j = 0; j < 300; j++) for (let i = 0; i < 300; i++) {
+        const x = -600 + i * 4;
+        let c = cls !== null ? +cls : view === 'scene' ? (x < 0 ? GROUND.LAWN : x < 40 ? GROUND.MEADOW : GROUND.ROUGH) : 1 + ((Math.floor((x + 600) / 24)) % 12);
+        if (view === 'scene' && j * 4 - 600 > 30) c = x < 0 ? GROUND.WOODS : GROUND.SCRUB;
+        cover.data[j * 300 + i] = c;
+    }
+    let grass = null;
+    if (view !== 'trees' || Q.get('grass') === '1') {
+        grass = new GrassSystem([], { cover, anisotropy: 8 });
+        scene.add(grass.root);
+    }
+
+    // trees
+    let trees = null;
+    const list = [];
+    if (view === 'trees') {
+        const which = Q.get('sp') ? Q.get('sp').split(',').map(Number) : SPECIES.map((s, i) => i);
+        const H = { shrub: 1.3, shrubLow: 1.0, shrubTall: 2.4, shrubBloom: 1.3, shrubSumac: 3, small: 6, column: 7, cone: 13, pine: 17, tall: 22, weeping: 13, airy: 14 };
+        which.forEach((sp, k) => {
+            const shape = SPECIES[sp].shape, shrub = shape.startsWith('shrub');
+            const h = +(Q.get('h') || 0) || H[shape] || 13, r = shrub ? h * 0.6 : shape === 'column' ? h * 0.18 : shape === 'cone' ? h * 0.24 : h * 0.36;
+            const per = Math.ceil(Math.sqrt(which.length * 2.2));
+            for (let v = 0; v < 2; v++) list.push({ x: (k % per) * 13 - per * 6.5 + 6, y: 0, z: -Math.floor(k / per) * 26 - v * 11, h: h * (v ? 0.8 : 1), r: r * (v ? 0.85 : 1), sp, seed: (k * 37 + v * 101) % 255 });
+        });
+    } else if (view === 'scene') {
+        const r = (() => { let a = 77; return () => (a = (a * 16807) % 2147483647) / 2147483647; })();
+        for (let k = 0; k < 90; k++) {
+            const sp = Math.floor(r() * SPECIES.length), shrub = SPECIES[sp].shape.startsWith('shrub');
+            const h = shrub ? 1 + r() * 1.6 : 7 + r() * 14;
+            list.push({ x: (r() - 0.5) * 220, y: 0, z: 18 + r() * 150, h, r: shrub ? h * 0.55 : h * (0.25 + r() * 0.14), sp, seed: Math.floor(r() * 255) });
+        }
+    }
+    if (list.length) {
+        trees = new TreeSystem(list, { cellSize: 160, lod0Distance: +(Q.get('lod') || 400), shrubDistance: 400, variants: 3, anisotropy: 8 });
+        scene.add(trees.root);
+    }
+
+    const cam = vec(Q.get('cam'), view === 'trees' ? [0, 9, 34] : view === 'grass' ? [0, 1.7, 0] : [-6, 1.7, -14]);
+    const look = vec(Q.get('look'), view === 'trees' ? [0, 6, -20] : view === 'grass' ? [30, 0.6, 30] : [10, 3, 40]);
+    camera.position.set(...cam);
+    camera.lookAt(...look);
+    sun.target.position.set(cam[0], 0, cam[2]);
+    sun.position.copy(sun.target.position).addScaledVector(sunDir, 200);
+
+    const wind = Q.get('still') === '1' ? 0 : +(Q.get('wind') || 1);
+    const t0 = performance.now();
+    window.__T__ = Q.get('t') !== null ? +Q.get('t') : null;      // a fixed moment (for comparing screenshots)
+    function frame() {
+        requestAnimationFrame(frame);
+        const t = window.__T__ !== null ? window.__T__ : (performance.now() - t0) / 1000;
+        updateWind(t, { sunDir, sunUp: 1, strength: wind });
+        if (grass) grass.update(camera.position, null, t);
+        if (trees) trees.update(camera.position, 1000);
+        renderer.render(scene, camera);
+        if (!window.__READY__ && renderer.info.render.frame > 3) {
+            window.__READY__ = true;
+            document.getElementById('note').textContent = `${renderer.info.render.triangles.toLocaleString()} triangles, ${renderer.info.render.calls} calls`;
+        }
+    }
+    frame();
+    window.__VEG__ = { renderer, scene, camera, grass, trees };
+}
+</script>
+</body>
+</html>

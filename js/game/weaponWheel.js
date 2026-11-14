@@ -25,8 +25,9 @@ export const WHEEL_SEGMENTS = Object.freeze([
     { label: 'Shotguns', match: (d) => d.category === 'Shotgun' },
     { label: 'Snipers', match: (d) => d.category === 'Sniper' },
     { label: 'Heavy', match: (d) => d.category === 'Heavy' },
-    { label: 'Spray Can', match: (d) => d.kind === 'tool' },
-    { label: 'Drugs', match: (d) => d.kind === 'drug' }
+    { label: 'Tools', match: (d) => d.kind === 'tool' },
+    { label: 'Drugs', match: (d) => d.kind === 'drug' },
+    { label: 'Psychic', match: (d) => d.kind === 'psychic' }
 ]);
 
 const R_OUT = 230, R_IN = 82;

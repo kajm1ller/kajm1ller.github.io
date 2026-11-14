@@ -21,8 +21,17 @@ export const PUNCH_MOVES = {
     cross: { hand: 'rear', w: 0.10, s: 0.09, r: 0.20, dmg: [21, 27], reach: 1.75, knock: 0.07 },
     hook: { hand: 'lead', w: 0.14, s: 0.11, r: 0.24, dmg: [25, 31], reach: 1.6, knock: 0.18 },
     uppercut: { hand: 'rear', w: 0.16, s: 0.11, r: 0.26, dmg: [29, 37], reach: 1.55, knock: 0.3 },
-    stomp: { hand: 'leg', w: 0.22, s: 0.10, r: 0.30, dmg: [26, 34], reach: 1.6, knock: 0 }
+    stomp: { hand: 'leg', w: 0.22, s: 0.10, r: 0.30, dmg: [26, 34], reach: 1.6, knock: 0 },
+    // the charged punch (hold the click): its wind-up is the charge itself, so it comes out fast; damage and
+    // knockdown grow with how long it was held (act.power 0..1, see chargedDamage / chargedKnock)
+    haymaker: { hand: 'rear', w: 0.05, s: 0.12, r: 0.36, dmg: [32, 42], reach: 1.95, knock: 0.3 }
 };
+
+/** Holding the click past CHARGE_MIN starts charging; full power after CHARGE_FULL more seconds. */
+export const CHARGE_MIN = 0.22, CHARGE_FULL = 0.85;
+/** A move's damage multiplier and knockdown chance with its charge. */
+export function chargedDamage(power = 0) { return 1 + Math.max(0, Math.min(1, power)) * 1.4; }
+export function chargedKnock(base, power = 0) { return Math.min(0.95, base + Math.max(0, Math.min(1, power)) * 0.6); }
 
 const COMBO = ['jab', 'cross', 'hook', 'uppercut'];
 const COMBO_WINDOW = 0.55;   // seconds after a move ends that a click still continues the combo
@@ -52,6 +61,10 @@ const SHAPES = {
         W: [sx * 0.13, 0.0, 0.03, 0, sx * 0.5, sx * 0.3], H: [-sx * 0.15, 0.09, -0.16, 0, sx * 1.2, -sx * 1.4],
         off: [-sx * 0.04, 0.05, 0.06, 0.3, 0, 0], twist: 0.18, arc: -0.1, kick: [-sx * 0.03, 0.0, sx * 0.045]
     }),
+    haymaker: (sx) => ({
+        W: [sx * 0.05, -0.02, 0.1, 0.2, 0, sx * 0.3], H: [-sx * 0.17, 0.09, -0.42, -0.25, sx * 0.35, -sx * 1.15],
+        off: [-sx * 0.06, 0.06, 0.08, 0.35, 0, 0], twist: 0.26, arc: -0.04, kick: [-sx * 0.03, 0.012, sx * 0.05]
+    }),
     uppercut: (sx) => ({
         W: [sx * 0.02, -0.13, 0.04, 0.5, 0, 0], H: [-sx * 0.11, 0.21, -0.2, -1.1, 0, -sx * 0.3],
         off: [-sx * 0.03, 0.04, 0.06, 0.3, 0, 0], twist: 0.1, arc: 0, kick: [0, 0.03, sx * 0.015]
@@ -79,7 +92,37 @@ export class Brawler {
         this._sp = new Float32Array(14);
         this._sv = new Float32Array(14);
         this._spInit = false;
+        this.charge = null;       // holding the click: { t } (beginCharge / releaseCharge)
     }
+
+    /** Starts holding the punch back (false if a swing is under way). */
+    beginCharge() {
+        if (this.act || this.charge) return false;
+        this.charge = { t: 0 };
+        return true;
+    }
+
+    /** How charged (0 until CHARGE_MIN, then up to 1), or -1 when not holding. */
+    get chargeAmount() {
+        if (!this.charge) return -1;
+        return Math.max(0, Math.min(1, (this.charge.t - CHARGE_MIN) / CHARGE_FULL));
+    }
+
+    /**
+     * Lets the punch go: a tap (under CHARGE_MIN) is the ordinary combo, a hold is a haymaker as strong as the hold.
+     * Returns the move started, or null.
+     */
+    releaseCharge(opts = {}) {
+        const c = this.charge;
+        this.charge = null;
+        if (!c) return this.request(opts);
+        if (c.t < CHARGE_MIN || opts.stomp) return this.request(opts);
+        const power = Math.max(0, Math.min(1, (c.t - CHARGE_MIN) / CHARGE_FULL));
+        return this._start(Object.assign({}, opts, { haymaker: true, power }));
+    }
+
+    /** Lets go of a charge without throwing it. */
+    cancelCharge() { this.charge = null; }
 
     /** Distance to step forward into the punch since last asked. */
     takeLunge() {
@@ -127,6 +170,7 @@ export class Brawler {
     _start(opts) {
         let name;
         if (opts.stomp) name = 'stomp';
+        else if (opts.haymaker) name = 'haymaker';
         else name = comboNext(this.last, this.sinceEnd, this.rand());
         const M = PUNCH_MOVES[name];
         let hand = M.hand;
@@ -139,7 +183,8 @@ export class Brawler {
         this.act = {
             move: name, hand, sx: hand === 'rear' ? -1 : 1, t: 0, speed, dur, vary,
             hitAt: (M.w + M.s * 0.6) / speed, hit: false, pinned: !!opts.pinned, opts, stepped: false,
-            step: { jab: 0.04, cross: 0.12, hook: 0.14, uppercut: 0.1, stomp: 0 }[name] || 0
+            step: ({ jab: 0.04, cross: 0.12, hook: 0.14, uppercut: 0.1, stomp: 0, haymaker: 0.18 + 0.12 * (opts.power || 0) })[name] || 0,
+            power: name === 'haymaker' ? (opts.power || 0) : 0
         };
         this.last = name;
         return name;
@@ -155,6 +200,7 @@ export class Brawler {
             this._kickVel[i] += (-160 * this.kick[i] - 18 * this._kickVel[i]) * Math.min(dt, 1 / 30);
             this.kick[i] += this._kickVel[i] * Math.min(dt, 1 / 30);
         }
+        if (this.charge) this.charge.t += dt;
         let landed = null;
         const a = this.act;
         if (!a) {
@@ -279,6 +325,21 @@ export class Brawler {
             hand[2] += sh.arc * Math.sin(Math.PI * ph.u) * (ph.hit > 0 ? 1 : 0);
             for (let i = 0; i < 6; i++) other[i] += sh.off[i] * Math.max(ph.wind, ph.hit);
             twist += sh.twist * a.sx * (ph.hit - ph.wind * 0.4) * (a.whiff ? 1.3 : 1);
+        }
+        // Holding a punch back: the rear fist draws back to the shoulder, the shoulders turn away, and at full
+        // power it trembles; the lead fist comes forward to cover
+        if (this.charge && !a) {
+            const k = ease(Math.min(1, this.charge.t / 0.6));
+            const full = this.chargeAmount;
+            const shake = full > 0.98 ? Math.sin(t * 47) * 0.0045 : full * Math.sin(t * 31) * 0.002;
+            rear[0] += 0.07 * k + shake;
+            rear[1] += -0.025 * k + shake;
+            rear[2] += 0.09 * k;          // (back towards the shoulder, still in view)
+            rear[3] += 0.3 * k;
+            rear[5] += 0.5 * k;
+            lead[0] += -0.03 * k;
+            lead[2] += -0.05 * k;
+            twist -= 0.14 * k;
         }
         // Holding someone: the rear fist has them by the collar
         if (state.grip === 'pin') {

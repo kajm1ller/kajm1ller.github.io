@@ -207,7 +207,7 @@ function scorchTexture() {
     });
 }
 
-function softDotTexture() {
+export function softDotTexture() {
     return canvasTexture(64, (ctx, n) => {
         const c = n / 2;
         const g = ctx.createRadialGradient(c, c, 0, c, c, c);
@@ -318,7 +318,7 @@ void main() {
     #include <colorspace_fragment>
 }`;
 
-class ParticlePool {
+export class ParticlePool {
     /** @param {object} o { capacity, additive, gravity, drag, fade, grow } */
     constructor(scene, map, o) {
         this.capacity = o.capacity;
@@ -583,7 +583,8 @@ export class ImpactSystem {
      * @returns {{point, normal, distance, object, ground?}|null}
      */
     raycastWorld(origin, dir, far, noBuild = false) {
-        let best = null;
+        // (inside a building, interiors.js: its rooms are a closed box, so nothing beyond them matters unless a shot leaves by a window)
+        let best = this.extraRay ? this.extraRay(origin, dir, far) : null;
         _ray.set(origin, dir);
         for (let i = 0; i < this.tiles.length; i++) {
             const box = this._tileBoxes[i];
@@ -656,10 +657,14 @@ export class ImpactSystem {
             _raycaster.intersectObject(v.mesh, true, _hits);
             for (const h of _hits) {
                 const o = h.object;
-                if (!o.visible || isGlass(o) || !h.face || o.userData.isImpactDecal) continue;
-                if (isDriverPart(o)) continue;
+                if (!o.visible || !h.face || o.userData.isImpactDecal) continue;
+                // through a window: whatever's behind it is the inside of the car, so nothing's painted on this car
+                if (isGlass(o)) break;
+                // not on the wheels (marks there spin round with them), the cabin's insides, or anyone sitting in it
+                if (isDriverPart(o) || isWheelOrCabin(o)) continue;
+                // only a face turned towards the shot: a face seen from behind is the inside of a panel
                 const normal = h.face.normal.clone().transformDirection(o.matrixWorld);
-                if (normal.dot(dir) > 0) normal.negate();
+                if (normal.dot(dir) > 0) continue;
                 best = { vehicle: v, point: h.point.clone(), normal, distance: h.distance, object: o };
                 break;
             }
@@ -932,6 +937,16 @@ export class ImpactSystem {
     getStats() {
         return { ...this.stats, wrecksBurning: this.wrecks.length, bvhPending: this.tiles.length - this._bvhBuilt, bvhReady: !!bvhLib };
     }
+}
+
+/** A car's wheel (tyre, hubcap, roller) or something inside its cabin (the driver's-view interior, seats, belt, controls, riders). */
+const WHEEL_OR_CABIN = /^(wheel_|civic_interior|cabin_|interior_static|seatbelt|steering_wheel|column_shifter|handbrake|ignition|infotainment|glass_shards|vehicle_(driver|passenger|rider))/;
+function isWheelOrCabin(o) {
+    for (let p = o; p; p = p.parent) {
+        if (p.userData && p.userData.isVehicleRoot) return false;
+        if (WHEEL_OR_CABIN.test(p.name || '') || (p.userData && (p.userData.rig || p.userData.isRider))) return true;
+    }
+    return false;
 }
 
 function isDriverPart(o) {

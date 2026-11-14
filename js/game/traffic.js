@@ -63,6 +63,8 @@ export const TRAFFIC_CONFIG = Object.freeze({
     JUNCTION_HOLD_TIMEOUT: 12.0,     // stale reservations expire so a wedged car can't block forever
     STUCK_RECYCLE_TIME: 15.0,        // cars crawling this long are moved elsewhere when out of sight
     STUCK_RECYCLE_MIN_DIST: 45.0,
+    CLEANUP_INTERVAL: 120.0,         // every this many s, cars near the player that moved less than CLEANUP_MOVE m since the last look are taken off the road
+    CLEANUP_MOVE: 3.0,
 
     // Pedestrians on crosswalks are treated as stopped obstacles in the forward corridor
     PEDESTRIAN_CORRIDOR_PAD: 1.0,
@@ -422,12 +424,14 @@ export class TrafficAgent {
         if (P.stopSign && this.stopDone !== j) return false;
 
         const patient = this.waitTime < 40;
+        // a car that hasn't moved for a while (wedged, or waiting on us) holds nobody up: otherwise two can wait on each other for ever
+        const stale = (o) => o.stuckTime > TRAFFIC_CONFIG.JUNCTION_HOLD_TIMEOUT;
         // All-way stop: first to stop goes first
         if (P.stopSign && j.control === 'allway' && patient) {
             for (let i = 0; i < j.queue.length; i++) {
                 const q = j.queue[i];
                 if (q === this) break;
-                if (q.committed || q.retired || q.vehicle.driverDead) continue;
+                if (q.committed || q.retired || q.vehicle.driverDead || stale(q)) continue;
                 const qc = q.plannedConnector(q.piece);
                 if (qc && net.conflicts(qc, conn)) return false;
             }
@@ -450,7 +454,7 @@ export class TrafficAgent {
                 if (LP.signalGroup >= 0 && j.signal && net.lightState(j.signal, LP.signalGroup) === LIGHT.RED) continue;
                 for (let k = 0; k < LP.occ.length; k++) {
                     const o = LP.occ[k];
-                    if (o.committed === j || o.vehicle.driverDead) continue;
+                    if (o.committed === j || o.vehicle.driverDead || stale(o)) continue;
                     const rem = LP.len - o.s - HALF_LEN;
                     if (rem > 40) continue;
                     const os = o.vehicle.speed;
@@ -466,21 +470,24 @@ export class TrafficAgent {
         // Nothing already crossing our path
         for (let i = 0; i < j.occupants.length; i++) {
             const o = j.occupants[i];
-            if (o === this || o.vehicle.driverDead || o.retired) continue;
+            if (o === this || o.vehicle.driverDead || o.retired || stale(o)) continue;
             if (o.conn && net.conflicts(o.conn, conn)) return false;
         }
-        return !patient || this._exitClear(conn, j);
+        // never into the box without room on the far side, however long the wait: a car stopped in it is how gridlock starts
+        return this._exitClear(conn, j);
     }
 
     // ---- Sensing --------------------------------------------------------------------------------
 
     /** Nearest non-traffic obstacle (player, police, parked cars, pedestrians) straight ahead. */
-    _senseObstacles(spatialGrid, pedestrians, out) {
+    _senseObstacles(spatialGrid, pedestrians, out, holds = null) {
         const v = this.vehicle;
         out.gap = Infinity;
         out.speed = 0;
         out.id = null;
         out.dLong = 0;
+        out.player = false;
+        out.amb = false;
         if (!spatialGrid) return out;
         const range = Math.max(TRAFFIC_CONFIG.SENSING_RANGE_MIN, v.speed * TRAFFIC_CONFIG.SENSING_RANGE_KV);
         const fwdX = -Math.sin(v.yaw), fwdZ = -Math.cos(v.yaw);
@@ -511,22 +518,29 @@ export class TrafficAgent {
                 out.speed = typeof other.getSpeed === 'function' ? Math.max(0, other.getSpeed()) : 0;
                 out.id = item.id;
                 out.dLong = dLong;
+                out.player = item.id === 'player' || !!other.isPlayer;     // you (on foot or in a car), or another player
+                out.amb = !!other.isAmbulance;
             }
         }
-        if (pedestrians) {
+        // people on crosswalks, and (`holds`) points cars stop `hold` m short of: a level crossing with a train coming
+        for (const list of [pedestrians, holds]) {
+            if (!list) continue;
             const pad = TRAFFIC_CONFIG.PEDESTRIAN_CORRIDOR_PAD;
-            for (let i = 0, len = pedestrians.length; i < len; i++) {
-                const p = pedestrians[i];
+            for (let i = 0, len = list.length; i < len; i++) {
+                const p = list[i];
                 const dx = p.x - v.position.x, dz = p.z - v.position.z;
                 const dLong = dx * fwdX + dz * fwdZ;
-                if (dLong < 0.5 || dLong > range) continue;
+                if (dLong < 0.5 || dLong > range + (p.hold || 0)) continue;
+                if (p.hold && dLong < p.hold + HALF_LEN - 1) continue;     // already over the line: clear the tracks
                 if (Math.abs(dx * rightX + dz * rightZ) > half + pad) continue;
-                const gap = Math.max(0.1, dLong - HALF_LEN - pad);
+                const gap = Math.max(0.1, dLong - HALF_LEN - (p.hold || pad));
                 if (gap < out.gap) {
                     out.gap = gap;
                     out.speed = 0;
                     out.id = 'pedestrian';
                     out.dLong = dLong;
+                    out.player = false;
+                    out.amb = false;
                 }
             }
         }
@@ -625,7 +639,7 @@ export class TrafficAgent {
             const g = Math.max(0.05, this.piece.len - this.s - HALF_LEN + LINE_PAD);
             if (g < gap) { gap = g; leadSpeed = 0; lead = null; }
         }
-        const obs = this._senseObstacles(manager.spatialGrid, manager.pedestrianObstacles, _obstacle);
+        const obs = this._senseObstacles(manager.spatialGrid, manager.pedestrianObstacles, _obstacle, manager.railHolds);
         let obstacleLead = false;
         if (obs.gap < gap) {
             gap = obs.gap;
@@ -633,6 +647,7 @@ export class TrafficAgent {
             lead = null;
             obstacleLead = true;
         }
+        this._honkIfBlocked(dt, manager, obstacleLead && obs.player && obs.gap < 10 && speed < 1);
 
         // Right of way at the junction ahead
         const P = this.piece;
@@ -676,7 +691,8 @@ export class TrafficAgent {
         if (stalled && P.kind === 'lane' && this.passTarget === 0) {
             this.blockedTime += dt;
             const leadS = lead ? (lead.piece === P ? lead.s : Infinity) : this.s + obs.dLong;
-            if (this.blockedTime > 2.5 && leadS + CAR_LEN + 8 < P.len) {
+            // (a parked ambulance is there for minutes: go round it even if that runs on into the junction)
+            if (this.blockedTime > 2.5 && (leadS + CAR_LEN + 8 < P.len || (obstacleLead && obs.amb))) {
                 this.passIgnore = lead || obs.id;
                 this.passUntil = leadS + CAR_LEN + 2;
                 this.passTarget = Math.max(2.8, Math.min(3.6, (P.lane.offset || 1.8) * 2));
@@ -775,6 +791,29 @@ export class TrafficAgent {
         this.lastZ = v.position.z;
     }
 
+    /**
+     * Held up by a player standing or parked in the way: after a few seconds a tap on the horn, then a double, then long
+     * blasts every few seconds until the way is clear (manager.onHonk(vehicle, pattern) plays it).
+     */
+    _honkIfBlocked(dt, manager, blocked) {
+        if (blocked) {
+            this.clearT = 0;
+            this.blockedT = (this.blockedT || 0) + dt;
+            if (!this.honkAt) this.honkAt = 2.5 + Math.random() * 2.5;
+            if (this.blockedT >= this.honkAt) {
+                const n = this.honks || 0;
+                if (manager.onHonk) manager.onHonk(this.vehicle, n === 0 ? 'tap' : n === 1 ? 'double' : n < 4 ? 'long' : 'angry');
+                if (n >= 1 && manager.onYell) manager.onYell(this.vehicle, n);    // the horn's not doing it: the window comes down
+                this.honks = n + 1;
+                this.honkAt = this.blockedT + 2.2 + Math.random() * 2.8;
+            }
+        } else if (this.blockedT) {
+            // two seconds of clear road and they've calmed down
+            this.clearT = (this.clearT || 0) + dt;
+            if (this.clearT > 2) { this.blockedT = 0; this.honks = 0; this.honkAt = 0; }
+        }
+    }
+
     /** The player took this car: AI lets go of it for good. */
     retire() {
         this._leaveJunction();
@@ -794,10 +833,13 @@ export class TrafficManager {
         this.vehicles = [];
         this.scene = null;
         this.instancedFleet = null;
+        this.onHonk = null;     // (vehicle, pattern) => void: a car held up by a player sounds its horn
+        this.onYell = null;     // (vehicle, honks so far) => void: and then its driver starts shouting
         this._occupied = [];
 
         // Positions of pedestrians currently on a crosswalk ({x, z}); cars stop for them
         this.pedestrianObstacles = [];
+        this.railHolds = [];           // level crossings closed for a train (train.js): { x, z, hold }
         this._populationTimer = 0;
         // Optional (x, z) -> 0..1 street busyness (districts.js); fewer cars around quiet places
         this.densityAt = options.densityAt || null;
@@ -963,6 +1005,11 @@ export class TrafficManager {
     maintainPopulation(dt, center, viewDir = null) {
         if (this.replicaMode) return;
         if (!center || typeof this.roadNetwork.getSpawnPointsNear !== 'function') return;
+        this._cleanupTimer = (this._cleanupTimer || 0) + dt;
+        if (this._cleanupTimer >= TRAFFIC_CONFIG.CLEANUP_INTERVAL) {
+            this._cleanupTimer = 0;
+            this.cleanupStuck(center);
+        }
         this._populationTimer -= dt;
         if (this._populationTimer > 0) return;
         this._populationTimer = TRAFFIC_CONFIG.POPULATION_CHECK_INTERVAL;
@@ -1043,6 +1090,29 @@ export class TrafficManager {
             nearCount++;
             budget--;
         }
+    }
+
+    /**
+     * The cleanup: driven cars within the despawn radius that are where they were at the last cleanup are taken off the
+     * road (put to sleep; the population check brings cars back elsewhere). @returns {number} how many went
+     */
+    cleanupStuck(center) {
+        const cfg = TRAFFIC_CONFIG, r2 = cfg.POPULATION_DESPAWN_RADIUS ** 2, m2 = cfg.CLEANUP_MOVE ** 2;
+        let n = 0;
+        for (let i = this.agents.length - 1; i >= 0; i--) {
+            const agent = this.agents[i], v = agent.vehicle, p = v.position;
+            // (the player's, wrecks, a dead driver's and cars with their own mesh (dented, the downtown cruiser) are left be)
+            if (agent.retired || v.isPlayer || v.driverDead || v.hasWindowBlood || (v.mesh && v.mesh.parent)) continue;
+            const was = agent._cleanAt;
+            agent._cleanAt = { x: p.x, z: p.z };
+            if ((p.x - center.x) ** 2 + (p.z - center.z) ** 2 > r2 || !was) continue;
+            if ((p.x - was.x) ** 2 + (p.z - was.z) ** 2 < m2) {
+                agent._cleanAt = null;
+                this._sleep(i);
+                n++;
+            }
+        }
+        return n;
     }
 
     /** Switches between driving the cars here and drawing another game's (netWorld.js). */

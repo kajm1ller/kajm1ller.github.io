@@ -219,3 +219,24 @@ test('clock: welcome carries the server time, and it is re-broadcast', async () 
         a.close();
     } finally { await s.close(); }
 });
+
+test('air: the longest-connected player flies the airport for everyone; chat is replayed to late joiners', async () => {
+    const s = await startServer();
+    try {
+        const a = await bot(s.url, 'A');
+        const b = await bot(s.url, 'B');
+        await waitFor(b.inbox, (m) => m.type === 'players' && m.sky === a.id);
+        a.send({ type: 'air', list: [[1, 'cub', 0xffffff, 10, 20, 30, 0, 0, 0, 0.5]] });
+        const got = await waitFor(b.inbox, (m) => m.type === 'air');
+        assert.deepEqual(got.list[0].slice(0, 2), [1, 'cub']);
+        b.send({ type: 'air', list: [] });                 // not the sky player: dropped
+        await none(a.inbox, (m) => m.type === 'air');
+        a.send({ type: 'chat', text: 'first' });
+        await waitFor(b.inbox, (m) => m.type === 'chat' && m.text === 'first');
+        const c = await bot(s.url, 'C');
+        await waitFor(c.inbox, (m) => m.type === 'chat' && m.text === 'first' && m.name === 'A');
+        a.close();
+        await waitFor(c.inbox, (m) => m.type === 'players' && m.sky === b.id);
+        b.close(); c.close();
+    } finally { await s.close(); }
+});

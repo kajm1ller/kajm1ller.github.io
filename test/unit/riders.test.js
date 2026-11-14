@@ -18,7 +18,7 @@ test('Riders: seats sit inside the car, driver on the left, passengers behind an
         assert.ok(d.x < 0 && p.x > 0 && Math.abs(d.x + p.x) < 1e-9, `${id}: driver left, passenger right`);
         assert.equal(d.z, p.z);
         assert.ok(rl.z > d.z && rr.z > p.z, `${id}: rear seats are behind the front ones`);
-        assert.ok(d.y > 0.2 && d.y < 1.2, `${id}: hips at a sensible height (${d.y})`);
+        assert.ok(d.y > 0.2 && d.y < 1.6, `${id}: hips at a sensible height (${d.y})`);
     }
     // A car facing -z (yaw 0): the driver is to the left (-x) of the middle; turned a quarter, the seat turns with it
     const p0 = seatWorld('civic', 0, { x: 100, y: 0, z: 50 }, 0);

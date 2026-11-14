@@ -13,12 +13,18 @@ const nav = new CityNav(navData);
 
 test('Districts: landmarks fall in the districts traced on media/districtReference.png', () => {
     assert.equal(districtAt(-1822, -760).type, 'BARS');          // Main St downtown
-    assert.equal(districtAt(-2300, -760).type, 'PARKING');       // lots west of Main
+    assert.equal(districtAt(-1950, -760).type, 'BARS');          // the lots behind Main St (Church St)
+    assert.equal(districtAt(-2300, -760).type, 'OLDER');         // the old houses west of downtown
     assert.equal(districtAt(-1300, -606).type, 'WOOSTER');       // E Wooster St
     assert.equal(districtAt(-700, -900).type, 'UNIVERSITY');     // BGSU campus
     assert.equal(districtAt(-800, -2000).type, 'AIRPORT');       // Wood County Regional
     assert.equal(districtAt(-2700, -1300).type, 'PARK');         // City Park
-    assert.equal(districtAt(-3500, -1500).type, 'OLDER');        // west side
+    assert.equal(districtAt(-3500, -1500).type, 'SUBURB');       // the subdivisions out west
+    assert.equal(districtAt(0, -2498).type, 'AIRPORT');          // on the runway
+    assert.equal(districtAt(-1500, -2400).type, 'TRAILER');      // Park View mobile homes
+    assert.equal(districtAt(-2500, 1700).type, 'TRAILER');       // Gypsy Lane Estates
+    assert.equal(districtAt(-1500, -2850).type, 'INDUSTRIAL');   // Industrial Pkwy
+    assert.equal(districtAt(1950, -1200).type, 'COMMERCIAL');    // Woodland Mall
     assert.equal(districtAt(-2150, 1400).type, 'COMMERCIAL');    // south Main St (Walmart)
     assert.equal(districtAt(-8000, 5000).type, 'OUTSKIRTS');
 });
@@ -36,8 +42,8 @@ test('Districts: profiles blend between day and night', () => {
     assert.ok(districtProfile(park, 0).peds > districtProfile(park, 1).peds * 5, 'parks empty out at night');
     const bars = districtAt(-1822, -760);
     assert.ok(districtProfile(bars, 1).peds > districtProfile(bars, 0).peds, 'the bars fill up at night');
-    const lot = districtAt(-2300, -760);
-    assert.ok(districtProfile(lot, 1).parked > 0.9 && districtProfile(lot, 0).parked < 0.5, 'downtown lots fill up at night');
+    const lot = districtAt(-1950, -760);   // (the lots behind Main St are downtown)
+    assert.ok(districtProfile(lot, 1).parked > 0.9 && districtProfile(lot, 0).parked < 0.7, 'downtown lots fill up at night');
     const half = districtProfile(bars, 0.5).peds;
     assert.ok(Math.abs(half - (districtProfile(bars, 0).peds + districtProfile(bars, 1).peds) / 2) < 1e-9);
     assert.equal(pickTable(bars, 1, () => 0.5), bars.def.night);
@@ -93,7 +99,7 @@ test('District life: the park is lively by day and nearly empty at night', () =>
     assert.ok(day.peds.length > 40, `park by day (${day.peds.length})`);
     assert.ok(night.peds.length < 15, `park at night (${night.peds.length})`);
     const types = Object.keys(day.sys.getStats().byType);
-    assert.ok(types.some((t) => t === 'picnic' || t === 'sunbathe' || t === 'sleepGrass'), `park scenes: ${types}`);
+    assert.ok(types.some((t) => t === 'picnic' || t === 'sunbathe' || t === 'sleepGrass' || t === 'troupe'), `park scenes: ${types}`);
 });
 
 test('Air traffic: planes land, park and take off', () => {
@@ -110,4 +116,25 @@ test('Air traffic: planes land, park and take off', () => {
     }
     assert.ok(seen.has('arriving') && seen.has('departing') && seen.has('parked'));
     assert.ok(flew, 'planes climb out / come in high');
+});
+
+test('Air traffic: a replica shows the sky owner\'s planes and goes back to its own when it stops', () => {
+    const scene = { add() {}, remove() {} };
+    const owner = new AirTraffic(scene), replica = new AirTraffic(scene);
+    for (let f = 0; f < 30 * 300; f++) owner.update(1 / 30, null);
+    const snap = owner.snapshot();
+    replica.applySnapshot(snap);
+    for (let f = 0; f < 120; f++) replica.update(1 / 60, null);
+    const key = (air) => air.planes.concat(air.helis).map((o) => `${o.netId}:${o.type}:${o.color}`).sort();
+    assert.deepEqual(key(replica), key(owner));
+    for (const o of replica.planes.concat(replica.helis)) {
+        const src = owner.planes.concat(owner.helis).find((q) => q.netId === o.netId);
+        assert.ok(Math.hypot(o.position.x - src.position.x, o.position.z - src.position.z) < 1, 'replica sits where the owner says');
+    }
+    // A plane the owner no longer lists goes
+    replica.applySnapshot(snap.slice(1));
+    assert.equal(replica.planes.length + replica.helis.length, snap.length - 1);
+    replica.stopReplica();
+    assert.equal(replica.replica, false);
+    assert.equal(replica.helis.length, 2);
 });
