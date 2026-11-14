@@ -10,6 +10,8 @@
  * No server voice (a static host, an error)? `fallback(text, o)` says it the old way, and the bars move by themselves.
  */
 
+import { releaseAudio, releaseOnEnd } from './soundFx.js';
+
 const VOICE_URL = '/api/npc-voice';
 // Who speaks in which voice: the operator / dispatcher is always one voice, callers and units never that one
 // (Google has one voice per language, so it's a different accent, and a different pitch on top)
@@ -52,7 +54,7 @@ function mix(seed, salt) {
 export class PhoneLine {
     /**
      * @param {{ ctx: () => AudioContext | null, fallback?: (text, o) => boolean, transform?: () => ((t: string) => string) | null, lang?: () => string | null,
-     *   band?: [number, number], drive?: number, hiss?: number, gain?: number }} o  (band in Hz, drive: how hard it clips, hiss: the line's noise)
+     *   band?: [number, number], drive?: number, hiss?: number, gain?: number, dest?: (ctx) => AudioNode }} o  (band in Hz, drive: how hard it clips, hiss: the line's noise)
      */
     constructor(o) {
         this.o = Object.assign({ band: [320, 3300], drive: 2.6, hiss: 0.012, gain: 1.1 }, o);
@@ -93,7 +95,7 @@ export class PhoneLine {
         this.input.connect(hp1); hp1.connect(hp2); hp2.connect(dip); dip.connect(bump); bump.connect(lp1); lp1.connect(lp2);
         lp2.connect(shaper); shaper.connect(comp); comp.connect(this.out);
         this.out.connect(this.analyser);
-        this.out.connect(ctx.destination);
+        this.out.connect((this.o.dest && this.o.dest(ctx)) || ctx.destination);   // (dest: somewhere else, e.g. past the recorded bus)
         // the line's hiss: noise in the band, only while the call's open
         const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), ch = buf.getChannelData(0);
         for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (0.6 + 0.4 * Math.sin(i / ctx.sampleRate * 7));
@@ -120,7 +122,7 @@ export class PhoneLine {
     }
 
     stop() {
-        if (this.audio) { try { this.audio.pause(); } catch (e) { /* */ } this.audio = null; }
+        if (this.audio) { releaseAudio(this.audio, this.audio.__src); this.audio = null; }
         this.who = null;
         this.faking = 0;
     }
@@ -147,6 +149,8 @@ export class PhoneLine {
         try {
             const src = this.ctx.createMediaElementSource(a);
             src.connect(this.input);
+            a.__src = src;
+            releaseOnEnd(a, src);
         } catch (e) { return this._fallback(text, o); }
         a.addEventListener('error', () => { if (this.audio === a) { this.serverOk = false; this.audio = null; this._fallback(text, o); } }, { once: true });
         const p = a.play();

@@ -190,6 +190,115 @@ export const VLOG_LINES = {
         'Oh my god, something just blew up guys!',
         'Explosion! Guys, that was way too close!'
     ],
+    // ---- what the rear camera's pointed at (game.html vlogSights)
+    seeBody: [
+        'Uh, guys. There\'s a body. Right there. Are we seeing this?',
+        'Okay chat, is that... yeah, that\'s a dead body. Bowling Green is wild.',
+        'Guys don\'t look. Actually, look. That\'s {who} and nobody\'s home.',
+        'Content warning guys, there is a literal corpse on {street}.',
+        'Yo is {who} okay? Nope. Definitely not okay.',
+        'Guys I think we found a body. This is not the vlog I planned.'
+    ],
+    seeHeadless: [
+        'Guys. Guys. {who} has no head. Where is the head?',
+        'That body is missing a whole head, chat. I\'m gonna be sick.',
+        'Okay so that person\'s head is just gone. YouTube is gonna demonetize this.'
+    ],
+    seeBurning: [
+        'Yo, {who} is literally on fire right now!',
+        'Guys {who} is burning! Somebody get a fire extinguisher! Not me though.',
+        'Is anyone else seeing this? That person is on FIRE.'
+    ],
+    seeImogen: [
+        'Guys, say hi to Imogen! She\'s been following us around.',
+        'Chat, Imogen is here. Don\'t ask questions.',
+        'Okay so that\'s Imogen. She\'s a flat picture and she floats. Normal day.'
+    ],
+    seeWeird: [
+        'Chat, what is {who} doing? I genuinely can\'t tell.',
+        'Okay this is the weirdest thing I\'ve seen all day. Look at {who}.',
+        'Guys only in Bowling Green. Look at this.',
+        'I don\'t know what {who} is on but I want some.',
+        'Is this a bit? Is {who} doing a bit? Chat, help me out.',
+        'Should I go talk to {who}? Comment below.'
+    ],
+    seeShow: [
+        'Oh this is sick, guys look at {who} go!',
+        'Street performer alert! Somebody tip {who}, not me, I\'m broke.',
+        'Okay {who} has talent. Respect.',
+        'Guys we stumbled on a whole show right here on {street}.'
+    ],
+    seeRow: [
+        'Ooh, drama! Chat, {who} is going at it.',
+        'Guys there\'s an argument happening, let\'s, uh, observe. Respectfully.',
+        'Somebody\'s getting broken up with right now, I can feel it.',
+        'Okay this is getting heated over there. Grab the popcorn.'
+    ],
+    seeCarFire: [
+        'Guys that {car} is on fire! It\'s gonna blow, it\'s gonna blow!',
+        'Is that car on fire? That car is on fire. Back up, back up.',
+        'Chat, that {car} is cooked. Literally.'
+    ],
+    seeWreck: [
+        'Oof, look at that {car}. Totaled. Insurance is not covering that.',
+        'Guys there\'s a wrecked {car} right there. Somebody had a bad day.',
+        'That {car} has seen better days, haha.'
+    ],
+    seeNiceCar: [
+        'Yo, look at this {color} {car}! That\'s a clean whip.',
+        'Guys this {car} is gorgeous. Dream car right there.',
+        'Okay that {color} {car} is fire. When I hit a million subs, that\'s mine.',
+        'Chat, rate this {car} out of ten. I\'m saying nine.',
+        'Somebody in Bowling Green has money. Look at that {car}.'
+    ],
+    seeOddCar: [
+        'Is that a {car}? Who drives that? Respect though.',
+        'Guys look at this {car}. Interesting choice.',
+        'A {color} {car}. Bold. Very bold.'
+    ],
+    seeCopCar: [
+        'Cop car, guys. Act natural.',
+        'Okay there\'s police right there, everybody be cool.',
+        'Chat, should we wave at the cops? Nah.'
+    ],
+    seeCop: [
+        'Officer! Say hi to the chat! No? Okay.',
+        'There\'s a cop right there guys, be normal.',
+        'Guys we have police presence. Totally normal vlog, nothing to see here.'
+    ],
+    seeMedic: [
+        'Paramedics are here, guys. Something went down.',
+        'Shoutout to the paramedics, real heroes. Don\'t look at me.'
+    ],
+    seeSnag: [
+        'Snag driver! Bro is delivering on a scooter, respect the grind.',
+        'Look at this Snag guy go. I should order something.'
+    ],
+    seeDrunk: [
+        'Somebody\'s had a few, haha. Look at {who}.',
+        'Okay {who} is absolutely hammered. It\'s {time} guys!',
+        'Guys {who} is walking like a baby deer, I love it.'
+    ],
+    seeDog: [
+        'Doggo! Guys look at this dog!',
+        'Can I pet your dog? Chat, I need to pet this dog.',
+        'Best part of the vlog right here. Look at this pup.'
+    ],
+
+    // someone kept in shot (npcLife.js _filmed)
+    filmedAsk: [
+        'Say hi to the chat! No? Okay.',
+        'Guys {they} just asked if I\'m filming. Yes. Obviously.',
+        'Don\'t mind me, just making content.',
+        'Chat, look at {who}. Say hi!'
+    ],
+    filmedMad: [
+        'Whoa whoa, {who} is getting heated guys.',
+        'Guys {who} is NOT happy right now. Keep rolling.',
+        'This is public property, I can film whatever I want!',
+        'Okay, {who} is mad mad. This is going in the thumbnail.',
+        'Chat, should I stop filming? Nah.'
+    ],
     carjack: [
         'Guys I\'m stealing this {car}. Sorry buddy!',
         'Okay so we\'re just taking this {car} guys. Grand theft vlog.',

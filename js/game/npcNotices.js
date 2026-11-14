@@ -227,6 +227,22 @@ export const NOTICES = Object.freeze({
         lines: { any: ['Okay, this is getting weird.', 'Alright, I\'m going to go now.', 'You haven\'t blinked once.', 'Nope. Bye.'] },
         emote: { any: 'handsUp' }
     },
+    // A phone kept on them (npcLife.js _filmed): asked, then angry, then they've had enough
+    filmed: {
+        range: 8, gap: 4, who: 1,
+        lines: { any: ['Are you filming me?', 'Uh, is that a camera?', 'Hey, I didn\'t say you could film me.', 'Are you recording right now?', 'Can you not?', 'Am I in your video or something?'], older: ['Young man, are you taking my picture?'], partier: ['Ayy, am I gonna be famous? ...No? Then quit it.'] },
+        emote: { any: 'coverMouth' }
+    },
+    filmedAngry: {
+        range: 9, gap: 4, who: 1,
+        lines: { any: ['Get that camera out of my face!', 'Dude, stop filming me!', 'I said stop recording!', 'Put the phone down, man.', 'I don\'t consent to this! Turn it off!', 'Back up with the phone. Now.', 'You don\'t have my permission to post that!'], older: ['I\'ll call the police, I swear!'], worker: ['I\'m on the clock, get that out of my face!'] },
+        emote: { any: 'point' }
+    },
+    filmedFed: {
+        range: 9, gap: 4, who: 1,
+        lines: { any: ['That\'s it! Gimme that phone!', 'You wanna film something? Film this!', 'Okay, you asked for it.', 'I\'m about to smack that phone out your hand.', 'Unbelievable. Content creators, man.', 'You\'re not putting me on the internet!'], older: ['Disgraceful. Absolutely disgraceful.'] },
+        emote: { any: 'fist' }
+    },
     followed: {
         range: 6, gap: 12, who: 1,
         lines: { any: ['Are you following me?', 'Why are you following me?', 'Dude. Back up.', 'I will scream, I swear.', 'My friends know where I am.'], older: ['I have pepper spray!'] },

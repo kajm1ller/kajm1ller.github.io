@@ -45,6 +45,10 @@ export const LIFE_CFG = Object.freeze({
     STEP_GAP: 1.6,       // between the steps of one
     STARE_TIME: 2.4,
     STARE_DOT: 0.97,
+    FILM_RANGE: 6,       // a phone filming someone this close and on them...
+    FILM_CLOSE: 2.5,     // (in their face: it builds twice as fast)
+    FILM_DOT: 0.9,
+    FILM_STAGES: [4, 8, 12],   // ...seconds of it: "are you filming me?", angry, then they fight (or storm off)
     FOLLOW_TIME: 9,
     CRAWL_TIME: 2.5,
     CHEER_GAP: [5, 14]
@@ -411,8 +415,9 @@ export class NpcLife {
             return;
         }
         if (!c.onFoot || ped.state === 'bar') return;
+        this._filmed(ped, d, dx, dz, c);
         // Staring: first a word, then they've had enough
-        if (c.view && !c.gun && d < 6 && d > 0.5 && c.speed < 0.6 && (dx * c.view.x + dz * c.view.z) / d > LIFE_CFG.STARE_DOT) {
+        if (c.view && !c.gun && !c.film && d < 6 && d > 0.5 && c.speed < 0.6 && (dx * c.view.x + dz * c.view.z) / d > LIFE_CFG.STARE_DOT) {
             ai.stareT = (ai.stareT || 0) + S;
             if (ai.stareT > LIFE_CFG.STARE_TIME) {
                 ai.stareT = 0;
@@ -453,6 +458,39 @@ export class NpcLife {
                 }
             }
         }
+    }
+
+    /** A phone pointed at them (c.film: the way its lens faces). A passing shot is fine; kept on them, and up close, they get mad. */
+    _filmed(ped, d, dx, dz, c) {
+        const ai = ped.ai, S = LIFE_CFG.SCAN, st = LIFE_CFG.FILM_STAGES;
+        const on = c.film && d < LIFE_CFG.FILM_RANGE && d > 0.3 && (dx * c.film.x + dz * c.film.z) / d > LIFE_CFG.FILM_DOT;
+        if (!on) {
+            // (it wears off slowly, so panning away a moment doesn't reset them)
+            ai.filmT = Math.max(0, (ai.filmT || 0) - S * 0.4);
+            if (!ai.filmT) ai.filmStage = 0;
+            return;
+        }
+        ai.filmT = (ai.filmT || 0) + S * (d < LIFE_CFG.FILM_CLOSE ? 2 : 1);
+        const stage = ai.filmStage || 0;
+        if (stage >= st.length || ai.filmT < st[stage]) return;
+        ai.filmStage = stage + 1;
+        ai.gazeT = 3;
+        ai.gazeAt = null;
+        const only = { only: ped, force: true };
+        if (stage === 0) this.notice('filmed', only);
+        else if (stage === 1) this.notice('filmedAngry', only);
+        else {
+            this.notice('filmedFed', only);
+            if (ai.fighter && ped.state !== 'activity') {
+                this._later(0.9, () => {
+                    if (ped.isDead || ped.state === 'fleeing') return;
+                    ai.fightTime = 0;
+                    ai.punchCd = 0.6;
+                    ped.state = 'fighting';
+                });
+            } else this._later(1.2, () => { if (!ped.isDead && ped.state !== 'activity') this.sys.startle(ped, c.player.x, c.player.z, 'walkOff'); });
+        }
+        if (c.onFilmed) c.onFilmed(ped, stage);
     }
 
     /** Something small and human happens to someone nearby, for no reason at all. */

@@ -174,6 +174,25 @@ export function captureMedia(el) {
 }
 
 /**
+ * Frees a one-shot <audio> and its MediaElementSource: disconnected and its decoder let go. Without this every spoken line
+ * stays in the audio graph for good (the element can't be collected while its source is connected), and a long police
+ * chase or 911 call piled up dozens of them, stuttering the game.
+ */
+export function releaseAudio(el, src) {
+    if (!el || el.__released) return;
+    el.__released = true;
+    try { el.pause(); } catch (e) { /* */ }
+    try { if (src) src.disconnect(); } catch (e) { /* */ }
+    try { el.removeAttribute('src'); el.load(); } catch (e) { /* */ }
+}
+/** releaseAudio once it's finished (ended or failed). */
+export function releaseOnEnd(el, src) {
+    const done = () => releaseAudio(el, src);
+    el.addEventListener('ended', done, { once: true });
+    el.addEventListener('error', done, { once: true });
+}
+
+/**
  * reverb / echo: 0 (none) .. 1 (everything swimming). pulse: 0 .. 1 how deep everything throbs,
  * pulseRate: how fast (Hz).
  */
@@ -376,10 +395,30 @@ export function earMuffle() {
  * Camera app videos). While any tap is open, every <audio> that plays, and every long one already playing, goes through
  * the bus too, so the recording has the music, the radio and the voices as well. Returns { stream, close() }, or null.
  */
+/** The real speakers, past the bus (so not in busTap's recordings): the 911 call is heard, never filmed. */
+export function speakers(ctx) {
+    if (!bus || bus.ctx !== ctx) return ctx.destination;
+    if (!bus.speakers) {
+        bus.speakers = ctx.createGain();
+        bus.nativeConnect.call(bus.speakers, bus.dest);
+    }
+    return bus.speakers;
+}
 export function busTap() {
     if (!bus || typeof bus.ctx.createMediaStreamDestination !== 'function') return null;
     const node = bus.ctx.createMediaStreamDestination();
-    bus.nativeConnect.call(bus.trim, node);
+    // (taken off the bus's input, before the drug / drunk / tape-stop / ear-ringing effects: the recording hears the world
+    // as it is; its own limiter, as the speakers' is after the effects)
+    if (!bus.tapOut) {
+        const lim = bus.ctx.createDynamicsCompressor();
+        lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+        const trim = bus.ctx.createGain();
+        trim.gain.value = 0.82;
+        bus.nativeConnect.call(bus.input, lim);
+        bus.nativeConnect.call(lim, trim);
+        bus.tapOut = trim;
+    }
+    bus.nativeConnect.call(bus.tapOut, node);
     bus.taps++;
     bus.captureAll = true;
     for (const el of playing) if (!el.paused && !el.__fxRouted) captureMedia(el);
@@ -389,7 +428,7 @@ export function busTap() {
         close() {
             if (!open) return;
             open = false;
-            try { bus.trim.disconnect(node); } catch (e) { /* */ }
+            try { bus.tapOut.disconnect(node); } catch (e) { /* */ }
             bus.taps = Math.max(0, bus.taps - 1);
             bus.captureAll = bus.taps > 0;
         }

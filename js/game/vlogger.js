@@ -35,7 +35,11 @@ const KINDS = {
     weed: [5, 20], smoke: [4, 25], coke: [5, 20], crack: [5, 20], meth: [5, 20], heroin: [5, 20], fentanyl: [5, 20], ketamine: [5, 20],
     lsd: [5, 20], shrooms: [5, 20], dmt: [6, 20], salvia: [6, 20], lean: [5, 20], gas: [5, 20], drink: [4, 14], food: [3, 14],
     enterCar: [4, 20], plane: [5, 20], fast: [4, 18], jump: [5, 6], shootAir: [3, 14], money: [3, 20], swim: [3, 30],
-    selfie: [4, 4], rear: [3, 4],
+    selfie: [4, 4], rear: [3, 4], filmedAsk: [4, 12], filmedMad: [6, 6],
+    // what the rear camera's pointed at (game.html vlogSights)
+    seeBody: [6, 8], seeHeadless: [7, 8], seeBurning: [7, 8], seeImogen: [6, 40], seeWeird: [5, 10], seeShow: [4, 12], seeRow: [5, 12],
+    seeCarFire: [6, 10], seeWreck: [5, 12], seeNiceCar: [4, 10], seeOddCar: [4, 15], seeCopCar: [4, 15], seeCop: [4, 15], seeMedic: [5, 15],
+    seeSnag: [3, 25], seeDrunk: [3, 20], seeDog: [3, 25],
     walk: [1, 0], stand: [1, 0], drive: [1, 0], night: [1, 90], rain: [1, 90], armed: [1, 45], high: [2, 30], drunk: [2, 30]
 };
 
