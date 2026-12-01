@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { resetRig, poseWalk } from './avatarPose.js';
 import { DOOR_KIND } from './districts.js';
+import { CONFIG } from './config.js';
 
 export const SNAG_CONFIG = {
     HQ: { x: -1267, z: -604 },     // the street in front of the Snag building (OSM 189103443)
@@ -432,7 +433,9 @@ export class SnagService {
         // the ones about near you
         this._spawnT -= dt;
         const ambient = this.drivers.filter((d) => !d.job.order && !d.lost).length;
-        if (this._spawnT <= 0 && ambient < C.AMBIENT && player) {
+        // (Snag only runs in Bowling Green: none about out in the rest of Ohio)
+        const B = CONFIG.WORLD.BG_BOUNDS, inBG = player && player.x > B.MIN_X && player.x < B.MAX_X && player.z > B.MIN_Z && player.z < B.MAX_Z;
+        if (this._spawnT <= 0 && ambient < C.AMBIENT && inBG) {
             this._spawnT = 3 + Math.random() * 4;
             const door = this._doorNear(player.x, player.z, 40, C.SPAWN_MAX);
             if (door) {

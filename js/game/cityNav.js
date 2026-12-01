@@ -437,11 +437,54 @@ export class CityNav {
 }
 
 /** Fetches and indexes the baked navigation data. Resolves to null if it can't be loaded. */
-export async function loadCityNav(url = './js/game/data/cityNav.json') {
+/**
+ * Adds another baked nav (a town's: tools/ohio/towns/) onto `base`, in place: its road / walk nodes, roads, seats, doors
+ * and the rest appended with their indices moved past base's. The two don't connect (towns are kilometres apart).
+ */
+export function mergeNavData(base, add) {
+    const rn = base.roadNodes.length / 2, wn = base.walk.x.length, rd = base.roads.length;
+    let cl = 0;
+    for (let i = 4; i < base.seats.length; i += 6) cl = Math.max(cl, base.seats[i] + 1);
+    base.roadNodes.push(...add.roadNodes);
+    for (const r of add.roads) { const c = r.slice(); c[0] += rn; c[1] += rn; base.roads.push(c); }
+    base.walk.x.push(...add.walk.x);
+    base.walk.z.push(...add.walk.z);
+    for (let i = 0; i < add.walk.e.length; i += 3) base.walk.e.push(add.walk.e[i] + wn, add.walk.e[i + 1] + wn, add.walk.e[i + 2]);
+    base.furniture.push(...add.furniture);
+    for (let i = 0; i < add.seats.length; i += 6) base.seats.push(add.seats[i], add.seats[i + 1], add.seats[i + 2], add.seats[i + 3] + wn, add.seats[i + 4] + cl, add.seats[i + 5]);
+    for (let i = 0; i < add.hangouts.length; i += 3) base.hangouts.push(add.hangouts[i], add.hangouts[i + 1], add.hangouts[i + 2] + wn);
+    base.doors = base.doors || [];
+    for (let i = 0; i < (add.doors || []).length; i += 4) base.doors.push(add.doors[i], add.doors[i + 1], add.doors[i + 2] + wn, add.doors[i + 3]);
+    base.parking = (base.parking || []).concat(add.parking || []);
+    base.driveThrus = (base.driveThrus || []).concat(add.driveThrus || []);
+    const c = base.control = base.control || {}, ac = add.control || {};
+    c.signals = (c.signals || []).concat((ac.signals || []).map((n) => n + rn));
+    c.allWayStops = (c.allWayStops || []).concat((ac.allWayStops || []).map((n) => n + rn));
+    c.stops = c.stops || [];
+    for (let i = 0; i + 1 < (ac.stops || []).length; i += 2) c.stops.push(ac.stops[i] + rd, ac.stops[i + 1]);
+    return base;
+}
+
+/** The city nav, with the towns' (js/game/data/towns/index.json: each town's `nav`) merged in. */
+export async function loadCityNav(url = './js/game/data/cityNav.json', townsUrl = null) {
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return new CityNav(await res.json());
+        const data = await res.json();
+        if (townsUrl) {
+            try {
+                const idx = await (await fetch(townsUrl)).json();
+                const base = townsUrl.replace(/[^/]*$/, '');
+                for (const t of idx.towns || []) {
+                    if (!t.nav) continue;
+                    const r = await fetch(base + t.nav);
+                    if (r.ok) mergeNavData(data, await r.json());
+                }
+            } catch (e) {
+                console.warn('[CityNav] towns unavailable:', e.message);
+            }
+        }
+        return new CityNav(data);
     } catch (err) {
         console.warn('[CityNav] navigation data unavailable, falling back to the hand-built neighbourhood roads:', err);
         return null;

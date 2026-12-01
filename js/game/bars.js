@@ -2033,11 +2033,11 @@ export class Bars {
             if (ranges.length > 1 || geo.groups.length) { geo.clearGroups(); for (const gr of groups) geo.addGroup(gr.start, gr.count, gr.materialIndex); }
         }
         const grid = this.spatialGrid;
-        if (grid && grid.cells) {
+        if (grid && grid.cellAt) {
             for (const b of B) {
                 for (let row = grid._getRow(b.minZ - M); row <= grid._getRow(b.maxZ + M); row++) {
                     for (let col = grid._getCol(b.minX - M); col <= grid._getCol(b.maxX + M); col++) {
-                        const cell = grid.cells[row * grid.cols + col];
+                        const cell = grid.cells.get(row * grid.cols + col);   // (sparse: spatialGrid.js)
                         if (!cell || !cell.staticItems) continue;
                         cell.staticItems = cell.staticItems.filter((e) => !(typeof e.id === 'string' && e.id.startsWith('building_')
                             && e.x > b.minX - M && e.x < b.maxX + M && e.z > b.minZ - M && e.z < b.maxZ + M
@@ -2111,6 +2111,19 @@ export class Bars {
                 this.spatialGrid.insertStatic(`bar_${sf.name}_${i}`, box, { type: 'building', isBuilding: true, height: y1, worldBox: box });
             });
         }
+    }
+
+    /**
+     * Builds every storefront and merges them at once (behind the loading screen): built one a frame as you drove up,
+     * each build and its merge and shader compiles were a hitch of 50 ms to 1 s downtown. The merged meshes are
+     * compiled with the rest of the scene at load.
+     */
+    buildAll() {
+        for (const sf of this.storefronts) if (!sf.built) this._build(sf);
+        const prepare = this.prepare;
+        this.prepare = null;
+        this._mergeStatics();
+        this.prepare = prepare;
     }
 
     /**

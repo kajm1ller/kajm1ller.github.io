@@ -1,0 +1,52 @@
+{
+ "towns": [
+  {
+   "id": "newKnoxville",
+   "name": "New Knoxville",
+   "box": [
+    -59595,
+    94802,
+    -55084,
+    98537
+   ],
+   "nav": "newKnoxville.nav.json",
+   "looks": "newKnoxville.looks.json",
+   "waterTowers": [
+    {
+     "x": -56835.4,
+     "z": 96195.4,
+     "h": 40,
+     "r": 7.5,
+     "color": "#f2f3f1",
+     "text": "NEW KNOXVILLE"
+    }
+   ],
+   "signals": [
+    -574657,
+    966231,
+    -1571,
+    65,
+    2,
+    0,
+    -574817,
+    966071,
+    1571,
+    65,
+    2,
+    0,
+    -574657,
+    966071,
+    0,
+    65,
+    2,
+    1,
+    -574817,
+    966231,
+    3142,
+    65,
+    2,
+    1
+   ]
+  }
+ ]
+}

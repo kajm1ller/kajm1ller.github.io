@@ -28,17 +28,22 @@ export class SpatialGrid {
     /**
      * @param {number} worldSize Half-extent of world in meters (default 300 for [-300, 300])
      * @param {number} cellSize Width and depth of each square grid cell in meters (default 15m)
+     * @param {{minX, maxX, minZ, maxZ}} [bounds] A rectangle to cover instead of [-worldSize, worldSize] (the map is
+     *   Bowling Green plus Toledo 32 km north of it: a square round both would be five times the cells)
      */
-    constructor(worldSize = 300, cellSize = 15) {
+    constructor(worldSize = 300, cellSize = 15, bounds = null) {
         this.worldSize = worldSize;
         this.cellSize = cellSize;
-        this.cols = Math.ceil((worldSize * 2) / cellSize);
-        this.rows = this.cols;
+        this.minX = bounds ? bounds.minX : -worldSize;
+        this.minZ = bounds ? bounds.minZ : -worldSize;
+        this.cols = Math.ceil((bounds ? bounds.maxX - bounds.minX : worldSize * 2) / cellSize);
+        this.rows = Math.ceil((bounds ? bounds.maxZ - bounds.minZ : worldSize * 2) / cellSize);
         this.totalCells = this.cols * this.rows;
 
-        // 1D flattened cell array; every slot starts as EMPTY_CELL and becomes a real cell on first insert,
+        // Sparse: only cells that have held something exist (a Map by flattened index row * cols + col); every other
         // so a map-sized grid (millions of cells) only pays for the cells that hold something
-        this.cells = new Array(this.totalCells).fill(EMPTY_CELL);
+        // cell reads as EMPTY_CELL. (A dense array over all of Ohio would be ~760 M slots.)
+        this.cells = new Map();
 
         // Active dynamic cell tracker for O(active) zero-allocation clears
         this.activeCells = [];
@@ -57,7 +62,7 @@ export class SpatialGrid {
      * @returns {number} Clamped column index
      */
     _getCol(x) {
-        return Math.max(0, Math.min(this.cols - 1, Math.floor((x + this.worldSize) / this.cellSize)));
+        return Math.max(0, Math.min(this.cols - 1, Math.floor((x - this.minX) / this.cellSize)));
     }
 
     /**
@@ -66,7 +71,7 @@ export class SpatialGrid {
      * @returns {number} Clamped row index
      */
     _getRow(z) {
-        return Math.max(0, Math.min(this.rows - 1, Math.floor((z + this.worldSize) / this.cellSize)));
+        return Math.max(0, Math.min(this.rows - 1, Math.floor((z - this.minZ) / this.cellSize)));
     }
 
     /**
@@ -75,25 +80,30 @@ export class SpatialGrid {
      * @returns {Object} Mutable cell
      */
     _getOrCreateCell(index) {
-        let cell = this.cells[index];
-        if (cell === EMPTY_CELL) {
+        let cell = this.cells.get(index);
+        if (cell === undefined) {
             const col = index % this.cols;
             const row = Math.floor(index / this.cols);
             cell = {
                 id: index,
                 col,
                 row,
-                minX: col * this.cellSize - this.worldSize,
-                maxX: (col + 1) * this.cellSize - this.worldSize,
-                minZ: row * this.cellSize - this.worldSize,
-                maxZ: (row + 1) * this.cellSize - this.worldSize,
+                minX: col * this.cellSize + this.minX,
+                maxX: (col + 1) * this.cellSize + this.minX,
+                minZ: row * this.cellSize + this.minZ,
+                maxZ: (row + 1) * this.cellSize + this.minZ,
                 staticItems: [],
                 dynamicItems: [],
                 dynamicCount: 0
             };
-            this.cells[index] = cell;
+            this.cells.set(index, cell);
         }
         return cell;
+    }
+
+    /** The cell at a flattened index (row * cols + col), EMPTY_CELL where nothing has been put. Read only. */
+    cellAt(index) {
+        return this.cells.get(index) || EMPTY_CELL;
     }
 
     /**
@@ -148,6 +158,26 @@ export class SpatialGrid {
             }
         }
         return entry;
+    }
+
+    /**
+     * Takes a static obstacle (the entry insertStatic returned) out of every cell it was put in: streamed map
+     * parts (mapStream.js) drop their colliders when they unload.
+     * @param {Object} entry
+     */
+    removeStatic(entry) {
+        if (!entry) return;
+        const minCol = this._getCol(entry.minX), maxCol = this._getCol(entry.maxX);
+        const minRow = this._getRow(entry.minZ), maxRow = this._getRow(entry.maxZ);
+        for (let r = minRow; r <= maxRow; r++) {
+            const rowOffset = r * this.cols;
+            for (let c = minCol; c <= maxCol; c++) {
+                const cell = this.cells.get(rowOffset + c);
+                if (cell === undefined) continue;
+                const items = cell.staticItems, i = items.indexOf(entry);
+                if (i >= 0) { items[i] = items[items.length - 1]; items.pop(); }
+            }
+        }
     }
 
     /**
@@ -257,7 +287,7 @@ export class SpatialGrid {
         for (let r = minRow; r <= maxRow; r++) {
             const rowOffset = r * this.cols;
             for (let c = minCol; c <= maxCol; c++) {
-                const cell = this.cells[rowOffset + c];
+                const cell = this.cells.get(rowOffset + c) || EMPTY_CELL;
 
                 // Static obstacles
                 if (checkStatic) {
@@ -332,7 +362,7 @@ export class SpatialGrid {
         for (let r = minRow; r <= maxRow; r++) {
             const rowOffset = r * this.cols;
             for (let c = minCol; c <= maxCol; c++) {
-                const cell = this.cells[rowOffset + c];
+                const cell = this.cells.get(rowOffset + c) || EMPTY_CELL;
 
                 if (checkStatic) {
                     const sItems = cell.staticItems;

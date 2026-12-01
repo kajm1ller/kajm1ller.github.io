@@ -76,6 +76,72 @@ const REPLIES = Object.freeze({
     }
 });
 
+/** What people open with when you're on something (DrugEffects.buzz): by kind, [feeling it, gone]. */
+export const BUZZ_LINES = Object.freeze({
+    weed: [
+        ["You smell like a Grateful Dead concert.", "Your eyes are kind of red, man. Allergies, right? Sure.", "You're smiling at me a lot. It's fine. It's a little much.", "Are you high right now? You're high right now.", "Hey. You've got snacks on your mind, I can see it from here.", "You've been staring at that tree a while. Good tree?", "Oh, you're nice and mellow today, huh?", "Whatever you're smoking, it smells expensive."],
+        ["Dude. Dude. You've been standing there for like a minute.", "Your eyes are basically closed. Are you asleep standing up?", "You are so baked. Like, cartoon baked.", "You asked me that already. Twice. You're cooked.", "Go home and eat a whole pizza. Trust me.", "Bro, you're whiting out. Sit down and have a soda.", "You just laughed for ten seconds and I didn't say anything.", "Are you okay? You keep saying 'whoa' at the sidewalk."]
+    ],
+    stim: [
+        ["You're bouncing a lot. Like, a lot.", "Whoa, slow down, you're talking a mile a minute.", "You need to blink. Like, at some point today.", "Somebody had a big morning. Or a big night. Or both.", "Why is your jaw doing that?", "You're sniffing a lot. Got a cold? Sure you do.", "Did you drink six coffees or something?", "You're very... awake. Weirdly awake."],
+        ["Your pupils are the size of dinner plates. Please sit down.", "You're grinding your teeth so hard I can hear it.", "Stop vibrating! You're making me nervous!", "Whatever you're on, you're on way too much of it.", "Your heart's going, I can see it in your neck. Breathe!", "Dude, you're sweating through your shirt. It's not even hot.", "You're shaking. Like, really shaking. Do you need help?", "Have you slept this week? You look like you haven't slept this week."]
+    ],
+    meth: [
+        ["Who are you looking for? You keep looking behind you.", "Nobody's following you, man. I promise.", "Stop picking at your arm. You're gonna make it bleed.", "Why are you whispering? There's nobody here.", "You've walked past me four times. Same loop. Four times.", "Your eyes are going everywhere. Slow down.", "Did you just check under that car? For what?", "You're scratching like crazy. You okay?"],
+        ["Who's coming? Nobody's coming! Calm down!", "There's no bugs, man. There's no bugs in your skin. Stop scratching!", "You're clawing your arms bloody. Please stop.", "Nobody's watching you. There's no helicopter. Look, no helicopter.", "Get away from me, you're freaking me out!", "Stop! Stop yelling about the shadows! There's nothing there!", "When did you last sleep? Days? It's been days, hasn't it.", "The cars aren't talking to you. I swear the cars aren't talking to you."]
+    ],
+    opioid: [
+        ["You look sleepy. Like, really sleepy.", "You okay? You're kind of swaying there.", "Your eyes are like pinholes, man.", "You're scratching a lot. Mosquitoes?", "You seem real relaxed. Too relaxed.", "Hey, you nodding off on me?", "You talk real slow, you know that?", "You look like you're melting into the ground. In a calm way."],
+        ["Hey! HEY! Stay with me! Don't fall asleep!", "Your lips are kind of blue. I'm calling somebody.", "You're nodding out right here on the sidewalk. Wake up!", "Do you have Narcan on you? Does anyone have Narcan?", "Man, you can barely stand. Sit down before you drop.", "You're scaring me. Keep your eyes open, okay?", "Breathe, okay? Just keep breathing.", "You need to go to the hospital. I'm serious."]
+    ],
+    ketamine: [
+        ["You're walking like the floor's a trampoline.", "You okay? You look really far away.", "You're kind of moving in slow motion there.", "Where'd you go just now? Your eyes left.", "You look like you're buffering.", "You're leaning. You know you're leaning?", "You good? You've got that horse-tranquilizer walk.", "Hello? Anybody in there?"],
+        ["You're in the hole, aren't you. You're totally in the hole.", "Can you hear me? Blink twice if you can hear me.", "You're just staring at the ground. Like, for a long time.", "Dude, you can't even walk straight. Sit. Sit down.", "I don't think you know where you are right now.", "You're gone, man. You're on another planet.", "Your arms are doing something weird. Are you okay?", "I'm going to stand right here till you come back, okay?"]
+    ],
+    psych: [
+        ["Your pupils are huge. Like, cartoon huge.", "You keep looking at my face like it's moving. It's not moving.", "Are you tripping? You're tripping.", "You're smiling at the clouds. Which, fair.", "You keep touching that wall. Is it a good wall?", "You're doing that thing where you stare at your hands.", "You look like you just figured out the universe.", "Whoa, you seem really... present. Too present."],
+        ["Hey, it's okay. It's just a trip. It'll pass, I promise.", "What are you seeing right now? You keep ducking.", "You've been staring at that sign for five minutes.", "Breathe. You're okay. Everything's still here.", "I am not melting. I promise you I am not melting.", "Dude, you just told a mailbox you loved it.", "You're having a whole spiritual experience on Wooster Street, huh?", "Are you crying? Good crying or bad crying?"]
+    ],
+    drunk: [
+        ["Somebody started early.", "You smell like a brewery, my friend.", "You're a little wobbly there, huh?", "Little early for that, isn't it? Or late. I don't judge.", "You've got that happy-drunk face going.", "Are you driving? Please tell me you're not driving.", "Whoa there, careful on the curb.", "You're louder than you think you are right now."],
+        ["Oh, you are hammered.", "You can't even stand up straight! Go home!", "Buddy, you need some water and a bed.", "Do NOT drive like this. Give me your keys. Do you have keys?", "You're slurring so bad I can barely understand you.", "You're gonna throw up. I can see it coming. Not on me.", "How much have you had? Don't answer that.", "Sit down before the sidewalk comes up and gets you."]
+    ]
+});
+
+/** What they say back to small talk while you're on something. */
+export const BUZZ_REPLIES = Object.freeze({
+    weed: ["Pretty good. Not as good as you, apparently.", "Man, you're not gonna remember any of this, are you?", "I'll tell you, but you have to promise to stop giggling.", "You keep looking at my shoes. They're just shoes.", "There's a gas station that way, if you need chips. You need chips."],
+    stim: ["Why are you asking so fast?", "Okay, one question at a time, you're machine-gunning me here.", "You're not even listening. You're already asking the next thing.", "Breathe between words. It helps.", "You asked me that four seconds ago."],
+    meth: ["Why do you keep looking over your shoulder?", "Who's 'they'? You keep saying 'they.'", "Nobody's out there, man. It's just us.", "Quit scratching, you're bleeding.", "I'm not a cop. Why would I be a cop? I'm not wearing a wire."],
+    opioid: ["...Are you still awake? You asked me something.", "Hey, eyes up here. Stay with me.", "You trailed off halfway through that one.", "Sorry, you mumbled. Want to try again?", "You should really sit down somewhere safe."],
+    ketamine: ["You asked that to the wall, but I'll answer it.", "Are you talking to me or to the sky?", "I'll wait while you come back. Take your time.", "You said that like it was a whole other language.", "I don't think you're actually here for this conversation."],
+    psych: ["The colors are not doing anything. I promise.", "That's a very deep question for a Tuesday.", "Don't look at my face too long, you'll freak yourself out.", "I'm just a person, man. I'm not a sign from the universe.", "Yeah, the trees are breathing. Sure. Go with it."],
+    drunk: ["You already asked me that. You're drunk.", "Okay, buddy. Drink some water.", "Ha. You're a mess. A friendly mess.", "Are you gonna remember me tomorrow? No.", "Let's get you a cab, okay? Somebody get this guy a cab."]
+});
+
+/** What people say about where you both are: Walmart, its lot, or the business you're next to ({place}). */
+export const PLACE_LINES = Object.freeze({
+    walmart: ["I came in for one thing. One. Look at this cart.", "Everybody in Bowling Green is in this Walmart right now.", "Have you seen where they moved the batteries? Nobody has.", "Only two lanes open again. Twenty registers, two lanes.", "I've seen three people I went to high school with in here. Kill me.", "The self-checkout yelled at me about an unexpected item. It was my hand.", "Walmart at this hour. We've all made choices.", "Don't go down the cereal aisle, some kid's having a whole meltdown.", "I've been in here two hours. I think I live here now.", "Is it just me or is it always freezing in here?"],
+    walmartLot: ["Can't find my car. It's a silver SUV. They're all silver SUVs.", "Somebody left a cart in the only good spot again.", "You heading into Walmart? Godspeed.", "This lot's bigger than my whole hometown.", "Watch out, people back out of spots here like they're mad at the world.", "Somebody's been doing donuts in this lot every night this week."],
+    food: ["You eating at {place}? Get the fries, don't get the rest.", "I've been to {place} three times this week. I'm not proud.", "{place} is pretty good if you're hungry enough.", "Line at {place} is out the door again.", "Smells good over here, huh? {place} does that to you."],
+    gas: ["Did you see gas prices at {place}? Highway robbery.", "{place} has the good taquitos. The ones that have been rolling since Tuesday.", "Filling up? Pump four at {place} eats your card.", "I only stop at {place} for the scratch-offs. Never won.", "{place} at night is a whole different crowd."],
+    bank: ["Going into {place}? Good luck, the line's forever.", "{place} charged me a fee for having no money. Explain that.", "I just need to deposit a check. At {place}, that's a whole afternoon.", "Don't look at me like that, I'm not robbing {place}.", "{place}'s got free lollipops. That's the only reason I bank here."],
+    car: ["You getting your car fixed at {place}? Bring snacks, you'll be waiting.", "{place} told me it'd be an hour. That was yesterday.", "My check engine light's been on since 2019. {place} says it's fine.", "They want how much at {place}? For a tire?", "{place}'s alright. They only lie to you a little."],
+    store: ["You shopping at {place}? They've got everything and nothing.", "I've never actually been inside {place}. Twenty years.", "{place} had a sale last week. I missed it. I always miss it.", "Is {place} even still open? Lights are on, so maybe.", "My cousin works at {place}. Don't tell him you saw me."]
+});
+
+/** Something about you being on something, or null (feeling it: half the time; gone: most of the time). */
+export function buzzLine(b, R = Math.random) {
+    if (!b || !BUZZ_LINES[b.kind] || R() >= (b.tier > 1 ? 0.85 : 0.5)) return null;
+    return pick(R, BUZZ_LINES[b.kind][b.tier > 1 ? 1 : 0]);
+}
+
+/** Something about the place (c.place: { kind, name }), or null. */
+export function placeLine(place, R = Math.random) {
+    const list = place && PLACE_LINES[place.kind];
+    return list ? pick(R, list).replace(/\{place\}/g, place.name) : null;
+}
+
 /** What you can say back. */
 export const CHAT_OPTIONS = Object.freeze([
     { id: 'how', label: '"How\'s it going?"' },
@@ -103,6 +169,7 @@ export function openingLine(c, R = Math.random) {
     if (c.hurt) return pick(R, STATE_LINES.bleeding);
     if (c.wanted) return pick(R, STATE_LINES.wanted);
     if (c.count > 0 && R() < 0.35) return pick(R, STATE_LINES.repeat);
+    if (c.place && R() < (c.place.kind === 'walmart' ? 0.7 : 0.45)) return placeLine(c.place, R);
     const d = DISTRICT_LINES[c.district], s = STYLE_LINES[c.style], r = R();
     if (d && r < 0.42) return pick(R, d);
     if (s && r < 0.68) return pick(R, s);
@@ -119,9 +186,14 @@ export function chatOptions(said = new Set()) {
  * @param {Object} c as openingLine, plus `tough` (0..1 how much they'll take)
  */
 export function chatReply(id, c = {}, R = Math.random) {
+    // (on something: small talk keeps coming back round to the state you're in)
+    if (c.buzz && BUZZ_REPLIES[c.buzz.kind] && (id === 'how' || id === 'where' || id === 'gossip' || id === 'nice') && R() < (c.buzz.tier > 1 ? 0.55 : 0.3)) {
+        return { text: pick(R, BUZZ_REPLIES[c.buzz.kind]), outcome: null };
+    }
     switch (id) {
         case 'how': return { text: pick(R, REPLIES.how), outcome: null };
         case 'where': {
+            if (c.place && R() < 0.6) return { text: placeLine(c.place, R), outcome: null };
             const list = REPLIES.where[c.district] || REPLIES.where.SUBURB;
             return { text: pick(R, list), outcome: null };
         }
@@ -157,7 +229,7 @@ export const FIGHT_INSULTS = Object.freeze(['Come on, you little bitch!', 'Is th
 /** How many things there are to say (for the tests). */
 export function lineCount() {
     let n = 0;
-    const add = (o) => { for (const v of Object.values(o)) { if (Array.isArray(v)) n += v.length; else add(v); } };
-    add(TIME_LINES); add(DISTRICT_LINES); add(STYLE_LINES); add(STATE_LINES); add(REPLIES);
+    const add = (o) => { for (const v of Object.values(o)) { if (typeof v === 'string') n++; else add(v); } };
+    add(TIME_LINES); add(DISTRICT_LINES); add(STYLE_LINES); add(STATE_LINES); add(REPLIES); add(BUZZ_LINES); add(BUZZ_REPLIES); add(PLACE_LINES);
     return n;
 }

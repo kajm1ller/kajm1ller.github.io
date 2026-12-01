@@ -670,13 +670,14 @@ export class Walmart {
     }
 
     /** E on a worker: they tell you what they think of their job. True if there was one. */
-    talk(pos) {
+    talk(pos, text = null) {
         if (!this.people || !this.people.active) return false;
         const p = this.people.nearestStaff(pos.x, pos.z, 3.2);
         if (!p) return false;
         const keys = Object.keys(DEPTS);
         const d = DEPTS[keys[Math.floor(Math.random() * keys.length)]].name;
-        this.say(p.ped, this.people.line('talk', { dept: d }), true, 5, true);
+        // (`text`: something about the state you're in, said instead)
+        this.say(p.ped, text || this.people.line('talk', { dept: d }), true, 5, true);
         p.ped.ai.yaw = Math.atan2(pos.x - p.ped.position.x, pos.z - p.ped.position.z);
         p.ped.mesh.rotation.set(0, p.ped.ai.yaw, 0);
         return true;

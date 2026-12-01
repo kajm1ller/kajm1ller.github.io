@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { CAR_MODEL_IDS, getCarModel, getFleetGeometry, getModelGeometry, getPartMaterials, getUnitWheelGeometry } from './carModels.js';
 import { PLATE, createFleetPlateMaterial, randomPlateIndex } from './licensePlates.js';
+import { anchorInstances } from './renderAnchor.js';
 
 const _scratchMat4 = new THREE.Matrix4();
 const _scratchPos = new THREE.Vector3();
@@ -197,6 +198,7 @@ export class InstancedVehicleFleet {
             mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             mesh.frustumCulled = false;
             mesh.count = 0;
+            anchorInstances(mesh);   // (precise far from the origin: renderAnchor.js)
             if (scene) scene.add(mesh);
         }
         this._allMeshes = meshes;

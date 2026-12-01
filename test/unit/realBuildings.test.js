@@ -134,3 +134,12 @@ test('realBuildings: walls built against the neighbour get no windows', async ()
     const [x0] = a.ring[i], [x1] = a.ring[(i + 1) % a.ring.length];
     assert.ok(Math.abs(x0 - 8) < 0.01 && Math.abs(x1 - 8) < 0.01, 'the shared wall');
 });
+
+test('a house with a notch in its footprint still gets a pitched roof over the whole of it', async () => {
+    const { prepare, Acc, buildBuilding } = await import('../../js/game/realBuildings.js');
+    const b = prepare('notch', { p: [0, 15, 9.6, 15.2, 9.9, -0.2, 1.9, -0.4, 1.7, 4.4, 0.2, 4.4] }, { kind: 'house', roof: 'hipped', fl: 2, h: 10.5, pitch: 0.55 });
+    const acc = new Acc();
+    buildBuilding(acc, b);
+    const ys = acc.get('roof').pos.filter((_, i) => i % 3 === 1);
+    assert.ok(Math.max(...ys) - Math.min(...ys) > 1.5, `rise ${Math.max(...ys) - Math.min(...ys)}`);
+});

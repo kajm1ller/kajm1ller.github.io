@@ -25,7 +25,8 @@ export const BRIDGE_CONFIG = {
     PIER_SPAN: 24,                                   // m between piers
     PIER_CLEAR: 2.2,                                 // m: no pier where the deck is this close to the ground
     COLUMN_R: 0.45,
-    SHOW_DIST: 2600
+    SHOW_DIST: 2600,
+    DROP_DIST: 4200                                  // m: a streamed cell this far off is dropped (built again when near)
 };
 
 class Batch {
@@ -55,9 +56,11 @@ class Batch {
             this.quad([p1[0], y0, p1[1]], [p0[0], y0, p0[1]], [p0[0], y1, p0[1]], [p1[0], y1, p1[1]]);
         }
     }
-    geometry() {
+    /** (ox, oz: the vertices round that point, for a mesh placed there: precise far from the origin) */
+    geometry(ox = 0, oz = 0) {
         const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+        const pos = ox || oz ? this.pos.map((v, i) => (i % 3 === 0 ? v - ox : i % 3 === 2 ? v - oz : v)) : this.pos;
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
         g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
         g.computeBoundingSphere();
@@ -84,12 +87,21 @@ function concreteTexture() {
 }
 
 export class Bridges {
-    constructor(terrain, { roadsAt = null, spatialGrid = null } = {}) {
+    /**
+     * staticBox: the bridges in it are built now, once (Bowling Green's, terrain.js coarseBox); every other one (Toledo's,
+     * the rest of Ohio's, as terrain tiles bring them: add()) is built per CELL when the camera comes within SHOW_DIST and
+     * dropped again past DROP_DIST, its vertices round its cell's centre (precise far out), its piers clear of the roads
+     * and railways listed under it (tools/ohio/buildOhioBridges.mjs).
+     */
+    constructor(terrain, { roadsAt = null, spatialGrid = null, staticBox = null } = {}) {
         this.terrain = terrain;
         this.root = new THREE.Group();
         this.root.name = 'bridges';
         this.cells = [];
-        this.stats = { bridges: 0, piers: 0, skippedPiers: 0, triangles: 0 };
+        this.stats = { bridges: 0, piers: 0, skippedPiers: 0, triangles: 0, dynamicCells: 0 };
+        this.spatialGrid = spatialGrid;
+        this.dyn = new Map();   // cell key -> { cx, cz, list, group, colliders }
+        const inStatic = (b) => !staticBox || (b.x[0] >= staticBox.x0 && b.x[0] <= staticBox.x1 && b.z[0] >= staticBox.z0 && b.z[0] <= staticBox.z1);
         const C = BRIDGE_CONFIG;
         const cells = new Map();
         const cellOf = (x, z) => {
@@ -99,13 +111,16 @@ export class Bridges {
             return c;
         };
         const ground = (x, z) => terrain.heightAt(x, z);
+        const later = [];
         for (const b of terrain.bridges || []) {
+            if (!inStatic(b)) { later.push(b); continue; }
             try { this._build(b, cellOf(b.x[0], b.z[0]), ground, roadsAt, spatialGrid); } catch (e) { console.warn('[Bridges] skipped', b.name, e); }
             this.stats.bridges++;
         }
         const tex = concreteTexture();
         const concrete = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.92, metalness: 0 });
         const steel = new THREE.MeshStandardMaterial({ color: 0x6d7378, roughness: 0.5, metalness: 0.6 });
+        this.mats = { concrete, steel };
         for (const c of cells.values()) {
             const group = new THREE.Group();
             for (const [batch, mat] of [[c.concrete, concrete], [c.steel, steel]]) {
@@ -126,19 +141,70 @@ export class Bridges {
         }
         this.root.matrixAutoUpdate = false;
         this.root.updateMatrixWorld(true);
+        this.add(later);
     }
 
-    /** World-space box-projected texture coordinates (3 m per repeat) for the concrete. */
-    _boxUV(batch) {
+    /** Bridges to build when the camera comes near (terrain.js onBridges: Toledo's, the rest of Ohio's). */
+    add(list) {
+        const C = BRIDGE_CONFIG.CELL;
+        for (const b of list) {
+            const cx = Math.floor(b.x[0] / C), cz = Math.floor(b.z[0] / C), k = cx * 100003 + cz;
+            let c = this.dyn.get(k);
+            if (!c) this.dyn.set(k, (c = { cx: (cx + 0.5) * C, cz: (cz + 0.5) * C, list: [], group: null, colliders: [] }));
+            c.list.push(b);
+            if (c.group) this._dropCell(c);   // (built without it: again, with it, next update)
+        }
+    }
+
+    _buildCell(c) {
+        const cell = { concrete: new Batch(), steel: new Batch(), colliders: c.colliders };
+        const ground = (x, z) => this.terrain.heightAt(x, z);
+        for (const b of c.list) {
+            try { this._build(b, cell, ground, null, this.spatialGrid); } catch (e) { console.warn('[Bridges] skipped', b.name, e); }
+        }
+        const group = new THREE.Group();
+        group.position.set(c.cx, 0, c.cz);
+        for (const [batch, mat] of [[cell.concrete, this.mats.concrete], [cell.steel, this.mats.steel]]) {
+            if (!batch.idx.length) continue;
+            if (mat === this.mats.concrete) this._boxUV(batch, c.cx, c.cz);
+            const m = new THREE.Mesh(batch.geometry(c.cx, c.cz), mat);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            m.matrixAutoUpdate = false;
+            group.add(m);
+        }
+        group.userData.cx = c.cx;
+        group.userData.cz = c.cz;
+        group.matrixAutoUpdate = false;
+        group.updateMatrix();
+        this.root.add(group);
+        group.updateMatrixWorld(true);
+        c.group = group;
+        this.stats.dynamicCells++;
+    }
+
+    _dropCell(c) {
+        if (c.group) {
+            c.group.removeFromParent();
+            c.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+            c.group = null;
+            this.stats.dynamicCells--;
+        }
+        if (this.spatialGrid && this.spatialGrid.removeStatic) for (const e of c.colliders) this.spatialGrid.removeStatic(e);
+        c.colliders.length = 0;
+    }
+
+    /** Box-projected texture coordinates (3 m per repeat) for the concrete (round ox, oz: small numbers far out). */
+    _boxUV(batch, ox = 0, oz = 0) {
         const uv = [];
         for (let i = 0; i < batch.count; i++) {
-            const x = batch.pos[i * 3], y = batch.pos[i * 3 + 1], z = batch.pos[i * 3 + 2];
+            const x = batch.pos[i * 3] - ox, y = batch.pos[i * 3 + 1], z = batch.pos[i * 3 + 2] - oz;
             const nx = Math.abs(batch.nor[i * 3]), ny = Math.abs(batch.nor[i * 3 + 1]);
             if (ny > 0.7) uv.push(x / 3, z / 3); else if (nx > 0.7) uv.push(z / 3, y / 3); else uv.push(x / 3, y / 3);
         }
         batch.uv = uv;
         const geometry = batch.geometry.bind(batch);
-        batch.geometry = () => { const g = geometry(); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g; };
+        batch.geometry = (gx = 0, gz = 0) => { const g = geometry(gx, gz); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g; };
     }
 
     /** The centre line at distance s (past the ends, straight on along the end segments), its direction and its left. */
@@ -158,6 +224,11 @@ export class Bridges {
         const D = C.SLAB[b.kind] || 1;
         const hw = b.w / 2, edge = hw + C.EDGE;
         const cc = cell.concrete, st = cell.steel;
+        // (piers clear of what passes underneath: the town's street map, or the roads / railways listed under the bridge)
+        const ra = roadsAt || (b.under ? (x, z) => b.under.some(([ax, az, bx, bz, hw]) => {
+            const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+            return Math.hypot(ax + dx * t - x, az + dz * t - z) <= hw;
+        }) : null);
         const s0 = -b.extA, s1 = b.len + b.extB;
         // stations along it: every <= 3 m, and exactly at the span's ends
         const S = [];
@@ -232,7 +303,7 @@ export class Bridges {
                     for (const o of offs) {
                         const x = p.x + p.lx * o, z = p.z + p.lz * o, g = ground(x, z);
                         lo = Math.min(lo, g);
-                        if (bottom - g < C.PIER_CLEAR || (roadsAt && roadsAt(x, z, b))) { ok = false; break; }
+                        if (bottom - g < C.PIER_CLEAR || (ra && ra(x, z, b))) { ok = false; break; }
                     }
                     if (!ok) continue;
                     // cap beam across the deck, columns down to the ground
@@ -245,7 +316,8 @@ export class Bridges {
                         cc.cyl(x, z, C.COLUMN_R, ground(x, z) - 0.4, bottom - capT + 0.02);
                         if (spatialGrid && typeof spatialGrid.insertStatic === 'function') {
                             const r = C.COLUMN_R + 0.05, box = new THREE.Box3(new THREE.Vector3(x - r, lo - 1, z - r), new THREE.Vector3(x + r, bottom, z + r));
-                            spatialGrid.insertStatic(`bridge_pier_${Math.round(x)}_${Math.round(z)}`, box, { type: 'building', isBuilding: true, height: bottom - lo, worldBox: box });
+                            const e = spatialGrid.insertStatic(`bridge_pier_${Math.round(x)}_${Math.round(z)}`, box, { type: 'building', isBuilding: true, height: bottom - lo, worldBox: box });
+                            if (cell.colliders) cell.colliders.push(e);   // (a streamed cell's: dropped with it)
                         }
                     }
                     this.stats.piers++;
@@ -262,6 +334,17 @@ export class Bridges {
         // (range fog: what's past viewDistance is all fog; 1.75 with three.js's depth fog, see realBuildings.js)
         const far = Math.min(BRIDGE_CONFIG.SHOW_DIST, viewDistance * (globalThis.__RANGE_FOG__ === false ? 1.75 : 1)) + BRIDGE_CONFIG.CELL * 0.71;
         for (const g of this.cells) g.visible = Math.hypot(g.userData.cx - cameraPos.x, g.userData.cz - cameraPos.z) < far;
+        // streamed cells: a couple built per call as you come near (nearest first), dropped well past
+        const near = [];
+        for (const c of this.dyn.values()) {
+            const d = Math.hypot(c.cx - cameraPos.x, c.cz - cameraPos.z);
+            if (c.group) {
+                if (d > BRIDGE_CONFIG.DROP_DIST) this._dropCell(c);
+                else c.group.visible = d < far;
+            } else if (d < BRIDGE_CONFIG.SHOW_DIST + BRIDGE_CONFIG.CELL) near.push([d, c]);
+        }
+        near.sort((a, b) => a[0] - b[0]);
+        for (const [, c] of near.slice(0, 2)) this._buildCell(c);
     }
 }
 

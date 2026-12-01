@@ -1014,9 +1014,9 @@ export class TrafficManager {
         if (this._populationTimer > 0) return;
         this._populationTimer = TRAFFIC_CONFIG.POPULATION_CHECK_INTERVAL;
 
-        const cfg = TRAFFIC_CONFIG;
-        const despawn2 = cfg.POPULATION_DESPAWN_RADIUS * cfg.POPULATION_DESPAWN_RADIUS;
-        const inView2 = cfg.POPULATION_IN_VIEW_MIN * cfg.POPULATION_IN_VIEW_MIN;
+        const cfg = TRAFFIC_CONFIG, ps = this.popScale || 1;   // (popScale: game.html spreads the cars out while flying)
+        const despawn2 = (cfg.POPULATION_DESPAWN_RADIUS * ps) ** 2;
+        const inView2 = (cfg.POPULATION_IN_VIEW_MIN * ps) ** 2;
         const density = this.densityAt;
         const accept = (p) => {
             if (this.streamer && !this.streamer.contains(p.x, p.z)) return false;
@@ -1032,7 +1032,7 @@ export class TrafficManager {
         // Quiet districts (and the small hours) keep part of the fleet away from the player, and only
         // the loaded district's share of the area around the player gets cars at all
         const st = this.streamer;
-        const coverage = st ? Math.max(0.1, st.coverage(center.x, center.z, cfg.POPULATION_DESPAWN_RADIUS)) : 1;
+        const coverage = st ? Math.max(0.1, st.coverage(center.x, center.z, cfg.POPULATION_DESPAWN_RADIUS * ps)) : 1;
         const fleet = this.agents.length + this.dormant.length;
         let nearCount = 0;
         for (let i = 0; i < this.agents.length; i++) {
@@ -1046,7 +1046,7 @@ export class TrafficManager {
         const spawn = () => {
             const pts = this.roadNetwork.getSpawnPointsNear(
                 center.x, center.z,
-                cfg.POPULATION_SPAWN_MIN, cfg.POPULATION_SPAWN_MAX,
+                cfg.POPULATION_SPAWN_MIN * ps, cfg.POPULATION_SPAWN_MAX * ps,
                 1, 16.0, this.vehicles, accept
             );
             return pts.length ? pts[0] : null;
@@ -1097,7 +1097,7 @@ export class TrafficManager {
      * road (put to sleep; the population check brings cars back elsewhere). @returns {number} how many went
      */
     cleanupStuck(center) {
-        const cfg = TRAFFIC_CONFIG, r2 = cfg.POPULATION_DESPAWN_RADIUS ** 2, m2 = cfg.CLEANUP_MOVE ** 2;
+        const cfg = TRAFFIC_CONFIG, r2 = (cfg.POPULATION_DESPAWN_RADIUS * (this.popScale || 1)) ** 2, m2 = cfg.CLEANUP_MOVE ** 2;
         let n = 0;
         for (let i = this.agents.length - 1; i >= 0; i--) {
             const agent = this.agents[i], v = agent.vehicle, p = v.position;

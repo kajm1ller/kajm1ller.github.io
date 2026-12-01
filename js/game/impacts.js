@@ -15,6 +15,7 @@
  */
 
 import * as THREE from 'three';
+import { anchorInstances } from './renderAnchor.js';
 
 let bvhLib = null;
 import('three-mesh-bvh')
@@ -23,6 +24,8 @@ import('three-mesh-bvh')
 
 const GROUND_Y = 0;
 const PREBUILD_RADIUS = 120; // m around the player whose tile BVHs are built ahead of time
+const TILE_INDEX_CELL = 128; // m: ground cells of the tile index raycastWorld picks candidate tiles from
+const _tileList = [];
 const _ray = new THREE.Ray();
 const _localRay = new THREE.Ray();
 const _inv = new THREE.Matrix4();
@@ -235,6 +238,7 @@ class DecalLayer {
         this.mesh.count = 0;
         this.mesh.renderOrder = 2;
         this.mesh.userData.isImpactDecal = true;
+        anchorInstances(this.mesh);   // (precise far from the origin: renderAnchor.js)
         scene.add(this.mesh);
         this.slots = new Array(capacity).fill(null);
         this.next = 0;
@@ -531,6 +535,22 @@ export class ImpactSystem {
             return t.geometry.boundingBox.clone().applyMatrix4(t.matrixWorld);
         });
         this._bvhBuilt = this.tiles.filter((t) => t.geometry.boundsTree).length;
+        // 2D grid of which tiles cover which ground cell: a ray only looks at the tiles under its path, not all of
+        // them (testing every tile's box per ray was 5 s of the load's road-marking raycasts, all on the main thread)
+        const G = TILE_INDEX_CELL, grid = new Map();
+        this._tileBoxes.forEach((b, i) => {
+            for (let cx = Math.floor(b.min.x / G); cx <= Math.floor(b.max.x / G); cx++) {
+                for (let cz = Math.floor(b.min.z / G); cz <= Math.floor(b.max.z / G); cz++) {
+                    const k = cx * 100003 + cz;
+                    let l = grid.get(k);
+                    if (!l) grid.set(k, (l = []));
+                    l.push(i);
+                }
+            }
+        });
+        this._tileGrid = grid;
+        this._tileStamp = new Uint32Array(this.tiles.length);
+        this._stamp = 0;
         if (near) this._eye.copy(near);
         if (!this._bvhScheduled) this._scheduleBvh();
     }
@@ -578,6 +598,29 @@ export class ImpactSystem {
         return !!g.boundsTree;
     }
 
+    /** Indices (ascending) of the tiles whose ground cells the ray's path crosses; null: test every tile. */
+    _tilesAlong(origin, dir, far) {
+        const grid = this._tileGrid;
+        if (!grid || !Number.isFinite(far)) return null;
+        const G = TILE_INDEX_CELL;
+        const ex = origin.x + dir.x * far, ez = origin.z + dir.z * far;
+        const x0 = Math.floor(Math.min(origin.x, ex) / G), x1 = Math.floor(Math.max(origin.x, ex) / G);
+        const z0 = Math.floor(Math.min(origin.z, ez) / G), z1 = Math.floor(Math.max(origin.z, ez) / G);
+        if ((x1 - x0 + 1) * (z1 - z0 + 1) > 64) return null;   // (a long slanted ray: the box of cells would be most of the map)
+        if (++this._stamp === 0xffffffff) { this._tileStamp.fill(0); this._stamp = 1; }
+        const st = this._stamp, seen = this._tileStamp, out = _tileList;
+        out.length = 0;
+        for (let cx = x0; cx <= x1; cx++) {
+            for (let cz = z0; cz <= z1; cz++) {
+                const l = grid.get(cx * 100003 + cz);
+                if (!l) continue;
+                for (const i of l) if (seen[i] !== st) { seen[i] = st; out.push(i); }
+            }
+        }
+        if (x1 > x0 || z1 > z0) out.sort((a, b) => a - b);
+        return out;
+    }
+
     /**
      * First surface of the map (or the ground) along a ray.
      * @returns {{point, normal, distance, object, ground?}|null}
@@ -586,7 +629,9 @@ export class ImpactSystem {
         // (inside a building, interiors.js: its rooms are a closed box, so nothing beyond them matters unless a shot leaves by a window)
         let best = this.extraRay ? this.extraRay(origin, dir, far) : null;
         _ray.set(origin, dir);
-        for (let i = 0; i < this.tiles.length; i++) {
+        const list = this._tilesAlong(origin, dir, far);
+        for (let j = 0, n = list ? list.length : this.tiles.length; j < n; j++) {
+            const i = list ? list[j] : j;
             const box = this._tileBoxes[i];
             // (intersectBox gives the exit point when the ray starts inside the box, so measure the
             // gap to the box itself: tiles are big and shots usually start inside one)

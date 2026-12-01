@@ -16,9 +16,7 @@
 
 import * as THREE from 'three';
 
-// When each DMT hyperspace scene starts (seconds after the burst), painted after media/dmt.jpg (the net of
-// faces and galaxy eyes), dmt2.jpg (the crystal dome) and dmt3.jpeg (the blacklight temple)
-export const DMT_SCENES = [0, 42, 84];
+import { DmtHyperspace } from './dmtHyperspace.js';
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -79,352 +77,13 @@ vec2 mandalaFold(vec2 c, float n) {
     return vec2(cos(a), sin(a)) * length(c);
 }
 
-// ---- DMT: hyperspace (after media/dmt.mp4) ----
-uniform float uDmt, uDmtT, uDmtBreak, uDmtSmear, uDmtFlash, uSceneA, uSceneB, uSceneMix;
+// ---- DMT: the come-up here; hyperspace itself is dmtHyperspace.js's picture (tDmt) ----
+uniform float uDmt, uDmtBreak, uDmtSmear, uDmtFlash;
+uniform sampler2D tDmt;
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 mat2 rot(float a) { float s = sin(a), c = cos(a); return mat2(c, -s, s, c); }
 // (squared: sharp neon lines on black, not a haze)
 float glowLine(float d, float w) { float g = w / (abs(d) + w); return g * g; }
-// ---- DMT hyperspace, painted after media/dmt.jpg, dmt2.jpg, dmt3.jpeg ----
-// Each scene is a field: colour plus a height, lit as carved relief (bevels, shadow, a hard
-// highlight), so it reads as sculpted and painted rather than flat. Everything melts and flows
-// (a domain warp), breathes, turns and strobes.
-
-// Nested arches: 1 on an arch of half-width 1 (a round top over straight sides), less inside it
-float archR(vec2 p) { return p.y > 0.0 ? length(p) : (p.y > -1.6 ? abs(p.x) : 10.0); }
-// Offset from the nearest centre of a hex lattice (spacing 1)
-vec2 hexNear(vec2 p) {
-    vec2 s = vec2(1.0, 1.7320508);
-    vec2 a = mod(p, s) - s * 0.5;
-    vec2 b = mod(p - s * 0.5, s) - s * 0.5;
-    return dot(a, a) < dot(b, b) ? a : b;
-}
-// The seed of life: interlocking circles on a hex lattice (distance to the nearest circle)
-float seedOfLife(vec2 p) {
-    vec2 s = vec2(1.0, 1.7320508);
-    vec2 a = mod(p, s) - s * 0.5;
-    vec2 b = mod(p - s * 0.5, s) - s * 0.5;
-    return min(abs(length(a) - 0.577), abs(length(b) - 0.577));
-}
-// Signed distance to an equilateral triangle (radius ~1)
-float tri(vec2 p) {
-    const float k = 1.7320508;
-    p.x = abs(p.x) - 1.0;
-    p.y = p.y + 1.0 / k;
-    if (p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0;
-    p.x -= clamp(p.x, -2.0, 0.0);
-    return -length(p) * sign(p.y);
-}
-vec3 hueSpin(vec3 c, float a) {
-    const vec3 k = vec3(0.57735);
-    float ca = cos(a);
-    return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca);
-}
-// Lights a field as relief: base colour, its height here and a step right / up
-vec3 relief(vec3 base, float h, float hx, float hy, float eps, float bump, float spec) {
-    vec3 n = normalize(vec3(-(hx - h) / eps * bump, -(hy - h) / eps * bump, 1.0));
-    vec3 L = normalize(vec3(-0.45, 0.6, 0.66));
-    float dif = max(dot(n, L), 0.0);
-    float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 36.0) * spec;
-    float ao = 0.55 + 0.45 * clamp(h, 0.0, 1.0);
-    return base * (0.28 + 0.95 * dif) * ao + vec3(sp);
-}
-
-// ======== 1: the net of being ========
-// A sculpted red face (face space: about 2 wide, 2.6 tall). rgb, height (a < 0: not here)
-vec4 netFace(vec2 q, float t, float seed) {
-    float head = length(q * vec2(1.0, 0.78)) - 1.0;
-    // (the top of the head opens into the net, like a headdress)
-    if (head > 0.02 || q.y > 0.62 + 0.08 * sin(q.x * 9.0 + t)) return vec4(0.0, 0.0, 0.0, -1.0);
-    float strokes = 0.5 + 0.5 * sin(head * 95.0 + sin(q.x * 13.0 + q.y * 7.0) * 1.4);
-    float cheek = smoothstep(0.55, 0.0, length((vec2(abs(q.x), q.y) - vec2(0.45, -0.18)) * vec2(1.0, 1.4)));
-    vec3 col = vec3(0.62, 0.05, 0.04) * (0.85 + 0.25 * strokes) + vec3(0.3, 0.07, 0.03) * cheek;
-    float h = 0.55 + 0.45 * sqrt(clamp(-head, 0.0, 1.0)) + 0.02 * strokes + 0.1 * cheek;
-    float brow = abs(q.y - 0.34 - 0.1 * cos(q.x * 2.4));
-    h += 0.14 * smoothstep(0.2, 0.0, brow) * step(abs(q.x), 0.85);
-    for (int e = 0; e < 2; e++) {
-        vec2 ep = q - vec2(e == 0 ? -0.38 : 0.38, 0.12);
-        h -= 0.18 * smoothstep(0.12, -0.12, length(ep * vec2(1.0, 1.6)) - 0.3);
-        vec2 eq = ep / 0.26;
-        float lens = max(length(eq + vec2(0.0, 0.55)), length(eq - vec2(0.0, 0.55))) - 0.85;
-        if (lens < 0.0) {
-            vec2 look = vec2(0.12 * sin(t * 0.6 + seed), 0.05 * sin(t * 0.43 + seed * 2.0));
-            float ir = length(eq - look);
-            float ia = atan(eq.y - look.y, eq.x - look.x);
-            vec3 ec = vec3(0.93, 0.89, 0.8) * (0.8 + 0.2 * smoothstep(0.85, 0.3, length(eq)));
-            vec3 iris = mix(vec3(0.95, 0.72, 0.18), vec3(0.25, 0.6, 0.18), 0.5 + 0.5 * sin(ir * 70.0 + ia * 9.0));
-            iris *= 0.7 + 0.5 * smoothstep(0.34, 0.12, ir);
-            ec = mix(ec, iris, smoothstep(0.36, 0.32, ir));
-            ec = mix(ec, vec3(0.01), smoothstep(0.14, 0.11, ir));
-            ec += vec3(0.7) * smoothstep(0.08, 0.0, length(eq - look - vec2(-0.13, 0.13)));
-            col = ec;
-            h = 0.5 + 0.08 * smoothstep(0.85, 0.0, length(eq));
-        }
-        col = mix(col, vec3(0.18, 0.0, 0.0), smoothstep(0.07, 0.0, abs(lens)) * 0.9);
-    }
-    float nw = 0.07 + 0.15 * clamp(-q.y + 0.1, 0.0, 0.55);
-    h += 0.22 * smoothstep(nw, 0.0, abs(q.x)) * step(-0.45, q.y) * step(q.y, 0.2);
-    for (int s = -1; s <= 1; s += 2) {
-        float ns = length((q - vec2(float(s) * 0.09, -0.44)) * vec2(1.0, 1.8)) - 0.05;
-        col = mix(col, vec3(0.2, 0.0, 0.0), smoothstep(0.02, 0.0, ns));
-        h -= 0.1 * smoothstep(0.03, 0.0, ns);
-    }
-    float lip = abs(q.y + 0.66 + 0.05 * cos(q.x * 4.0));
-    float lipK = smoothstep(0.08, 0.02, lip) * smoothstep(0.34, 0.24, abs(q.x));
-    col = mix(col, vec3(0.42, 0.02, 0.05), lipK);
-    h += 0.06 * lipK;
-    col = mix(col, vec3(0.2, 0.0, 0.0), smoothstep(0.015, 0.0, abs(q.y + 0.66 + 0.05 * cos(q.x * 4.0))) * smoothstep(0.34, 0.24, abs(q.x)));
-    col = mix(col, vec3(1.0, 0.85, 0.68), smoothstep(0.05, 0.0, abs(head)) * 0.65);
-    return vec4(col, h);
-}
-vec4 netField(vec2 c, float t) {
-    float r = length(c), a = atan(c.y, c.x);
-    // The lattice: cells on rings round the middle, shrinking into it (a conformal tunnel)
-    float N = 24.0;
-    vec2 g = vec2(a / 6.28318 * N, log(r + 0.001) * N / 6.28318 - t * 0.4);
-    vec2 id = floor(g), f = fract(g) - 0.5;
-    float hh = hash21(vec2(mod(id.x, N), id.y));
-    float e = max(abs(f.x), abs(f.y));
-    float fa = atan(f.y, f.x);
-    float flame = 0.5 + 0.5 * sin(fa * 14.0 + e * 42.0 - t * 2.4 + hh * 6.0);
-    vec3 col = mix(vec3(0.5, 0.03, 0.03), vec3(0.98, 0.28, 0.12), flame * smoothstep(0.18, 0.5, e));
-    float h = 0.32 + 0.25 * flame * smoothstep(0.22, 0.5, e) - 0.35 * smoothstep(0.43, 0.5, e);
-    float lens = max(length(f + vec2(0.0, 0.26)), length(f - vec2(0.0, 0.26))) - 0.42;
-    if (lens < 0.03) {
-        float ir = length(f);
-        float sw = 0.5 + 0.5 * sin(atan(f.y, f.x) * 2.0 + log(ir + 0.01) * 6.0 - t * (2.0 + hh * 2.0));
-        vec3 gal = mix(vec3(0.04, 0.07, 0.42), vec3(0.78, 0.86, 1.0), sw * smoothstep(0.17, 0.0, ir));
-        gal = mix(vec3(0.95, 0.93, 0.9), gal, smoothstep(0.18, 0.15, ir));
-        gal = mix(gal, vec3(0.01), smoothstep(0.035, 0.02, ir));
-        float k = smoothstep(0.02, -0.01, lens);
-        col = mix(col, gal, k);
-        h = mix(h, 0.55 + 0.12 * smoothstep(0.17, 0.0, ir), k);
-        col = mix(col, vec3(0.13, 0.0, 0.0), smoothstep(0.035, 0.0, abs(lens)) * 0.85);
-    }
-    vec2 nd = fract(g);
-    float dn = length(min(nd, 1.0 - nd));
-    col = mix(col, vec3(0.12, 0.8, 0.3), smoothstep(0.1, 0.07, dn));
-    col = mix(col, vec3(0.0), smoothstep(0.035, 0.02, dn));
-    h += 0.12 * smoothstep(0.11, 0.05, dn);
-    // The faces watching, either side
-    for (int i = 0; i < 2; i++) {
-        float side = i == 0 ? -1.0 : 1.0;
-        vec4 fc = netFace((c - vec2(side * 0.56, -0.02)) / 0.22, t, side);
-        if (fc.a >= 0.0) { col = fc.rgb; h = fc.a; }
-    }
-    // The tunnel between them: nested rainbow arches, windowed, falling away to white
-    vec2 ap = (c - vec2(0.0, -0.06)) / vec2(0.19, 0.2);
-    float ar = archR(ap);
-    if (ar < 1.0) {
-        float lv = log(max(ar, 0.015)) * 3.2 + t * 0.9;
-        float band = floor(lv), fb = fract(lv);
-        float per = ap.y > 0.0 ? atan(ap.y, ap.x) : (ap.x > 0.0 ? ap.y : 3.14159 - ap.y);
-        float win = step(0.35, fract(per * 6.0 / max(ar, 0.15) + band * 0.5)) * step(0.25, fb) * step(fb, 0.8);
-        col = palette(band * 0.11 + 0.02) * (0.65 + 0.45 * win);
-        col = mix(col, vec3(1.0, 0.97, 0.9), smoothstep(0.32, 0.0, ar));
-        h = 0.25 + 0.3 * sin(fb * 3.14159) - 0.12 * win;
-    }
-    col = mix(col, vec3(1.0, 0.88, 0.72), smoothstep(0.07, 0.0, abs(ar - 1.0)) * 0.85);
-    return vec4(col, h);
-}
-
-// ======== 2: the crystal dome ========
-// A faceted star tetrahedron (12 facets lit differently), radius s
-vec4 starTetra(vec2 p, float s, float t) {
-    vec2 q = p / s;
-    float d = min(tri(q), tri(vec2(q.x, -q.y)));
-    if (d > 0.06) return vec4(0.0, 0.0, 0.0, -1.0);
-    float sector = floor((atan(q.y, q.x) + 3.14159) / 0.5236);
-    vec3 col = palette(sector * 0.083 + t * 0.12) * (0.55 + 0.45 * mod(sector, 2.0)) + vec3(0.25);
-    return vec4(col * 1.3, 0.9 - length(q) * 0.3);
-}
-vec4 domeField(vec2 c, float t) {
-    vec2 d = c - vec2(0.0, 0.2);
-    float r = length(d), a = atan(d.y, d.x);
-    // Crystal pyramids on a triangle lattice, converging into the funnel
-    float N = 30.0;
-    vec2 p = vec2(a / 6.28318 * N, log(r + 0.01) * N / 6.28318 - t * 0.45);
-    vec3 s3 = vec3(p.x, dot(p, vec2(0.5, 0.866)), dot(p, vec2(-0.5, 0.866)));
-    vec3 fr = fract(s3);
-    vec3 dd = min(fr, 1.0 - fr);
-    float lineD = min(min(dd.x, dd.y), dd.z);
-    vec3 fr2 = fract(s3 * 2.0);
-    vec3 dd2 = min(fr2, 1.0 - fr2);
-    float l2 = min(min(dd2.x, dd2.y), dd2.z);
-    float h = lineD * 1.8 + 0.12 * smoothstep(0.07, 0.0, l2);
-    float hue = 0.47 + 0.16 * sin(p.y * 0.22 + t * 0.35) + 0.1 * sin(a * 3.0 - t * 0.2);
-    vec3 col = palette(hue + lineD * 0.7 + 0.15 * smoothstep(0.07, 0.0, l2));
-    col = mix(col, vec3(0.85, 1.0, 1.0), smoothstep(0.035, 0.0, lineD) * 0.55);
-    col *= smoothstep(0.0, 0.1, r);
-    // The funnel: a lotus of ribs and rings opening upwards
-    vec2 q = c - vec2(0.0, 0.08);
-    float w = 0.015 + 1.35 * q.y - 2.0 * q.y * q.y;
-    if (q.y > 0.0 && q.y < 0.3 && abs(q.x) < w) {
-        float rib = 0.5 + 0.5 * cos(atan(q.x, q.y + 0.03) * 70.0);
-        float ring = 0.5 + 0.5 * cos(q.y * 140.0 - t * 4.0);
-        col = mix(vec3(0.98, 0.9, 0.78), palette(0.6 + q.y * 3.0 + rib * 0.2 - t * 0.1), 0.35 + 0.5 * rib) * (0.55 + q.y * 2.6) * (0.8 + 0.2 * ring);
-        h = 0.6 + 0.25 * rib + 0.1 * ring - 0.4 * pow(abs(q.x) / w, 4.0);
-    }
-    // A shaft of light down from it
-    float beam = smoothstep(0.03, 0.0, abs(c.x)) * step(0.0, c.y) * step(c.y, 0.09);
-    col = mix(col, vec3(1.0, 0.55, 0.75) * 1.4, beam * 0.8);
-    // The bell of geometry under the star, and bubbles of it all round
-    float by = -0.02 - c.y;
-    float bw = 0.05 + 0.42 * pow(max(by, 0.0), 0.72);
-    if (by > 0.0 && abs(c.x) < bw) {
-        float sl = seedOfLife(vec2(c.x, c.y) * 16.0);
-        float sh = sqrt(max(0.0, 1.0 - pow(c.x / bw, 2.0)));
-        col = palette(0.32 + by * 1.3 + t * 0.03 + 0.1 * smoothstep(0.1, 0.0, sl)) * (0.35 + 0.9 * smoothstep(0.035, 0.0, sl));
-        h = 0.5 * sh + 0.15 * smoothstep(0.04, 0.0, sl);
-    }
-    for (int i = 0; i < 10; i++) {
-        float fi = float(i);
-        if (abs(fi - 4.5) < 0.6) continue;
-        vec2 oc = vec2(-0.85 + fi * 0.19 + 0.03 * sin(fi * 3.1), -0.41 + 0.07 * sin(fi * 2.7) + 0.02 * sin(t * 1.3 + fi));
-        float rad = 0.09 + 0.06 * fract(fi * 0.618);
-        vec2 p2 = (c - oc) / rad;
-        float rr = length(p2);
-        if (rr < 1.0) {
-            float sz = sqrt(1.0 - rr * rr);
-            vec2 sp = p2 / (0.4 + 0.6 * sz);             // the pattern wraps round the ball
-            float sl = seedOfLife(rot(t * 0.25 + fi) * sp * 2.2);
-            col = palette(fi * 0.17 + t * 0.05 + 0.15 * smoothstep(0.1, 0.0, sl)) * (0.3 + 0.95 * smoothstep(0.04, 0.0, sl));
-            h = sz * 0.9 + 0.12 * smoothstep(0.05, 0.0, sl);
-        }
-    }
-    vec4 st = starTetra(c, 0.055, t);
-    if (st.a >= 0.0) { col = st.rgb; h = st.a; }
-    for (int i = -1; i <= 1; i += 2) {
-        vec4 s2 = starTetra(c - vec2(float(i) * 0.31, -0.11 + 0.01 * float(i)), 0.03, t + float(i));
-        if (s2.a >= 0.0) { col = s2.rgb; h = s2.a; }
-    }
-    return vec4(col, h);
-}
-
-// ======== 3: the blacklight temple ========
-vec4 templeField(vec2 c, float t) {
-    vec3 orange = vec3(0.95, 0.28, 0.02), yellow = vec3(0.95, 0.6, 0.04), blue = vec3(0.03, 0.12, 0.9);
-    vec3 green = vec3(0.05, 0.85, 0.3), mag = vec3(0.85, 0.04, 0.5), red = vec3(0.7, 0.04, 0.02);
-    float hz = -0.12;
-    vec3 col;
-    float h;
-    if (c.y < hz) {
-        // A floor of nested diamonds, rushing towards you
-        float z = 0.18 / (hz - c.y);
-        vec2 ff = fract(vec2(c.x * z * 2.0, z * 2.0 + t * 0.7)) - 0.5;
-        float dia = abs(ff.x) + abs(ff.y);
-        float rings = fract(dia * 4.0);
-        col = mix(green, blue, step(0.5, rings));
-        h = 0.5 + 0.4 * (smoothstep(0.0, 0.25, rings) - smoothstep(0.75, 1.0, rings));
-        col *= 0.1 + 0.9 * smoothstep(0.0, 0.07, hz - c.y);
-    } else {
-        // Blue mesh walls; the ceiling a great orange mandala
-        vec2 wf = fract(rot(0.785) * (c * 15.0 + vec2(0.0, t * 0.25))) - 0.5;
-        float wm = max(abs(wf.x), abs(wf.y));
-        col = mix(blue * 0.6, green, smoothstep(0.4, 0.48, wm));
-        h = 0.4 + 0.3 * smoothstep(0.4, 0.5, wm);
-        vec2 mp = c - vec2(0.0, 0.42);
-        float mr = length(mp);
-        if (mr < 0.34) {
-            vec2 mk = mandalaFold(rot(t * 0.08) * mp, 16.0);
-            float pa = atan(mk.y, mk.x);
-            float petal = 0.5 + 0.5 * cos(pa * 32.0 + mr * 70.0 - t * 1.5);
-            float ringz = 0.5 + 0.5 * cos(mr * 90.0 - t * 2.0);
-            col = mix(mix(red, orange, petal), yellow, ringz * petal);
-            h = 0.4 + 0.3 * petal + 0.15 * ringz;
-            vec2 ep = (mp - vec2(0.0, -0.02)) / 0.05;
-            float lens = max(length(ep + vec2(0.0, 0.55)), length(ep - vec2(0.0, 0.55))) - 0.85;
-            if (lens < 0.0) { float ir = length(ep); col = mix(vec3(0.95), mix(blue, vec3(0.0), smoothstep(0.15, 0.1, ir)), smoothstep(0.35, 0.3, ir)); h = 0.7; }
-        }
-        col = mix(col, mag, smoothstep(0.015, 0.0, abs(mr - 0.34)));
-    }
-    // Arches with flame-striped pillars and an eye on each, marching towards you, far to near
-    float phase = fract(t * 0.2);
-    for (int i = 0; i < 4; i++) {
-        float z = (float(i) + phase) / 4.0;
-        float s = 0.12 + 1.5 * z * z;
-        float alpha = smoothstep(0.0, 0.2, z) * smoothstep(1.0, 0.86, z);
-        for (int sd = -1; sd <= 1; sd++) {
-            vec2 p = (c - vec2(float(sd) * 0.95 * s, hz - 0.3 * s)) / s;
-            if (p.y < 0.0) continue;
-            float arIn = archR((p - vec2(0.0, 0.55)) / 0.35);
-            float arOut = archR((p - vec2(0.0, 0.55)) / 0.5);
-            if (arOut < 1.0 && arIn > 1.0) {
-                float across = clamp((arOut - 0.7) / 0.3, 0.0, 1.0);          // 0 outer edge .. inner
-                float st = sin((p.x * 16.0 + 0.7 * sin(p.y * 18.0 + t * 1.6)) * 5.0);
-                vec3 ac = mix(orange, yellow, 0.5 + 0.5 * st);
-                ac = mix(ac, red, smoothstep(0.6, 1.0, st));
-                float ah = 0.6 + 0.35 * sin(3.14159 * (arIn - 1.0) / 0.43) + 0.08 * st;
-                for (int e = -1; e <= 1; e += 2) {
-                    vec2 ep = (p - vec2(float(e) * 0.43, 0.4)) / 0.1;
-                    float lens = max(length(ep + vec2(0.0, 0.55)), length(ep - vec2(0.0, 0.55))) - 0.85;
-                    if (lens < 0.0) {
-                        float ir = length(ep);
-                        ac = mix(vec3(0.95, 0.95, 0.85), mix(blue, vec3(0.0), smoothstep(0.14, 0.1, ir)), smoothstep(0.36, 0.32, ir));
-                        ah = 0.8;
-                    }
-                    ac = mix(ac, mag, smoothstep(0.08, 0.0, abs(lens)) * 0.8);
-                }
-                // trim round the opening: magenta and blue bands
-                float trim = smoothstep(1.0, 1.02, arIn) * smoothstep(1.12, 1.08, arIn);
-                ac = mix(ac, mix(mag, blue, step(1.06, arIn)), trim);
-                col = mix(col, ac, alpha);
-                h = mix(h, ah + 0.15 * trim, alpha);
-            } else if (arIn < 1.0 && sd == 0 && z > 0.5) {
-                float lv = log(max(arIn, 0.03)) * 3.0 + t * 0.9;
-                float fb = fract(lv);
-                vec3 tc = mix(mag, blue, 0.5 + 0.5 * sin(floor(lv) * 1.7)) * (0.55 + 0.45 * smoothstep(0.0, 0.3, fb));
-                tc = mix(tc, yellow, smoothstep(0.25, 0.0, arIn));
-                col = mix(col, tc, alpha * 0.9);
-                h = mix(h, 0.3 + 0.3 * sin(fb * 3.14159), alpha);
-            }
-        }
-    }
-    return vec4(col, h);
-}
-
-vec4 hyperField(float i, vec2 c, float t) {
-    if (i < 0.5) return netField(c, t);
-    if (i < 1.5) return domeField(c, t);
-    return templeField(c, t);
-}
-// One scene, melting, lit
-vec3 hyperScene(float i, vec2 c, float t) {
-    // Melting: everything flows and drips; the whole picture breathes and sways
-    vec2 m = vec2(fbm(c * 2.2 + vec2(t * 0.17, -t * 0.31)), fbm(c * 2.2 + vec2(4.3, 1.7) + t * 0.23)) - 0.5;
-    c += m * (0.05 + 0.03 * sin(t * 0.6));
-    c.y -= 0.03 * fbm(vec2(c.x * 7.0, t * 0.5));
-    c.x += 0.012 * sin(c.y * 16.0 + t * 2.6);
-    float eps = 0.0025;
-    vec4 f0 = hyperField(i, c, t);
-    float hx = hyperField(i, c + vec2(eps, 0.0), t).a;
-    float hy = hyperField(i, c + vec2(0.0, eps), t).a;
-    float bump = i < 0.5 ? 0.012 : (i < 1.5 ? 0.02 : 0.014);
-    vec3 col = relief(f0.rgb, f0.a, hx, hy, eps, bump, i < 1.5 ? 0.6 : 0.35);
-    // Blacklight: the temple glows
-    if (i > 1.5) col += f0.rgb * 0.2;
-    return col;
-}
-vec3 hyperspace(vec2 uv, float aspect, float t) {
-    vec2 c = (uv - 0.5) * vec2(aspect, 1.0);
-    // Turning, swaying, breathing, a lurch of zoom now and then
-    c = rot(0.18 * sin(t * 0.21) + 0.06 * sin(t * 0.83)) * c;
-    c *= 1.0 + 0.06 * sin(t * 1.7) + 0.03 * sin(t * 4.9) - 0.12 * pow(max(0.0, sin(t * 0.37)), 8.0);
-    vec3 col = hyperScene(uSceneA, c, t);
-    if (uSceneMix > 0.001 && uSceneB != uSceneA) {
-        float n = fbm(c * 3.0 + t * 0.3);
-        float w = smoothstep(n - 0.15, n + 0.15, uSceneMix * 1.4 - 0.2);
-        col = mix(col, hyperScene(uSceneB, c, t), w);
-    }
-    // Colours breathing round a little, turned up; a strobe; colour fringes at the edges
-    col = max(hueSpin(col, 0.1 * sin(t * 0.29)), 0.0);
-    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = max(mix(vec3(l), col, 1.35), 0.0);
-    col *= 1.15 * (0.88 + 0.12 * sin(t * 11.0)) * (1.0 + 0.35 * pow(max(0.0, sin(t * 2.4)), 14.0));
-    float vg = length((uv - 0.5) * vec2(aspect, 1.0));
-    return col * (1.0 - 0.35 * smoothstep(0.5, 1.0, vg));
-}
-
 vec3 sampleScene(vec2 uv) {
     vec3 c = tex(uv);
     if (uBlur > 0.001) {
@@ -567,8 +226,13 @@ void main() {
     }
 
     // DMT: through the burst into hyperspace; nothing of the world is left
-    if (uDmt > 0.001) col = mix(col, hyperspace(vUv, aspect, uDmtT), clamp(uDmt, 0.0, 1.0));
-    if (uDmtFlash > 0.001) col = mix(col, vec3(1.6, 3.2, 1.3), clamp(uDmtFlash, 0.0, 1.0) * 0.92);
+    if (uDmt > 0.001) col = mix(col, texture2D(tDmt, vUv).rgb, clamp(uDmt, 0.0, 1.0));
+    // the burst: rings of every colour tearing outwards, white at the heart
+    if (uDmtFlash > 0.001) {
+        float fr = length((vUv - 0.5) * vec2(aspect, 1.0));
+        vec3 fl = palette(fr * 2.5 - uTime * 2.2) * 2.6 * (0.6 + 0.4 * sin(fr * 60.0 - uTime * 30.0)) + 4.0 * exp(-fr * (6.0 - 5.0 * uDmtFlash));
+        col = mix(col, fl, clamp(uDmtFlash, 0.0, 1.0) * 0.92);
+    }
 
     // Trails: what you just saw lingers
     if (uHasPrev > 0.5 && uTrail > 0.001) col = mix(col, texture2D(tPrev, vUv).rgb, min(0.88, uTrail * 0.85));
@@ -641,11 +305,12 @@ export class DrugPostFX {
                 uKaleido: { value: 0 }, uFlash: { value: 0 }, uDark: { value: 0 }, uGrain: { value: 0 },
                 uFigureX: { value: 0 }, uFigureA: { value: 0 },
                 uDrift: { value: 0 }, uPattern: { value: 0 }, uEdges: { value: 0 }, uSnow: { value: 0 }, uGlow: { value: 0 }, uTakeover: { value: 0 },
-                uDmt: { value: 0 }, uDmtT: { value: 0 }, uDmtBreak: { value: 0 }, uDmtSmear: { value: 0 }, uDmtFlash: { value: 0 },
-                uSceneA: { value: 0 }, uSceneB: { value: 0 }, uSceneMix: { value: 0 }, uTracer: { value: 0 }
+                uDmt: { value: 0 }, tDmt: { value: null }, uDmtBreak: { value: 0 }, uDmtSmear: { value: 0 }, uDmtFlash: { value: 0 },
+                uTracer: { value: 0 }
             }
         });
         this._lastTime = null;
+        this.hyper = new DmtHyperspace({ maxPixels: opts.dmtPixels });   // DMT's hyperspace, its own passes
         this.blit = new THREE.ShaderMaterial({
             vertexShader: VERT,
             fragmentShader: BLIT_FRAG,
@@ -714,6 +379,7 @@ export class DrugPostFX {
         await at(this.out[0], this.quadScene, this.camera);
         this.quad.material = this.blit;
         await at(null, this.quadScene, this.camera);
+        await this.hyper.compileAsync(renderer, this.size.x, this.size.y);
         this.hasPrev = false;
     }
 
@@ -753,9 +419,12 @@ export class DrugPostFX {
         }
         this._ensureTargets(renderer);
         const prevTarget = renderer.getRenderTarget();
-        renderer.setRenderTarget(this.sceneRT);
-        renderer.render(scene, camera);
-        drawOverlay();
+        // (broken through on DMT nothing of the world shows: it isn't drawn)
+        if (!(state.dmt >= 0.999)) {
+            renderer.setRenderTarget(this.sceneRT);
+            renderer.render(scene, camera);
+            drawOverlay();
+        }
 
         const u = this.fx.uniforms;
         const out = this.out[this.cur], prev = this.out[1 - this.cur];
@@ -794,18 +463,11 @@ export class DrugPostFX {
         u.uGlow.value = state.glow || 0;
         u.uTakeover.value = Math.min(1, state.takeover || 0);
         u.uDmt.value = Math.min(1, state.dmt || 0);
-        u.uDmtT.value = state.dmtT || 0;
         u.uDmtBreak.value = Math.min(1.2, state.dmtBreak || 0);
         u.uDmtSmear.value = Math.min(1, state.dmtSmear || 0);
         u.uDmtFlash.value = Math.min(1, state.dmtFlash || 0);
-        // Which hyperspace scenes are showing (two only while one turns into the next)
-        const st = state.dmtT || 0;
-        let i = 0;
-        while (i + 1 < DMT_SCENES.length && st >= DMT_SCENES[i + 1]) i++;
-        const mix = i > 0 ? Math.min(1, (st - DMT_SCENES[i]) / 6) : 1;
-        u.uSceneA.value = mix < 1 ? i - 1 : i;
-        u.uSceneB.value = i;
-        u.uSceneMix.value = mix < 1 ? mix * mix * (3 - 2 * mix) : 0;
+        if (state.dmt > 0.001) u.tDmt.value = this.hyper.render(renderer, state.dmtT || 0, this.size.x, this.size.y);
+        else if (this.hyper.hasPrev) this.hyper.reset();
         this.quad.material = this.fx;
         renderer.setRenderTarget(out);
         renderer.render(this.quadScene, this.camera);
@@ -824,6 +486,7 @@ export class DrugPostFX {
         for (const rt of this.out) if (rt) rt.dispose();
         this.fx.dispose();
         this.blit.dispose();
+        this.hyper.dispose();
     }
 }
 

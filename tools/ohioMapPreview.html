@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ohio map preview</title>
+<style>body{margin:0;background:#222;color:#eee;font:13px system-ui}canvas{display:block}#info{position:fixed;left:8px;top:8px;background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px}</style></head>
+<body><canvas id="c"></canvas><div id="info"></div>
+<script type="module">
+// The Maps app's Ohio map (js/game/ohioMap.js) on its own: ?x=&z=&scale=&theme=map|mini. Drag to pan, wheel to zoom.
+import { OhioMap } from '../js/game/ohioMap.js';
+const q = new URLSearchParams(location.search);
+const view = { x: +(q.get('x') ?? -120), z: +(q.get('z') ?? 64), scale: +(q.get('scale') ?? 0.09), rot: 0 };
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+const map = await new OhioMap('../ohiomap/').init();
+let tilesIn = 0;
+const draw = () => {
+    c.width = innerWidth; c.height = innerHeight;
+    map.draw(ctx, c.width, c.height, view, { theme: q.get('theme') || 'map', player: { x: -120, z: 64, yaw: Math.PI } });
+    document.getElementById('info').textContent = `x ${view.x.toFixed(0)} z ${view.z.toFixed(0)} scale ${view.scale.toPrecision(3)} · ${map.streetNear(view.x, view.z, 80) || ''}`;
+};
+let queued = false;
+map.onTile = () => { tilesIn++; if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
+window.__OHIOMAP__ = { map, view, draw, tilesIn: () => tilesIn };
+addEventListener('resize', draw);
+let drag = null;
+c.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; });
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', (e) => { if (!drag) return; view.x -= (e.clientX - drag[0]) / view.scale; view.z -= (e.clientY - drag[1]) / view.scale; drag = [e.clientX, e.clientY]; draw(); });
+c.addEventListener('wheel', (e) => { view.scale *= e.deltaY < 0 ? 1.25 : 0.8; draw(); });
+draw();
+</script></body></html>

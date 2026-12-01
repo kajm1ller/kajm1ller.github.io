@@ -46,9 +46,9 @@ export const MAP_PART_DEFAULTS = Object.freeze({
     offset: Object.freeze({ x: -2324.73, y: 0.0, z: -748.02 }),
     tileSize: 400,
     trees: true,
-    // part0594 .. part0620 are the flat TERRAIN_DEFAULT ground strips
-    terrainFirst: 594,
-    terrainLast: 620
+    // part0704 .. part0730 are the flat TERRAIN_DEFAULT ground strips
+    terrainFirst: 704,
+    terrainLast: 730
 });
 
 /** Road markings and '_1' overlays sit 12 mm up so they don't fight the asphalt (terrain and '_0' surfaces stay flush). */
@@ -349,8 +349,12 @@ export function parseMapPart(text, opts = {}) {
 export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corners, triangleSlots, triangleObj, objGroup, blocks, blockObj) {
     const H = (x, z) => terrain.heightAt(x, z);
     const fine = terrain.levels[terrain.levels.length - 1];   // (a one-level terrain counts as all town)
-    const inFine = (x, z) => !!fine && x > fine.x0 && z > fine.z0 && x < fine.x0 + fine.nx * fine.cell && z < fine.z0 + fine.nz * fine.cell;
+    // (outside the coarse box, Toledo and the rest of Ohio, is drawn at the town's detail too: terrain.js coarseBox)
+    const OB = terrain.plInfo ? (terrain.plInfo() || {}).outer : null;
+    const inFine = (x, z) => (!!fine && x > fine.x0 && z > fine.z0 && x < fine.x0 + fine.nx * fine.cell && z < fine.z0 + fine.nz * fine.cell)
+        || (!!OB && (x < OB.x0 || x > OB.x1 || z < OB.z0 || z > OB.z1));
     const drapeObj = objGroup.map((g) => isTerrain || DRAPE_GROUPS.has(g));
+    const waterObj = objGroup.map((g) => g === 'Water' || g === 'Waterway');
     const triCount0 = triangleSlots.length;
     const nV0 = positions.length / 3;
     const origY = new Float64Array(nV0);
@@ -364,14 +368,19 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
     const midY0 = [];               // flat heights of the corners made by splitting (index v - nV0)
     const yFlat = (v) => (v < nV0 ? origY[v] : midY0[v - nV0]);
 
-    // 1. Rigid objects: onto the lowest ground under their base (the vertices within 0.3 m of their lowest point)
+    // 1. Rigid objects (buildings, benches...): at the HIGHEST ground under their base (the vertices within 0.3 m of their
+    // lowest point), so no part of one is buried on a slope, with those base vertices each brought down to the ground
+    // under it: the walls reach down to the ground on the low side (a foundation), stay plumb, and the roof stays flat.
+    // (Set on the lowest ground, as it was, a building on a slope sank into the hill on its high side.) Objects raised by
+    // design (their lowest point well off the flat ground: signs, canopies) stay rigid.
     const objMinY = new Float64Array(objGroup.length).fill(Infinity);
     for (let t = 0; t < triCount0; t++) {
         const o = triangleObj[t];
         if (drapeObj[o]) continue;
         for (let c = 0; c < 3; c++) { const v = corners[t * 9 + c * 3]; if (v >= 0 && v < nV0 && origY[v] < objMinY[o]) objMinY[o] = origY[v]; }
     }
-    const objShift = new Float64Array(objGroup.length).fill(Infinity);
+    const objShift = new Float64Array(objGroup.length).fill(-Infinity), objLow = new Float64Array(objGroup.length).fill(Infinity);
+    const baseV = new Uint8Array(nV0);
     for (let t = 0; t < triCount0; t++) {
         const o = triangleObj[t];
         if (drapeObj[o]) continue;
@@ -379,10 +388,12 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
             const v = corners[t * 9 + c * 3];
             if (v < 0 || v >= nV0 || origY[v] > objMinY[o] + 0.3) continue;
             const g = G(v);
-            if (g < objShift[o]) objShift[o] = g;
+            if (g > objShift[o]) objShift[o] = g;
+            if (g < objLow[o]) objLow[o] = g;
+            if (objMinY[o] < 0.5) baseV[v] = 1;
         }
     }
-    for (let o = 0; o < objShift.length; o++) if (!Number.isFinite(objShift[o])) objShift[o] = 0;
+    for (let o = 0; o < objShift.length; o++) if (!Number.isFinite(objShift[o])) { objShift[o] = 0; objLow[o] = 0; }
 
     // 2. Draped objects: split their triangles where the ground bends
     const edgeMid = new Map();
@@ -478,12 +489,15 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
         const V = [c[0], c[3], c[6]], T = [c[1], c[4], c[7]], N = [c[2], c[5], c[8]];
         let polys = [[0, 1, 2].map((k) => ({ x: positions[V[k] * 3], z: positions[V[k] * 3 + 2], w: [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0] }))];
         if (FB) for (const [kind, val] of [[0, FB.x0], [0, FB.x1], [1, FB.z0], [1, FB.z1]]) polys = polys.flatMap((q) => cutAt(q, kind, val));
+        const OBX = PLI && PLI.outer;
+        if (OBX) for (const [kind, val] of [[0, OBX.x0], [0, OBX.x1], [1, OBX.z0], [1, OBX.z1]]) polys = polys.flatMap((q) => cutAt(q, kind, val));
         const pieces = [];
         for (const q of polys) {
             let cx = 0, cz = 0;
             for (const P of q) { cx += P.x; cz += P.z; }
             cx /= q.length; cz /= q.length;
-            const step = FB && cx > FB.x0 && cx < FB.x1 && cz > FB.z0 && cz < FB.z1 ? FB.s : sC;
+            const step = FB && cx > FB.x0 && cx < FB.x1 && cz > FB.z0 && cz < FB.z1 ? FB.s
+                : OBX && (cx < OBX.x0 || cx > OBX.x1 || cz < OBX.z0 || cz > OBX.z1) ? OBX.s : sC;
             let ps = [q];
             for (const kind of [0, 1, 2]) ps = ps.flatMap((r) => cutFamily(r, kind, step));
             for (const r of ps) pieces.push(r);
@@ -566,7 +580,11 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
                 done[v] = 1;
                 const by = drape && hasBridges ? bridgeY(v, o) : null;
                 if (by !== null) onDeck[v] = 1;
-                positions[v * 3 + 1] = by !== null ? by : yFlat(v) + (drape ? G(v) : objShift[o]);
+                // (OSM2World sinks a river's channel 1 m into its flat ground; the lidar already has the river at its water
+                // level, so it would sit under the ground: water and its banks lie on the ground, which they win)
+                positions[v * 3 + 1] = by !== null ? by : drape ? (waterObj[o] ? Math.max(0, yFlat(v)) : yFlat(v)) + G(v)
+                    : v < nV0 && baseV[v] ? G(v) + yFlat(v) - objMinY[o]   // (a base vertex: down to the ground under it)
+                        : yFlat(v) + objShift[o];
             }
             // a draped surface facing up takes the slope's normal (lit as the ground lies; not up on a deck)
             if (drape && !onDeck[v]) {
@@ -590,7 +608,8 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
     for (let b = 0; b < blockObj.length; b++) {
         const o = blockObj[b];
         const dy = drapeObj[o] ? H((blocks[b * 6] + blocks[b * 6 + 3]) / 2, (blocks[b * 6 + 2] + blocks[b * 6 + 5]) / 2) : objShift[o];
-        blocks[b * 6 + 1] += dy;
+        // (a rigid object's collider reaches down to the lowest ground under it: its foundation)
+        blocks[b * 6 + 1] += drapeObj[o] ? dy : Math.min(objLow[o], dy);
         blocks[b * 6 + 4] += dy;
     }
 }
@@ -612,7 +631,7 @@ export function terrainKey(t) {
     if (!t || !t.levels || !t.levels.length) return 'flat';
     const m = t.meta || {};
     const pl = t.plInfo ? t.plInfo() : null;
-    return `${m.fetched || '?'}|${t.levels.map((l) => `${l.nx}x${l.nz}@${l.cell}`).join(',')}|x${t.exaggeration || 1}|pl${pl && pl.fine ? pl.fine.s : '-'}/${pl ? pl.coarse.s : '-'}|b${(t.bridgeData || []).length}`;
+    return `${m.fetched || '?'}|${t.levels.map((l) => `${l.nx}x${l.nz}@${l.cell}`).join(',')}|x${t.exaggeration || 1}|pl${pl && pl.fine ? pl.fine.s : '-'}/${pl ? pl.coarse.s : '-'}${pl && pl.outer ? '/o' + pl.outer.s : ''}|b${(t.bridgeData || []).length}`;
 }
 const pad = (n, a) => (n + a - 1) & ~(a - 1);
 

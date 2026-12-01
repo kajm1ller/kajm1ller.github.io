@@ -535,6 +535,15 @@ function createPlantMaterial(uniforms, map) {
     return material;
 }
 
+/** A tile's vertex positions in the world (offset by its position when it has one; doubles, precise far out). */
+function worldPositions(tile, a) {
+    const o = tile.position;
+    if (!o.x && !o.y && !o.z) return a;
+    const w = new Float64Array(a.length);
+    for (let i = 0; i < a.length; i += 3) { w[i] = a[i] + o.x; w[i + 1] = a[i + 1] + o.y; w[i + 2] = a[i + 2] + o.z; }
+    return w;
+}
+
 export class GrassSystem {
     /**
      * @param {THREE.Mesh[]} mapTiles AnothermapoLoader tile meshes (CPU geometry is read to build the mask)
@@ -550,12 +559,13 @@ export class GrassSystem {
             maskSize: 210, refreshDistance: 22
         } : {};
         this.opts = Object.assign({}, DEFAULTS, lowDefaults, options);
-        this.tiles = (mapTiles || []).filter((m) => m && m.isMesh && m.geometry && !m.userData.isTerrainTile && Array.isArray(m.material));
+        // (the loader's own list, read at each rebuild: streamed map cells (mapStream.js) come and go in it)
+        this._src = mapTiles || [];
         // The ground the grass stands on: the drawn terrain sheets + grassy map surfaces, rasterised round the camera
         // (heights for the shader, so blades sit on the hills). options.ground (terrain.js) fills any gap and sets what
         // counts as "above the ground" for roofs.
         this.ground = options.ground || null;
-        this.groundTiles = (mapTiles || []).filter((m) => m && m.isMesh && m.geometry);
+
         this._groundCache = new Map();
         this._blockerCache = new Map();  // tile uuid -> Float32Array of blocker triangles (x0,z0,x1,z1,x2,z2)
         this._prefetchQueue = [];
@@ -583,6 +593,7 @@ export class GrassSystem {
         // Extra rectangles where nothing grows (buildings the game adds itself)
         this.blockRects = [];
         this._extraTris = new Map();     // EXTRA_CELL cell -> blocker triangles (kerbs, sidewalks)
+        this._blockerSets = new Map();   // key -> blocker triangles that come and go (Ohio's sidewalk chunks)
         this.maskOrigin = new THREE.Vector2(Infinity, Infinity);
         this.maskCentre = new THREE.Vector2(Infinity, Infinity);
 
@@ -592,6 +603,9 @@ export class GrassSystem {
         this.carSizeU = { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) };
         // Ground cover window (vegetation.js cover): a class per cover cell, aligned to the cover's grid
         this.cover = options.cover || null;
+        this.coverAt = options.coverAt || null;   // (x, z) -> cover bits outside the cover's grid (Ohio), -1 unknown
+        this.groundReady = options.groundReady || null;   // (x, z) -> the terrain's here (terrain.js groundReadyAt)
+        this._stale = false; this._srcLen = -1; this._staleAt = 0;
         const cell = this.cover ? this.cover.cell : 4;
         this.classTexels = Math.ceil(o.maskSize / cell) + 2;
         this.classData = new Uint8Array(this.classTexels * this.classTexels).fill(2);
@@ -683,12 +697,32 @@ export class GrassSystem {
     }
 
     /** Collect the triangles of one map tile that clear grass, as flat XZ triples */
+    /** Map tiles with materials (what blocks or grows grass). */
+    get tiles() { return this._src.filter((m) => m && m.isMesh && m.geometry && !m.userData.isTerrainTile && Array.isArray(m.material)); }
+    /** Every tile the ground's drawn by. */
+    get groundTiles() { return this._src.filter((m) => m && m.isMesh && m.geometry); }
+
+    /** A tile's bounds in the world (streamed tiles keep their vertices round their own position: renderAnchor.js). */
+    _bounds(tile) {
+        const bb = tile.geometry.boundingBox;
+        if (!bb) return null;
+        const o = tile.position;
+        return { minX: bb.min.x + o.x, maxX: bb.max.x + o.x, minZ: bb.min.z + o.z, maxZ: bb.max.z + o.z };
+    }
+
+    /** Drops the cached triangles of tiles no longer in the loader's list (streamed out). */
+    _pruneCaches() {
+        if (this._blockerCache.size + this._groundCache.size < 3000) return;
+        const live = new Set(this._src.map((m) => m && m.uuid));
+        for (const c of [this._blockerCache, this._groundCache]) for (const k of c.keys()) if (!live.has(k)) c.delete(k);
+    }
+
     _extractBlockers(tile) {
         const geometry = tile.geometry;
         const pos = geometry.getAttribute('position');
         const index = geometry.index;
         if (!pos || !index) return new Float32Array(0);
-        const p = pos.array;
+        const p = worldPositions(tile, pos.array);
         const idx = index.array;
         const groups = geometry.groups.length ? geometry.groups : [{ start: 0, count: idx.length, materialIndex: 0 }];
         const out = [];
@@ -731,7 +765,7 @@ export class GrassSystem {
         const geometry = tile.geometry, pos = geometry.getAttribute('position'), index = geometry.index;
         const list = [];
         if (pos && index) {
-            const p = pos.array, idx = index.array, G = this.ground || (() => 0);
+            const p = worldPositions(tile, pos.array), idx = index.array, G = this.ground || (() => 0);
             const groups = geometry.groups.length ? geometry.groups : [{ start: 0, count: idx.length, materialIndex: 0 }];
             const terrain = !!tile.userData.isTerrainTile;
             for (const group of groups) {
@@ -758,8 +792,8 @@ export class GrassSystem {
         const res = HEIGHT_RES, n = this.heightTexels, size = n * res, H = this.heightF;
         H.fill(-1e9);
         for (const tile of this.groundTiles) {
-            const bb = tile.geometry.boundingBox;
-            if (!bb || bb.max.x < ox || bb.min.x > ox + size || bb.max.z < oz || bb.min.z > oz + size) continue;
+            const bb = this._bounds(tile);
+            if (!bb || bb.maxX < ox || bb.minX > ox + size || bb.maxZ < oz || bb.minZ > oz + size) continue;
             const t = this._groundFor(tile);
             for (let i = 0; i < t.length; i += 9) {
                 const x0 = t[i], y0 = t[i + 1], z0 = t[i + 2], x1 = t[i + 3], y1 = t[i + 4], z1 = t[i + 5], x2 = t[i + 6], y2 = t[i + 7], z2 = t[i + 8];
@@ -817,9 +851,9 @@ export class GrassSystem {
     _tilesOverlapping(minX, minZ, maxX, maxZ) {
         const out = [];
         for (const tile of this.tiles) {
-            const bb = tile.geometry.boundingBox;
+            const bb = this._bounds(tile);
             if (!bb) continue;
-            if (bb.max.x < minX || bb.min.x > maxX || bb.max.z < minZ || bb.min.z > maxZ) continue;
+            if (bb.maxX < minX || bb.minX > maxX || bb.maxZ < minZ || bb.minZ > maxZ) continue;
             out.push(tile);
         }
         return out;
@@ -828,6 +862,7 @@ export class GrassSystem {
     /** Rebuild the mask window centred on (cx, cz) */
     _rebuildMask(cx, cz) {
         const t0 = performance.now();
+        this._pruneCaches();
         const o = this.opts;
         const res = o.maskResolution;
         const n = this.maskTexels;
@@ -841,6 +876,7 @@ export class GrassSystem {
         const tiles = this._tilesOverlapping(ox, oz, maxX, maxZ);
         const lists = tiles.map((t) => this._blockersFor(t));
         if (this._insideTris) lists.push(this._insideTris);
+        for (const tris of this._blockerSets.values()) lists.push(tris);
         for (const [k, tris] of this._extraTris) {
             const cx = Math.floor(k / 100003), cz = k - cx * 100003 - 50000;
             const E = EXTRA_CELL;
@@ -892,13 +928,16 @@ export class GrassSystem {
         }
 
         if (this.cover) {
-            const cv = this.cover, cs = cv.cell, m = this.classTexels;
+            const cv = this.cover, cs = cv.cell, m = this.classTexels, far = this.coverAt;
             const ci0 = Math.floor((ox - cv.x0) / cs) - 1, cj0 = Math.floor((oz - cv.z0) / cs) - 1;
             for (let j = 0; j < m; j++) {
                 const J = cj0 + j;
                 for (let i = 0; i < m; i++) {
                     const I = ci0 + i;
-                    this.classData[j * m + i] = I < 0 || J < 0 || I >= cv.w || J >= cv.h ? 2 : cv.data[J * cv.w + I];
+                    let c = 2;
+                    if (!(I < 0 || J < 0 || I >= cv.w || J >= cv.h)) c = cv.data[J * cv.w + I];
+                    else if (far) { const v = far(cv.x0 + (I + 0.5) * cs, cv.z0 + (J + 0.5) * cs); if (v >= 0) c = v & 15; }   // (out in Ohio: ohioNature.js)
+                    this.classData[j * m + i] = c;
                 }
             }
             this.classOrigin.set(cv.x0 + ci0 * cs, cv.z0 + cj0 * cs);
@@ -909,6 +948,8 @@ export class GrassSystem {
         this.maskTexture.needsUpdate = true;
         // (the height window shares the mask's origin and size: the shader reads both with one uv)
         if (this.ground) this._rebuildHeights(ox, oz);
+        this._srcLen = this._src.length;
+        this._stale = !!(this.groundReady && !(this.groundReady(cx, cz) && this.groundReady(ox, oz) && this.groundReady(maxX, maxZ)));
         this.lastRebuildMs = performance.now() - t0;
         this.rebuilds++;
 
@@ -938,6 +979,12 @@ export class GrassSystem {
         this.maskCentre.set(Infinity, Infinity);
     }
 
+    /** Blocker triangles (as addBlockerTriangles) under `key`, replacing its last; null takes them away. */
+    setBlockerSet(key, tris) {
+        if (tris && tris.length) this._blockerSets.set(key, tris); else this._blockerSets.delete(key);
+        this.maskCentre.set(Infinity, Infinity);
+    }
+
     /** The footprint of the building you've gone into (flat triangles as addBlockerTriangles, or null): no grass through its floors. */
     setInsideBlock(tris) {
         this._insideTris = tris;
@@ -963,7 +1010,11 @@ export class GrassSystem {
 
         const dx = cameraPosition.x - this.maskCentre.x;
         const dz = cameraPosition.z - this.maskCentre.y;
-        if (!(dx * dx + dz * dz < o.refreshDistance * o.refreshDistance)) {
+        // (out in Ohio the map's tiles and the ground stream in after the window was made: built again, at most each second)
+        const now = performance.now();
+        const changed = (this._stale || this._src.length !== this._srcLen) && now - this._staleAt > 1000;
+        if (!(dx * dx + dz * dz < o.refreshDistance * o.refreshDistance) || changed) {
+            this._staleAt = now;
             this._rebuildMask(cameraPosition.x, cameraPosition.z);
         } else if (this._prefetchQueue.length > 0) {
             this._blockersFor(this._prefetchQueue.pop());

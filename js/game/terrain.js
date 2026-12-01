@@ -14,6 +14,13 @@
  *   terrain.normalAt(x, z, out)   unit up-facing normal {x, y, z}
  *   terrain.slopeAt(x, z)         grade (rise / run)
  * No three.js; tested in test/unit/terrain.test.js.
+ *
+ * The rest of Ohio comes in 16 km tiles (terrain/ohio/<tx>_<tz>.bin, tools/buildOhioTerrain.mjs) outside the base
+ * levels' box: attachTiles(index, get) with a synchronous get(key) -> bytes | null (server.js reads the file; the page
+ * and the map workers fetch ahead with attachTileUrl / ensureTiles). Each tile's drawn grid (PL_COARSE) is worked out
+ * from its own samples (with an overlap past its edge, so neighbours agree along it) and, on the base box's edge, from
+ * the base's own grid, so the two meet without a crack and Bowling Green / Toledo stay exactly as they were. Where a
+ * tile isn't here (yet), the ground is the base's nearest edge.
  */
 
 export const TERRAIN_DATUM = 206;          // m above sea level that is game y = 0 (about the town's median)
@@ -29,12 +36,16 @@ export const PL_FINE = 16, PL_COARSE = 64;
 // A bridge's approach: the deck's ends sit on the embankment tops (full-detail lidar); the drawn grid smooths those
 // away, so past each end the road ramps down at this grade (retaining walls each side) until it meets the drawn ground
 const BRIDGE_GRADE = 0.05, BRIDGE_RAMP_MAX = 90;
+// A long deck stays this far above the ground under it (where the ground rises mid-span), eased in over EASE m
+const DECK_CLEAR = 1.2, EASE = 30;
 
 /**
  * Packs levels ({ x0, z0, cell, nx, nz, heights: Float32Array of metres }) into the terrain.bin format:
  * u32 magic, u32 header length, header JSON (padded to 4 bytes), then each level's Uint16 cm above TERRAIN_BASE.
  */
 export function encodeTerrain(levels, meta = {}) {
+    // (meta.base: another base for the stored centimetres: Ohio's tiles go below TERRAIN_BASE, down to the Ohio River)
+    const base = meta.base !== undefined ? meta.base : TERRAIN_BASE;
     const head = {
         version: 1, datum: TERRAIN_DATUM, base: TERRAIN_BASE, scale: 0.01, ...meta,
         levels: levels.map((l) => ({ x0: l.x0, z0: l.z0, cell: l.cell, nx: l.nx, nz: l.nz }))
@@ -51,7 +62,7 @@ export function encodeTerrain(levels, meta = {}) {
     let off = 8 + jsonBytes.length;
     for (const l of levels) {
         for (let i = 0; i < l.nx * l.nz; i++) {
-            const v = Math.round((l.heights[i] - TERRAIN_BASE) * 100);
+            const v = Math.round((l.heights[i] - base) * 100);
             dv.setUint16(off + i * 2, Math.max(0, Math.min(65535, Number.isFinite(v) ? v : 0)), true);
         }
         off += l.nx * l.nz * 2 + ((l.nx * l.nz * 2) % 4);
@@ -65,6 +76,11 @@ export class Terrain {
         this.levels = levels;
         this.meta = meta;
         this.exaggeration = 1;
+        // Where the PL_COARSE grid still applies (terrain.bin's header: Bowling Green's own map, all loaded up front, its
+        // farmland on the 64 m grid it was baked on). Everywhere outside it (Toledo, the corridor, the rest of Ohio) the
+        // ground is drawn on the PL_FINE grid, the lidar's own 16 m, from the base level or the tiles. Without one (a
+        // synthetic terrain): the coarse grid over the base, tiles outside it.
+        this.coarseBox = meta.coarseBox || null;
     }
 
     /** From the terrain.bin bytes. */
@@ -87,7 +103,7 @@ export class Terrain {
         t.exaggeration = exaggeration;
         // (a coarser grid for phones: fewer cuts in the map's ground, so far less geometry; the coarse step a multiple of the fine)
         if (pl && pl[0] > 0 && pl[1] >= pl[0] && pl[1] % pl[0] === 0) t.plSteps = [pl[0], pl[1]];
-        t.bridgeData = head.bridges || [];
+        t.bridgeData = (head.bridges || []).concat(head.bridgesMore || []);   // (BG's, then Toledo's / the corridor's)
         return t;
     }
 
@@ -113,8 +129,156 @@ export class Terrain {
     heightAt(x, z) {
         if (!this.levels.length) return 0;
         const P = this._pl || this._buildPL();
-        const F = P.fine;
-        return plEval(F && x >= F.x0 && x <= F.x1 && z >= F.z0 && z <= F.z1 ? F : P.coarse, x, z);
+        const F = P.fine, C = P.coarse;
+        if (F && x >= F.x0 && x <= F.x1 && z >= F.z0 && z <= F.z1) return plEval(F, x, z);
+        if (this._outside(x, z)) {
+            const g = this._tilePL(x, z);
+            if (g) return plEval(g, x, z);
+        }
+        return plEval(C, x, z);
+    }
+
+    /** Whether (x, z) is drawn on the outer grid (tiles / PL_FINE), not the base's coarse one. */
+    _outside(x, z) {
+        const B = this.coarseBox;
+        if (B) return x < B.x0 || x > B.x1 || z < B.z0 || z > B.z1;
+        if (!this._tiles) return false;
+        const C = (this._pl || this._buildPL()).coarse;
+        return x < C.x0 || x > C.x1 || z < C.z0 || z > C.z1;
+    }
+
+    // ---- the rest of Ohio, in tiles -------------------------------------------------------------------------------
+
+    /**
+     * index: terrain/ohio/index.json ({ size, cell, overlap, tiles: [keys] }); get(key): the tile's bytes now, or null.
+     * maxTiles: how many decoded tiles to keep (each ~4 MB).
+     */
+    attachTiles(index, get, maxTiles = 24) {
+        this._tiles = { size: index.size, have: new Set(index.tiles), get, levels: new Map(), max: maxTiles, stamp: 0, version: 0 };
+        this._outerPL = null;   // (grids made before the tiles came from the base alone)
+        this._tileIndex = index;
+        return this;
+    }
+
+    /** Page / worker: the index and tiles from a URL (fetched by ensureTiles; heightAt reads what's here). */
+    async attachTileUrl(baseUrl, maxTiles = 24) {
+        const index = await fetch(baseUrl + 'index.json').then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+        const bytes = new Map();
+        this._tileFetch = { baseUrl, bytes, pending: new Map() };
+        return this.attachTiles(index, (k) => bytes.get(k) || null, maxTiles);
+    }
+
+    /** Fetches the tiles over a box that aren't here (page / worker). Resolves when they are. */
+    ensureTiles(x0, z0, x1, z1) {
+        const T = this._tiles, F = this._tileFetch;
+        if (!T || !F) return Promise.resolve();
+        const want = [];
+        for (let tx = Math.floor(x0 / T.size); tx <= Math.floor(x1 / T.size); tx++) for (let tz = Math.floor(z0 / T.size); tz <= Math.floor(z1 / T.size); tz++) {
+            const k = tx + '_' + tz;
+            if (!T.have.has(k) || F.bytes.has(k)) continue;
+            let p = F.pending.get(k);
+            if (!p) {
+                p = fetch(F.baseUrl + k + '.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => { if (b) F.bytes.set(k, new Uint8Array(b)); })
+                    .catch(() => {}).finally(() => F.pending.delete(k));
+                F.pending.set(k, p);
+            }
+            want.push(p);
+        }
+        // (the bytes of tiles far from this box go once there are more than the decoded cache holds)
+        if (F.bytes.size > T.max) {
+            const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+            const far = [...F.bytes.keys()].map((k) => { const [a, b] = k.split('_').map(Number); return [k, Math.hypot((a + 0.5) * T.size - cx, (b + 0.5) * T.size - cz)]; })
+                .sort((a, b) => b[1] - a[1]);
+            for (const [k] of far.slice(0, F.bytes.size - T.max)) { F.bytes.delete(k); T.levels.delete(k); if (this._outerPL) this._outerPL.delete(k); }
+        }
+        return Promise.all(want).then(() => { this._takeTileBridges(); });
+    }
+
+    /** Whether the ground at (x, z) is known (inside the base, or its tile is here). */
+    groundReadyAt(x, z) {
+        if (!this.levels.length) return true;
+        if (!this._outside(x, z)) return true;
+        return !!this._tilePL(x, z);
+    }
+
+    _tileLevel(k) {
+        const T = this._tiles;
+        let L = T.levels.get(k);
+        if (L) { L.used = ++T.stamp; return L; }
+        if (!T.have.has(k)) return null;
+        const bytes = T.get(k);
+        if (!bytes) return null;
+        const dt = Terrain.decode(bytes, { exaggeration: this.exaggeration });
+        L = dt.levels[0];
+        L.used = ++T.stamp;
+        T.levels.set(k, L);
+        T.version++;
+        // its bridges, made once all the tiles they touch are here (_takeTileBridges)
+        if (dt.bridgeData.length) {
+            if (!this._pendingBridges) this._pendingBridges = new Map();
+            const S = T.size;
+            for (const b of dt.bridgeData) {
+                if (b.i === undefined || (this._bridgeIds && this._bridgeIds.has(b.i)) || this._pendingBridges.has(b.i)) continue;
+                const keys = new Set();
+                for (let i = 0; i < b.p.length; i += 2) {
+                    const px = b.p[i] / 10, pz = b.p[i + 1] / 10;
+                    // (100 m round each point: the embankment tops and ramps past the ends)
+                    for (const [dx, dz] of [[0, 0], [100, 0], [-100, 0], [0, 100], [0, -100]]) {
+                        const kk = Math.floor((px + dx) / S) + '_' + Math.floor((pz + dz) / S);
+                        if (T.have.has(kk)) keys.add(kk);
+                    }
+                }
+                this._pendingBridges.set(b.i, { data: b, keys: [...keys] });
+            }
+        }
+        if (T.levels.size > T.max) {
+            let oldK = null, oldU = Infinity;
+            for (const [kk, v] of T.levels) if (v.used < oldU) { oldU = v.used; oldK = kk; }
+            T.levels.delete(oldK);
+            if (this._outerPL) this._outerPL.delete(oldK);
+        }
+        return L;
+    }
+
+    /**
+     * The outer drawn grid over the 16 km square (x, z) is in (TILE size; null when its ground isn't here). Its nodes:
+     * on or in the coarse box, the coarse grid's surface (so the two meet exactly); in the base level's data, the base
+     * (Toledo, the corridor); else the Ohio tile's.
+     */
+    _tilePL(x, z) {
+        const S = this._tiles ? this._tiles.size : 16000;
+        const tx = Math.floor(x / S), tz = Math.floor(z / S), k = tx + '_' + tz;
+        const cache = this._outerPL || (this._outerPL = new Map());
+        let g = cache.get(k);
+        if (g) { g.used = ++this._outerStamp || (this._outerStamp = 1); return g; }
+        const P = this._pl || this._buildPL(), C = P.coarse, L0 = this.levels[0];
+        const B = this.coarseBox || C;
+        const s = this.coarseBox ? (this.plSteps ? this.plSteps[0] : PL_FINE) : C.s;
+        const x0 = tx * S, z0 = tz * S, n = Math.round(S / s) + 1;
+        // (half a sample in: the base level's bilinear is exact there)
+        const inL0 = (px, pz) => !!this.coarseBox && px >= L0.x0 + L0.cell / 2 && px <= L0.x0 + (L0.nx - 0.5) * L0.cell && pz >= L0.z0 + L0.cell / 2 && pz <= L0.z0 + (L0.nz - 0.5) * L0.cell;
+        let L = null;
+        if (!(inL0(x0, z0) && inL0(x0 + S, z0 + S))) {
+            L = this._tiles ? this._tileLevel(k) : null;
+            // its tile exists but isn't here yet: not known (with no tile for it, or no tiles at all: the base, clamped)
+            if (!L && (this._tiles ? this._tiles.have.has(k) || !this.coarseBox : !this.coarseBox)) return null;
+        }
+        const v = new Float32Array(n * n);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+            const nx = x0 + i * s, nz = z0 + j * s;
+            v[j * n + i] = nx >= B.x0 && nx <= B.x1 && nz >= B.z0 && nz <= B.z1 ? plEval(C, nx, nz)
+                : inL0(nx, nz) || !L ? this._sample(L0, nx, nz) : this._sample(L, nx, nz);
+        }
+        g = { x0, z0, x1: x0 + S, z1: z0 + S, s, nx: n, nz: n, v, used: ++this._outerStamp || (this._outerStamp = 1) };
+        cache.set(k, g);
+        // (each is 4 MB at 16 m: a few round you)
+        const max = this._tiles ? this._tiles.max : 8;
+        if (cache.size > max) {
+            let oldK = null, oldU = Infinity;
+            for (const [kk, gg] of cache) if (gg.used < oldU) { oldU = gg.used; oldK = kk; }
+            cache.delete(oldK);
+        }
+        return g;
     }
 
     /**
@@ -123,9 +287,24 @@ export class Terrain {
      * [{ kind, w, layer, name, x: [], z: [], s: [] (distance along), y0, y1, len }]
      */
     get bridges() {
-        if (this._bridges) return this._bridges;
+        if (!this._bridges) {
+            this._bridges = [];
+            this._bridgeGrid = new Map();
+            this._bridgeIds = new Set();
+            this._addBridges(this.bridgeData || []);
+        }
+        return this._bridges;
+    }
+
+    /**
+     * Makes bridges from their data ({ i?, k, w, l, n, p, u? }) and adds them (once each, by id): each end on the top of
+     * its embankment, the deck straight between, ramps past each end. Returns the ones added (and tells onBridges).
+     */
+    _addBridges(list) {
+        if (!this._bridges) { this._bridges = []; this._bridgeGrid = new Map(); this._bridgeIds = new Set(); }
         const out = [];
-        for (const b of this.bridgeData || []) {
+        for (const b of list) {
+            if (b.i !== undefined) { if (this._bridgeIds.has(b.i)) continue; this._bridgeIds.add(b.i); }
             const x = [], z = [], s = [0];
             for (let i = 0; i < b.p.length; i += 2) { x.push(b.p[i] / 10); z.push(b.p[i + 1] / 10); }
             for (let i = 1; i < x.length; i++) s.push(s[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]));
@@ -144,15 +323,45 @@ export class Terrain {
             };
             const n = x.length;
             const A = endOf(0, 1), B = endOf(n - 1, n - 2);
-            out.push({ kind: b.k, w: b.w, layer: b.l, name: b.n, x, z, s, len, y0: A.y, y1: B.y, extA: A.ext, extB: B.ext, endA: A, endB: B });
-        }
-        // spatial buckets of segments
-        const C = 32, grid = new Map();
-        out.forEach((b, bi) => {
-            for (let i = 1; i < b.x.length; i++) {
-                const r = b.w / 2 + 1;
-                const x0 = Math.min(b.x[i - 1], b.x[i]) - r, x1 = Math.max(b.x[i - 1], b.x[i]) + r;
-                const z0 = Math.min(b.z[i - 1], b.z[i]) - r, z1 = Math.max(b.z[i - 1], b.z[i]) + r;
+            const under = b.u && b.u.length ? b.u.map((q) => q.map((v) => v / 10)) : null;
+            const br = { id: b.i, kind: b.k, w: b.w, layer: b.l, name: b.n, x, z, s, len, y0: A.y, y1: B.y, extA: A.ext, extB: B.ext, endA: A, endB: B, under };
+            // over the span straight from end to end; past each end the approach ramps down at BRIDGE_GRADE
+            const lin = (q) => br.y0 + ((br.y1 - br.y0) * q) / br.len;
+            // a long one (a viaduct) over ground that rises mid-span: never below the ground under it (+ DECK_CLEAR),
+            // eased in over EASE m so it doesn't kink
+            let prof = null;
+            if (len > 40) {
+                const step = 6, ys = [];
+                let need = false;
+                for (let q = 0; q <= len + 1e-6; q += step) {
+                    let k = 1;
+                    while (k < s.length - 1 && s[k] < q) k++;
+                    const t = Math.max(0, Math.min(1, (q - s[k - 1]) / ((s[k] - s[k - 1]) || 1)));
+                    const px = x[k - 1] + (x[k] - x[k - 1]) * t, pz = z[k - 1] + (z[k] - z[k - 1]) * t;
+                    const want = this.smoothHeightAt(px, pz) + DECK_CLEAR;
+                    const y = lin(q);
+                    if (want > y) need = true;
+                    ys.push(Math.max(y, want));
+                }
+                if (need) {
+                    // (a running max over EASE each way, then a light smoothing, ends held at the embankments)
+                    const E = Math.round(EASE / step), m = ys.map((_, i) => Math.max(...ys.slice(Math.max(0, i - E), i + E + 1)));
+                    const sm = m.map((v, i) => (i === 0 || i === m.length - 1 ? ys[i] : (m[i - 1] + 2 * v + m[i + 1]) / 4));
+                    sm[0] = br.y0; sm[sm.length - 1] = Math.max(sm[sm.length - 1], br.y1);
+                    prof = { step, ys: sm };
+                }
+            }
+            const inner = prof ? (q) => { const f = q / prof.step, i = Math.min(prof.ys.length - 2, Math.floor(f)), u = Math.min(1, f - i); return prof.ys[i] + (prof.ys[i + 1] - prof.ys[i]) * u; } : lin;
+            br.deck = (q) => (q < 0 ? br.y0 + BRIDGE_GRADE * q : q > br.len ? br.y1 - BRIDGE_GRADE * (q - br.len) : inner(q));
+            const bi = this._bridges.length;
+            this._bridges.push(br);
+            out.push(br);
+            // spatial buckets of its segments (deckAt)
+            const C = 32, grid = this._bridgeGrid;
+            for (let i = 1; i < x.length; i++) {
+                const r = br.w / 2 + 1;
+                const x0 = Math.min(x[i - 1], x[i]) - r, x1 = Math.max(x[i - 1], x[i]) + r;
+                const z0 = Math.min(z[i - 1], z[i]) - r, z1 = Math.max(z[i - 1], z[i]) + r;
                 for (let gx = Math.floor(x0 / C); gx <= Math.floor(x1 / C); gx++) for (let gz = Math.floor(z0 / C); gz <= Math.floor(z1 / C); gz++) {
                     const k = gx * 100003 + gz;
                     let l = grid.get(k);
@@ -160,15 +369,35 @@ export class Terrain {
                     l.push(bi, i);
                 }
             }
-        });
-        this._bridgeGrid = grid;
-        this._bridges = out;
-        // (deck heights need the list, so they're worked out once it's set)
-        for (const b of out) {
-            // over the span straight from end to end; past each end the approach ramps down at BRIDGE_GRADE
-            b.deck = (s) => (s < 0 ? b.y0 + BRIDGE_GRADE * s : s > b.len ? b.y1 - BRIDGE_GRADE * (s - b.len) : b.y0 + ((b.y1 - b.y0) * s) / b.len);
         }
+        if (out.length && this.onBridges) this.onBridges(out);
         return out;
+    }
+
+    /**
+     * Bridges from the tiles (their headers): each made once every tile it touches is here (its ends' heights come
+     * from the ground there). Called as tiles arrive.
+     */
+    _takeTileBridges() {
+        const T = this._tiles;
+        if (!T || !this._pendingBridges || !this._pendingBridges.size) return;
+        // (only when the tiles here have changed since the last look: there can be thousands waiting)
+        if (this._bridgesSeen === T.version) return;
+        this._bridgesSeen = T.version;
+        const ready = [];
+        for (const [id, b] of this._pendingBridges) {
+            let ok = true;
+            for (const k of b.keys) if (!T.levels.has(k)) { ok = false; break; }   // (looks only: doesn't load)
+            if (ok) { ready.push(b.data); this._pendingBridges.delete(id); }
+        }
+        if (ready.length) { void this.bridges; this._addBridges(ready); }
+    }
+
+    /** Out in Ohio: the tiles round (x, z) (those that can be had now: the server reads them), and their bridges. */
+    _bridgesAround(x, z) {
+        const T = this._tiles, S = T.size, tx = Math.floor(x / S), tz = Math.floor(z / S);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) this._tileLevel((tx + a) + '_' + (tz + b));
+        this._takeTileBridges();
     }
 
     /**
@@ -176,7 +405,13 @@ export class Terrain {
      * `margin` widens the decks (m each side).
      */
     deckAt(x, z, margin = 0.6) {
-        if (!this.bridgeData || !this.bridgeData.length || !this.levels.length) return null;
+        if (!this.levels.length) return null;
+        // (out in Ohio: the tile here, and with it its bridges, if it can be had now)
+        if (this._tiles && this._outside(x, z)) {
+            const k = Math.floor(x / this._tiles.size) * 100003 + Math.floor(z / this._tiles.size);
+            if (k !== this._bridgesAt) { this._bridgesAt = k; this._bridgesAround(x, z); }
+            else this._takeTileBridges();
+        }
         const bs = this.bridges;
         const l = this._bridgeGrid.get(Math.floor(x / 32) * 100003 + Math.floor(z / 32));
         if (!l) return null;
@@ -216,7 +451,12 @@ export class Terrain {
     plInfo() {
         if (!this.levels.length) return null;
         const P = this._pl || this._buildPL();
-        return { fine: P.fine ? { x0: P.fine.x0, z0: P.fine.z0, x1: P.fine.x1, z1: P.fine.z1, s: P.fine.s } : null, coarse: { s: P.coarse.s } };
+        const B = this.coarseBox;
+        return {
+            fine: P.fine ? { x0: P.fine.x0, z0: P.fine.z0, x1: P.fine.x1, z1: P.fine.z1, s: P.fine.s } : null, coarse: { s: P.coarse.s },
+            // outside this box the ground is on the outer grid, step s (null: the coarse one everywhere)
+            outer: B ? { x0: B.x0, z0: B.z0, x1: B.x1, z1: B.z1, s: this.plSteps ? this.plSteps[0] : PL_FINE } : null
+        };
     }
 
     _buildPL() {
@@ -250,6 +490,10 @@ export class Terrain {
     smoothHeightAt(x, z) {
         const Ls = this.levels;
         if (!Ls.length) return 0;
+        if (this._tiles && this._inside(Ls[0], x, z) < 0) {
+            const L = this._tileLevel(Math.floor(x / this._tiles.size) + '_' + Math.floor(z / this._tiles.size));
+            if (L) return this._sample(L, x, z);
+        }
         let h = this._sample(Ls[0], x, z);
         for (let k = 1; k < Ls.length; k++) {
             const d = this._inside(Ls[k], x, z);

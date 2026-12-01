@@ -4,25 +4,25 @@ import { SpatialGrid } from '../../js/game/spatialGrid.js';
 import { CONFIG } from '../../js/game/config.js';
 
 test('SpatialGrid initialization dimensions and cell counts', () => {
-    const mapGrid = new SpatialGrid(CONFIG.GRID.WORLD_HALF_SIZE, CONFIG.GRID.CELL_SIZE);
+    const mapGrid = new SpatialGrid(CONFIG.GRID.WORLD_HALF_SIZE, CONFIG.GRID.CELL_SIZE, CONFIG.GRID.BOUNDS);
     assert.equal(mapGrid.cols, CONFIG.GRID.COLS);
     assert.equal(mapGrid.rows, CONFIG.GRID.ROWS);
     assert.equal(mapGrid.totalCells, CONFIG.GRID.TOTAL_CELLS);
-    assert.equal(mapGrid.cells.length, CONFIG.GRID.TOTAL_CELLS);
+    assert.equal(mapGrid.cells.size, 0, 'sparse: no cells until something is put in');
 
     const grid = new SpatialGrid(300, 15);
     assert.equal(grid.cols, 40);
     assert.equal(grid.rows, 40);
     assert.equal(grid.totalCells, 1600);
-    assert.equal(grid.cells.length, 1600);
+    assert.equal(grid.cells.size, 0);
 
     // Untouched cells are the shared empty placeholder until something is inserted
-    assert.equal(grid.cells[0].staticItems.length, 0);
-    assert.equal(grid.cells[0].dynamicCount, 0);
+    assert.equal(grid.cellAt(0).staticItems.length, 0);
+    assert.equal(grid.cellAt(0).dynamicCount, 0);
 
     // Verify cell 0 extents
     const cell0 = grid._getOrCreateCell(0);
-    assert.equal(grid.cells[0], cell0);
+    assert.equal(grid.cellAt(0), cell0);
     assert.equal(cell0.col, 0);
     assert.equal(cell0.row, 0);
     assert.equal(cell0.minX, -300);
@@ -176,4 +176,29 @@ test('SpatialGrid 1,000-frame stress benchmark (150 static + 50 dynamic entities
     const avgPerFrame = elapsedMs / FRAMES;
 
     assert.ok(avgPerFrame < 1.0, `SpatialGrid 50-entity frame time too high: ${avgPerFrame.toFixed(4)}ms (limit: 1.0ms)`);
+});
+test('SpatialGrid over a rectangle (Bowling Green + Toledo) and removeStatic', () => {
+    const grid = new SpatialGrid(10000, 15, CONFIG.GRID.BOUNDS);
+    // downtown Toledo, 32 km north of the origin, and Kaj's street both land in their own cells
+    const toledo = { min: { x: 7560, y: 0, z: -31640 }, max: { x: 7590, y: 20, z: -31610 } };
+    const home = { min: { x: -130, y: 0, z: 40 }, max: { x: -118, y: 8, z: 60 } };
+    const a = grid.insertStatic('toledo', toledo);
+    const b = grid.insertStatic('home', home);
+    const out = [];
+    grid.queryRadius(7575, -31625, 5, out, 'STATIC');
+    assert.deepEqual(out.map((e) => e.id), ['toledo']);
+    grid.queryRadius(-124, 50, 5, out, 'STATIC');
+    assert.deepEqual(out.map((e) => e.id), ['home']);
+    const cell = grid._getOrCreateCell(grid._getRow(-31625) * grid.cols + grid._getCol(7575));
+    assert.ok(cell.minX <= 7575 && cell.maxX > 7575 && cell.minZ <= -31625 && cell.maxZ > -31625);
+    // a streamed cell unloading takes its colliders out of every cell they were in
+    grid.removeStatic(a);
+    grid.queryRadius(7575, -31625, 40, out, 'STATIC');
+    assert.equal(out.length, 0);
+    grid.queryRadius(-124, 50, 5, out, 'STATIC');
+    assert.equal(out.length, 1);
+    grid.removeStatic(b);
+    grid.removeStatic(null);
+    grid.queryRadius(-124, 50, 5, out, 'STATIC');
+    assert.equal(out.length, 0);
 });

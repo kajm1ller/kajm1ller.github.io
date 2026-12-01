@@ -287,6 +287,25 @@ const TYPES = {
             spots: { bonfire: 0.4, ufo: 0.8, telescope: 0.5 }, street: {},
             doors: [D.HOUSE]
         }
+    },
+    // a modelled Ohio village (tools/ohio/towns/: New Knoxville, ~900 people): a few people about, a car now and then
+    VILLAGE: {
+        name: 'Village',
+        day: {
+            peds: 0.26, cars: 0.3, parked: 0.45, seats: 0.45,
+            looks: { adult: 5, older: 3, student: 1, athlete: 1 },
+            walkers: { walk: 4, dog: 2, jog: 1, toDoor: 1.5, fromDoor: 1.5 },
+            spots: { hang: 1.5, yardwork: 1.6, garden: 1.3, horseshoes: 0.6, hoop: 0.6, catchBall: 0.5, birdwatch: 0.3 },
+            street: { neighbors: 0.9 },
+            doors: [D.HOUSE, D.SHOP]
+        },
+        night: {
+            peds: 0.05, cars: 0.12, parked: 0.6, seats: 0.05,
+            looks: { adult: 3 },
+            walkers: { walk: 1, dog: 1, toDoor: 1 },
+            spots: { bonfire: 0.3, telescope: 0.3 }, street: {},
+            doors: [D.HOUSE]
+        }
     }
 };
 
@@ -330,7 +349,9 @@ const BOXES = [
     ['INDUSTRIAL', -2990, -3450, -2060, -2650],
     ['INDUSTRIAL', -1250, -2300, -1000, -1850],
     ['AIRPORT', -1000, -2700, 800, -1850],
-    ['INDUSTRIAL', 1000, -1850, 2300, -1350]
+    ['INDUSTRIAL', 1000, -1850, 2300, -1350],
+    // New Knoxville (tools/ohio/towns/newKnoxville.mjs): the village round Main and Spring, 100 km south-west
+    ['VILLAGE', -58300, 95800, -56500, 97500]
 ];
 
 export const DISTRICT_TYPES = Object.freeze(Object.fromEntries(Object.keys(TYPES).map((k) => [k, k])));

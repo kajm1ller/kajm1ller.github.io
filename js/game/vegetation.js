@@ -485,6 +485,8 @@ export class TreeSystem {
         this.root = new THREE.Group();
         this.root.name = 'tree_system_root';
         this.cells = [];
+        // instances are kept relative to this (out in Ohio: ohioNature.js; precise far from the world's origin)
+        this.origin = options.origin || { x: 0, z: 0 };
         this.treeCount = trees.length;
 
         const tex = (file) => {
@@ -555,7 +557,7 @@ export class TreeSystem {
      */
     _build(trees) {
         const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), color = new THREE.Color();
-        const size = this.cellSize;
+        const size = this.cellSize, ox = this.origin.x, oz = this.origin.z;
         for (const b of this._bucket(trees, size)) {
             const cell = { minX: b.ix * size, minZ: b.iz * size, maxX: (b.ix + 1) * size, maxZ: (b.iz + 1) * size, groups: new Map() };
             const add = (key, list, fill) => {
@@ -569,20 +571,21 @@ export class TreeSystem {
             for (const d of looks) { const key = d.look.shape + ':' + d.look.variant; (byKey.get(key) || byKey.set(key, []).get(key)).push(d); }
             for (const [key, list] of byKey) add(key, list, (d) => {
                 const w = Math.max(d.t.r * 2, 0.6);
-                m.compose(p.set(d.t.x, d.t.y, d.t.z), q.setFromAxisAngle(up, d.look.yaw), sc.set(w * d.look.stretch, d.t.h, w / d.look.stretch));
+                m.compose(p.set(d.t.x - ox, d.t.y, d.t.z - oz), q.setFromAxisAngle(up, d.look.yaw), sc.set(w * d.look.stretch, d.t.h, w / d.look.stretch));
                 color.copy(d.c);
             });
             // far: crossed quads (no shrubs), tinted towards each species' colour
             for (const conifer of [false, true]) {
                 add('bb' + (+conifer), looks.filter((d) => !isShrub(d.look.shape) && d.look.conifer === conifer), (d) => {
                     const w = Math.max(d.t.r * 2.2, d.t.h * 0.35);
-                    m.compose(p.set(d.t.x, d.t.y, d.t.z), q.setFromAxisAngle(up, d.look.yaw), sc.set(w, d.t.h, w));
+                    m.compose(p.set(d.t.x - ox, d.t.y, d.t.z - oz), q.setFromAxisAngle(up, d.look.yaw), sc.set(w, d.t.h, w));
                     const c = d.c.clone().multiplyScalar(1.15 / 1.9);   // (a touch lighter: the leaf texture is darker than the 3D crowns)
                     color.setRGB(THREE.MathUtils.clamp(c.r / BILLBOARD_GREEN.r, 0.5, 1.7), THREE.MathUtils.clamp(c.g / BILLBOARD_GREEN.g, 0.5, 1.4), THREE.MathUtils.clamp(c.b / BILLBOARD_GREEN.b, 0.5, 2.2));
                 });
             }
             this.cells.push(cell);
         }
+        if (this.pools) return;
         this.pools = new Map();
         for (const shape of SHAPE_NAMES) for (let v = 0; v < this.variants; v++) this._pool(shape + ':' + v, this.geometries[shape][v], this.materials.solid, this.castShadows && !isShrub(shape));
         this._pool('bb0', this.billboard, this.materials.broadBillboard, false);
@@ -601,6 +604,9 @@ export class TreeSystem {
         if (material === this.materials.solid) mesh.customDepthMaterial = this.materials.depth;
         mesh.count = 0;
         mesh.matrixAutoUpdate = false;
+        mesh.position.set(this.origin.x, 0, this.origin.z);
+        mesh.updateMatrix();
+        mesh.updateMatrixWorld(true);
         if (old) { this.root.remove(old); old.dispose(); }
         this.root.add(mesh);
         this.pools.set(key, mesh);
@@ -639,6 +645,16 @@ export class TreeSystem {
             if (n) mesh.computeBoundingSphere();
             mesh.visible = n > 0;
         }
+    }
+
+    /** Swaps the trees for another set (Ohio's round the player: ohioNature.js), relative to `origin`; meshes kept. */
+    setTrees(trees, origin = this.origin) {
+        this.cells.length = 0;
+        this.origin = origin;
+        this.treeCount = trees.length;
+        this._build(trees);
+        for (const mesh of this.pools.values()) { mesh.position.set(origin.x, 0, origin.z); mesh.updateMatrix(); mesh.updateMatrixWorld(true); }
+        this._state = '';
     }
 
     /** (the crowns are matte now and take no reflections; kept for the caller) */

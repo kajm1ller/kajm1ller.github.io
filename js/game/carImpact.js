@@ -14,10 +14,6 @@ import * as THREE from 'three';
 const COLS = [-0.85, -0.45, 0, 0.45, 0.85]; // lateral samples, as a fraction of the half width
 const STEP = 0.2;                            // m between samples along the car
 const _cache = new Map();                    // model id -> surface
-const _raycaster = new THREE.Raycaster();
-const _origin = new THREE.Vector3();
-const _down = new THREE.Vector3(0, -1, 0);
-const _hits = [];
 
 function visibleChain(o, root) {
     for (let p = o; p && p !== root.parent; p = p.parent) if (!p.visible) return false;
@@ -43,6 +39,80 @@ function genericHeight(lz, halfL) {
     return 0.95;
 }
 
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const _im = new THREE.Matrix4(), _wm = new THREE.Matrix4();
+
+/**
+ * The first surface a ray straight down from 5 m (6 m long) meets at each sample point, as raycasting the mesh did,
+ * found in one pass over its triangles: each triangle sets the samples it covers (the highest one wins). Raycasting
+ * every sample (~115 rays through every triangle) took 100+ ms per model, the first time each car met a pedestrian.
+ * Faces are culled as Mesh.raycast culls them (by the material's side); lines, points and sprites aren't surfaces.
+ */
+function rasterTop(mesh, halfL, halfW, n, heights) {
+    const parentInv = mesh.parent ? _im.copy(mesh.parent.matrixWorld).invert() : null;   // (heights in the mesh's own frame)
+    const best = heights.map(() => new Float32Array(n).fill(-Infinity));
+    const cols = COLS.map((f) => f * halfW);
+    const tri = (side, ax, ay, az, bx, by, bz, cx, cy, cz) => {
+        // the face's normal y (CCW front): raycast keeps a downward hit on front faces with ny > 0, back faces ny < 0
+        const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+        if (ny === 0 || (side === THREE.FrontSide && ny < 0) || (side === THREE.BackSide && ny > 0)) return;
+        const zmin = Math.min(az, bz, cz), zmax = Math.max(az, bz, cz), xmin = Math.min(ax, bx, cx), xmax = Math.max(ax, bx, cx);
+        const i0 = Math.max(0, Math.ceil((zmin + halfL) / STEP - 1e-9)), i1 = Math.min(n - 1, Math.floor((zmax + halfL) / STEP + 1e-9));
+        if (i0 > i1) return;
+        const d = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+        for (let c = 0; c < cols.length; c++) {
+            const x = cols[c];
+            if (x < xmin || x > xmax) continue;
+            for (let i = i0; i <= i1; i++) {
+                const z = -halfL + i * STEP;
+                const u = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / d;
+                const v = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / d;
+                if (u < 0 || v < 0 || u + v > 1) continue;
+                const y = ay + u * (by - ay) + v * (cy - ay);
+                if (y > 5 || y < -1) continue;            // (behind the ray's start or past its end)
+                if (y > best[c][i]) best[c][i] = y;
+            }
+        }
+    };
+    mesh.traverse((o) => {
+        if (!o.isMesh || o.isSkinnedMesh || !o.geometry || !o.geometry.attributes.position) return;
+        if (skipPart(o) || !visibleChain(o, mesh)) return;
+        const g = o.geometry, P = g.attributes.position, idx = g.index;
+        const mats = Array.isArray(o.material) ? o.material : null;
+        const groups = mats && g.groups.length ? g.groups : [{ start: 0, count: idx ? idx.count : P.count, materialIndex: 0 }];
+        const range = g.drawRange;
+        const count = o.isInstancedMesh ? o.count : 1;
+        for (let k = 0; k < count; k++) {
+            _wm.copy(o.matrixWorld);
+            if (o.isInstancedMesh) { o.getMatrixAt(k, _im2); _wm.multiply(_im2); }
+            if (parentInv) _wm.premultiply(parentInv);
+            for (const gr of groups) {
+                const mat = mats ? mats[gr.materialIndex] : o.material;
+                if (!mat) continue;
+                const side = mat.side;
+                const start = Math.max(gr.start, range.start), end = Math.min(gr.start + gr.count, range.start + range.count, idx ? idx.count : P.count);
+                for (let t = start; t + 2 < end; t += 3) {
+                    const ia = idx ? idx.getX(t) : t, ib = idx ? idx.getX(t + 1) : t + 1, ic = idx ? idx.getX(t + 2) : t + 2;
+                    _a.fromBufferAttribute(P, ia).applyMatrix4(_wm);
+                    _b.fromBufferAttribute(P, ib).applyMatrix4(_wm);
+                    _c.fromBufferAttribute(P, ic).applyMatrix4(_wm);
+                    tri(side, _a.x, _a.y, _a.z, _b.x, _b.y, _b.z, _c.x, _c.y, _c.z);
+                }
+            }
+        }
+    });
+    let sampled = false;
+    for (let c = 0; c < cols.length; c++) {
+        for (let i = 0; i < n; i++) {
+            if (best[c][i] === -Infinity) continue;
+            heights[c][i] = Math.max(0, best[c][i]);
+            sampled = true;
+        }
+    }
+    return sampled;
+}
+const _im2 = new THREE.Matrix4();
+
 /**
  * Height map of a car's top surface (heights above the car's base, 0 where nothing is there).
  * @returns {{halfL:number, halfW:number, n:number, heights:Float32Array[], frontH:number}}
@@ -65,25 +135,7 @@ export function carSurface(vehicle) {
         mesh.position.set(0, 0, 0);
         mesh.quaternion.identity();
         mesh.updateMatrixWorld(true);
-        const parentM = mesh.parent ? mesh.parent.matrixWorld : null; // (the scene: normally identity)
-        for (let c = 0; c < COLS.length; c++) {
-            for (let i = 0; i < n; i++) {
-                _origin.set(COLS[c] * halfW, 5, -halfL + i * STEP);
-                if (parentM) _origin.applyMatrix4(parentM);
-                _raycaster.set(_origin, _down);
-                _raycaster.far = 6;
-                _hits.length = 0;
-                mesh.raycast(_raycaster, _hits);
-                _raycaster.intersectObjects(mesh.children, true, _hits);
-                _hits.sort((a, b) => a.distance - b.distance);
-                for (const h of _hits) {
-                    if (skipPart(h.object) || !visibleChain(h.object, mesh)) continue;
-                    heights[c][i] = Math.max(0, 5 - h.distance);
-                    sampled = true;
-                    break;
-                }
-            }
-        }
+        sampled = rasterTop(mesh, halfL, halfW, n, heights);
         mesh.position.copy(pos);
         mesh.quaternion.copy(quat);
         mesh.updateMatrixWorld(true);

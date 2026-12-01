@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { HAND_TWEAK, FINGER_NAMES, blankHand, handOf, armBones, setEditorOpen, saveTweak, tweakJSON, mirrorFrom } from './handEditor.js';
+import { HAND_TWEAK, FINGER_NAMES, blankHand, phoneHand, handOf, armBones, setEditorOpen, saveTweak, tweakJSON, mirrorFrom } from './handEditor.js';
 
 const KIND_INFO = {
     hand: { move: 'pos', turn: true },
@@ -331,7 +331,7 @@ Drag empty space: orbit &middot; right-drag: pan &middot; scroll: zoom</div>
         if (a === 'seat') return this._orbitOff();
         if (a === 'mirror') HAND_TWEAK.mirror = !HAND_TWEAK.mirror;
         else if (a === 'resetAll') {
-            if (h && h.side === 'phone') HAND_TWEAK.P = blankHand(1);   // (the phone's and the car's hands apart)
+            if (h && h.side === 'phone') HAND_TWEAK.P = phoneHand();   // (the phone's and the car's hands apart)
             else { HAND_TWEAK.L = blankHand(-1); HAND_TWEAK.R = blankHand(1); }
         }
         else if (a === 'copy') {
@@ -339,12 +339,12 @@ Drag empty space: orbit &middot; right-drag: pan &middot; scroll: zoom</div>
             (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(
                 () => this._flash('Copied'), () => { this.panel.querySelector('[data-k=json]').select(); this._flash('Press Ctrl+C'); });
         } else if (!h) { this._flash('Click a ball first'); return; }
-        else if (h.side === 'phone' && a === 'resetHand') HAND_TWEAK.P = blankHand(1);
+        else if (h.side === 'phone' && a === 'resetHand') HAND_TWEAK.P = phoneHand();
         else if (a === 'resetHand') {
             HAND_TWEAK[h.side < 0 ? 'L' : 'R'] = blankHand(h.side);
             if (HAND_TWEAK.mirror) HAND_TWEAK[h.side < 0 ? 'R' : 'L'] = blankHand(-h.side);
         } else if (a === 'resetSel') {
-            const T = handOf(h.side), K = KIND_INFO[h.kind], D = blankHand(h.side);
+            const T = handOf(h.side), K = KIND_INFO[h.kind], D = h.side === 'phone' ? phoneHand() : blankHand(h.side);
             if (K.move) { T[K.move] = D[K.move]; mirrorFrom(h.side, K.move); }
             if (h.kind === 'hand') { T.rot = D.rot; mirrorFrom(h.side, 'rot'); }
             if (h.kind === 'bone') { T.fingers[h.index] = D.fingers[h.index]; mirrorFrom(h.side, 'fingers', h.index); }

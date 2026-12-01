@@ -159,7 +159,7 @@ export class RadioBeats {
         this.grids.set(url, 'pending');
         this._queue = this._queue.then(async () => {
             try {
-                const buf = await (await fetch(url)).arrayBuffer();
+                const buf = await (await fetch(url, { priority: 'low' })).arrayBuffer();   // (behind anything the game is waiting on)
                 // decoded (off the main thread) at 11 kHz: plenty for kick drums, a quarter of the samples
                 const OAC = typeof OfflineAudioContext !== 'undefined' ? OfflineAudioContext : null;
                 const dec = OAC ? new OAC(1, 1, ANALYSIS_RATE) : ctx;

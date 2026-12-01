@@ -400,6 +400,7 @@ export class RemotePlayers {
             e.netSpeed = p.speed || 0;
             e.radio = p.radio === undefined ? -1 : p.radio;
             e.radioT = p.radioT || 0;
+            e.tune = p.tune || 0;
             if (p.hp !== undefined && p.hp !== e.hp) {
                 e.hp = p.hp;
                 if (e.tag && e.tag.userData.canvas) {

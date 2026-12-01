@@ -145,3 +145,17 @@ test('a strict male voice is one whose name says so, pitched no higher than 0.95
     // (with no voice known to be a man's, still something)
     assert.ok(vf(5, false, sv([{ name: 'Google US English', lang: 'en-US' }]), true).voice);
 });
+
+test('people talk about what you are on and where you both are', async () => {
+    const { buzzLine, placeLine, BUZZ_LINES, BUZZ_REPLIES, PLACE_LINES } = await import('../../js/game/npcTalk.js');
+    for (const k of Object.keys(BUZZ_LINES)) {
+        assert.ok(BUZZ_LINES[k][1].includes(buzzLine({ kind: k, tier: 2 }, () => 0)), k);
+        assert.ok(BUZZ_LINES[k][0].includes(buzzLine({ kind: k, tier: 1 }, () => 0)), k);
+        assert.ok(BUZZ_REPLIES[k].includes(chatReply('how', { buzz: { kind: k, tier: 2 } }, () => 0).text), k);
+    }
+    assert.equal(buzzLine(null), null);
+    assert.equal(buzzLine({ kind: 'weed', tier: 1 }, () => 0.9), null);     // feeling it: only sometimes
+    const t = placeLine({ kind: 'food', name: "Pagliai's" }, () => 0);
+    assert.ok(t.includes("Pagliai's") && !t.includes('{'));
+    assert.ok(PLACE_LINES.walmart.includes(openingLine({ place: { kind: 'walmart', name: 'Walmart' } }, () => 0)));
+});

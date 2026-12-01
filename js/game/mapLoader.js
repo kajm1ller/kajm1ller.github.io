@@ -49,8 +49,8 @@ export const ANOTHERMAPO_CONFIG = Object.freeze({
     MAP_OFFSET: MAP_PART_DEFAULTS.offset,   // (x -2324.73, z -748.02; kept in mapPartParse.js, which server.js bakes the parts with)
 
     LOADING: Object.freeze({
-        PART_COUNT: 621,
-        // part0594 .. part0620 are the flat TERRAIN_DEFAULT ground strips (mapPartParse.js)
+        PART_COUNT: MAP_PART_DEFAULTS.terrainLast + 1,
+        // the last parts (terrainFirst .. terrainLast) are the flat TERRAIN_DEFAULT ground strips (mapPartParse.js; tools/exportBg.mjs sets them)
         TERRAIN_PART_START: MAP_PART_DEFAULTS.terrainFirst,
         TERRAIN_PART_END: MAP_PART_DEFAULTS.terrainLast,
         CONCURRENT_CHUNKS: 6,
@@ -346,6 +346,22 @@ function applyMapMaterialClass(material, materialClass) {
     if (material.transparent && material.side === THREE.DoubleSide) material.forceSinglePass = true;
 }
 
+/**
+ * OSM2World's texture coordinates are world-scale (metres): ~300000 at the far end of Ohio, where a float32 UV holds only
+ * 1/32 of a texture repeat (blocky, swimming textures). A whole-number shift of a chunk's UVs leaves a repeating texture
+ * exactly as it was, so far-out chunks are moved next to zero; small (0..1, clamped) UVs are left alone.
+ */
+export function shiftUvs(uv, start, count) {
+    let su = 0, sv = 0, big = false;
+    for (let i = start; i < start + count; i += 2) {
+        su += uv[i]; sv += uv[i + 1];
+        if (!big && (Math.abs(uv[i]) > 2048 || Math.abs(uv[i + 1]) > 2048)) big = true;
+    }
+    if (!big) return;
+    const n = count / 2, du = Math.round(su / n), dv = Math.round(sv / n);
+    for (let i = start; i < start + count; i += 2) { uv[i] -= du; uv[i + 1] -= dv; }
+}
+
 export class AnothermapoLoader {
     constructor(options = {}) {
         this.basePath = options.basePath || ANOTHERMAPO_CONFIG.PATHS.MAP_DIR;
@@ -376,6 +392,8 @@ export class AnothermapoLoader {
         // Leave out OSM2World's road_marking_dash overlay (white European lane dashes on every road, no yellow: every
         // street read as one-way); roadMarkings.js draws US markings instead
         this.dropDashes = options.dropDashes !== false;
+        // Material libraries read along with materials.mtl (Toledo's, for the parts mapStream.js streams in)
+        this.extraMtl = options.extraMtl || [];
         this._ktx2 = null;
         this._decoding = 0;
         this._decodeQueue = [];
@@ -418,9 +436,9 @@ export class AnothermapoLoader {
      * Null where workers can't start (the parts are then parsed on the page). A worker that dies fails only the parts
      * it held; the rest carry on with the others.
      */
-    _startPartWorkers() {
+    _startPartWorkers(count = 0) {
         if (typeof Worker === 'undefined') return null;
-        const n = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+        const n = count || Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
         const idle = [], queue = [], pending = new Map();
         let nextId = 1, alive = 0;
         const pump = () => {
@@ -499,10 +517,15 @@ export class AnothermapoLoader {
         mtlLoader.setPath(this.basePath);
 
         try {
+            // (more material libraries, e.g. Toledo's mapohio/materials.mtl, are read as part of this one: their paths
+            // are relative to basePath and they share its textures)
+            const mtlUrls = [this.basePath + ANOTHERMAPO_CONFIG.PATHS.MTL_FILE, ...this.extraMtl];
+            const mtlTexts = await Promise.all(mtlUrls.map((u, i) => fetch(u).then((r) => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.text();
+            }).catch((err) => { if (i === 0) throw err; console.warn(`[AnothermapoLoader] ${u} skipped:`, err); return ''; })));
             this.materials = await new Promise((resolve) => {
-                mtlLoader.load(
-                    ANOTHERMAPO_CONFIG.PATHS.MTL_FILE,
-                    (materials) => {
+                const parsed = (materials) => {
                         // Share a single Texture instance per texture URL across all materials to avoid thousands of duplicate HTTP requests,
                         // and track every texture so load() only resolves once they have all arrived
                         const texCache = new Map();
@@ -543,15 +566,11 @@ export class AnothermapoLoader {
                             return texture;
                         };
                         resolve(materials);
-                    },
-                    undefined,
-                    (err) => {
-                        console.warn('[AnothermapoLoader] Warning: materials.mtl failed to load:', err);
-                        resolve(null);
-                    }
-                );
+                };
+                parsed(mtlLoader.parse(mtlTexts.join('\n'), this.basePath));
             });
         } catch (e) {
+            console.warn('[AnothermapoLoader] Warning: materials.mtl failed to load:', e);
             this.materials = null;
         }
 
@@ -742,10 +761,10 @@ export class AnothermapoLoader {
     updateVisibility(cameraPosition, viewDistance) {
         for (let i = 0, len = this.tiles.length; i < len; i++) {
             const tile = this.tiles[i];
-            const sphere = tile.geometry.boundingSphere;
-            const dx = sphere.center.x - cameraPosition.x;
-            const dy = sphere.center.y - cameraPosition.y;
-            const dz = sphere.center.z - cameraPosition.z;
+            const sphere = tile.geometry.boundingSphere, at = tile.position;   // (streamed tiles sit at their own anchor)
+            const dx = sphere.center.x + at.x - cameraPosition.x;
+            const dy = sphere.center.y + at.y - cameraPosition.y;
+            const dz = sphere.center.z + at.z - cameraPosition.z;
             tile.visible = Math.sqrt(dx * dx + dy * dy + dz * dz) - sphere.radius <= viewDistance;
         }
     }
@@ -1007,8 +1026,13 @@ export class AnothermapoLoader {
      * and add its triangles (already in world space, bucketed per tile and material) to the per-tile, per-batch-
      * material vertex buckets.
      */
-    _ingestPart(part, partName, isTerrainPart, spatialGrid) {
-        if (part.terrainBounds) {
+    /**
+     * Takes one parsed part in: its colliders into the grid, its trees, its triangles into the tile buckets.
+     * target ({ tileBuckets: Map, colliders: [] }, mapStream.js) collects a streamed cell's own tiles and colliders
+     * instead, so they can be built and dropped together.
+     */
+    _ingestPart(part, partName, isTerrainPart, spatialGrid, target = null) {
+        if (part.terrainBounds && !target) {
             const tb = this.terrainBounds, pb = part.terrainBounds;
             tb.minX = Math.min(tb.minX, pb.minX); tb.maxX = Math.max(tb.maxX, pb.maxX);
             tb.minZ = Math.min(tb.minZ, pb.minZ); tb.maxZ = Math.max(tb.maxZ, pb.maxZ);
@@ -1030,12 +1054,14 @@ export class AnothermapoLoader {
                 if (ignoredMaterials.some((m) => matName.includes(m))) continue;
                 // OSM2World's trees aren't drawn (vegetation.js plants the real ones, with their own trunks)
                 if (part.blockTree[k]) continue;
-                this._registerWorldBoundsCollider(minX, minY, minZ, maxX, maxY, maxZ, height, spatialGrid, partName, null);
+                const entry = this._registerWorldBoundsCollider(minX, minY, minZ, maxX, maxY, maxZ, height, spatialGrid, partName, null, !target);
+                if (target && entry) target.colliders.push(entry);
             }
         }
 
         const tr = part.trees;
-        for (let k = 0; k < tr.length; k += 7) this._collectTreeTriangle(tr[k], tr[k + 1], tr[k + 2], tr[k + 3], tr[k + 4], tr[k + 5], tr[k + 6] === 1);
+        if (!target) for (let k = 0; k < tr.length; k += 7) this._collectTreeTriangle(tr[k], tr[k + 1], tr[k + 2], tr[k + 3], tr[k + 4], tr[k + 5], tr[k + 6] === 1);
+        const buckets = target ? target.tileBuckets : this.tileBuckets;
 
         const slotInfo = part.slotNames.map((name) => this._getMaterialInfo(name, isTerrainPart));
         const tilePrefix = isTerrainPart ? 'T' : 'M';
@@ -1043,10 +1069,10 @@ export class AnothermapoLoader {
             const info = slotInfo[c.slot];
             if (info.skip) continue;
             const tileKey = tilePrefix + c.ix + ',' + c.iz;
-            let tile = this.tileBuckets.get(tileKey);
+            let tile = buckets.get(tileKey);
             if (!tile) {
                 tile = { key: tileKey, ix: c.ix, iz: c.iz, isTerrain: isTerrainPart, batches: new Map() };
-                this.tileBuckets.set(tileKey, tile);
+                buckets.set(tileKey, tile);
             }
             let batch = tile.batches.get(info.batchKey);
             if (!batch) {
@@ -1087,7 +1113,13 @@ export class AnothermapoLoader {
         }
     }
 
-    _buildTileMesh(tile) {
+    /**
+     * One tile's triangles merged into a mesh. local: the vertices relative to the tile's centre and the mesh placed
+     * there (mapStream.js's tiles, which can be 300 km out: float32 vertices that far hold only ~3 cm and visibly step as
+     * the camera moves; three.js puts each mesh's position into the view in doubles). Bowling Green's stay in world
+     * coordinates (grass.js reads their vertices).
+     */
+    _buildTileMesh(tile, local = false) {
         const batches = Array.from(tile.batches.values());
         batches.sort((a, b) => (a.batchKey < b.batchKey ? -1 : a.batchKey > b.batchKey ? 1 : 0));
 
@@ -1117,6 +1149,7 @@ export class AnothermapoLoader {
                 pos.set(chunk.pos, vBase * 3);
                 nrm.set(chunk.nrm, vBase * 3);
                 uv.set(chunk.uv, vBase * 2);
+                if (local) shiftUvs(uv, vBase * 2, chunk.vertexCount * 2);
                 for (let v = 0; v < chunk.vertexCount; v++) {
                     const o = (vBase + v) * 3;
                     col[o] = chunk.r;
@@ -1155,8 +1188,17 @@ export class AnothermapoLoader {
             if (d > r2) r2 = d;
         }
         geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.sqrt(r2));
+        let anchor = null;
+        if (local) {
+            // (whole metres: the anchor itself is exact in the float32 the GPU gets)
+            anchor = new THREE.Vector3(Math.round(cx), 0, Math.round(cz));
+            for (let i = 0; i < pos.length; i += 3) { pos[i] -= anchor.x; pos[i + 2] -= anchor.z; }
+            geometry.boundingBox.translate(new THREE.Vector3(-anchor.x, 0, -anchor.z));
+            geometry.boundingSphere.center.sub(anchor);
+        }
 
         const mesh = new THREE.Mesh(geometry, materials);
+        if (anchor) mesh.position.copy(anchor);
         mesh.name = `${tile.isTerrain ? 'terrain' : 'map'}_tile_${tile.ix}_${tile.iz}`;
         mesh.userData.isMapPart = true;
         mesh.userData.isMapTile = true;
@@ -1172,9 +1214,10 @@ export class AnothermapoLoader {
         return mesh;
     }
 
-    _registerWorldBoundsCollider(minX, minY, minZ, maxX, maxY, maxZ, height, spatialGrid, partName, meshRef = null) {
+    /** Returns the grid entry (null when skipped); keep: false leaves it out of collisionMeshes (streamed colliders). */
+    _registerWorldBoundsCollider(minX, minY, minZ, maxX, maxY, maxZ, height, spatialGrid, partName, meshRef = null, keep = true) {
         if (!Number.isFinite(minX) || !Number.isFinite(maxX) || !Number.isFinite(minZ) || !Number.isFinite(maxZ)) {
-            return;
+            return null;
         }
 
         const cx = (minX + maxX) * 0.5;
@@ -1183,15 +1226,15 @@ export class AnothermapoLoader {
         // Keep player & Civic spawn driveway and origin clear of overhanging roof/tree AABBs
         const spawnP = ANOTHERMAPO_CONFIG.SPAWN.PLAYER_START;
         const civicP = ANOTHERMAPO_CONFIG.SPAWN.CIVIC_START;
-        if (Math.hypot(cx - spawnP.x, cz - spawnP.z) < 16.0) return;
-        if (Math.hypot(cx - civicP.x, cz - civicP.z) < 22.0) return;
-        if (Math.abs(cx) < 15.0 && Math.abs(cz) < 15.0) return;
+        if (Math.hypot(cx - spawnP.x, cz - spawnP.z) < 16.0) return null;
+        if (Math.hypot(cx - civicP.x, cz - civicP.z) < 22.0) return null;
+        if (Math.abs(cx) < 15.0 && Math.abs(cz) < 15.0) return null;
 
         if (this.roadNetwork && typeof this.roadNetwork.isNearRoad === 'function') {
-            if (this.roadNetwork.isNearRoad(cx, cz, 6.0)) return;
+            if (this.roadNetwork.isNearRoad(cx, cz, 6.0)) return null;
             // A box round a slanted or overhanging building can reach across the street: cars hit it out of nowhere
             // shortcut: drops the whole collider (you can drive into those ~70 buildings), fit a rotated box if that matters
-            if (typeof this.roadNetwork.crossesBox === 'function' && this.roadNetwork.crossesBox(minX - 1, minZ - 1, maxX + 1, maxZ + 1)) return;
+            if (typeof this.roadNetwork.crossesBox === 'function' && this.roadNetwork.crossesBox(minX - 1, minZ - 1, maxX + 1, maxZ + 1)) return null;
         }
 
         const worldBox = new THREE.Box3(
@@ -1215,13 +1258,14 @@ export class AnothermapoLoader {
             meshRef.userData.isBuilding = true;
         }
 
-        if (Array.isArray(this.collisionMeshes)) {
+        if (keep && Array.isArray(this.collisionMeshes)) {
             this.collisionMeshes.push(meshRef || { userData });
         }
 
         if (typeof spatialGrid.insertStatic === 'function') {
-            spatialGrid.insertStatic(obstacleId, worldBox, userData);
+            return spatialGrid.insertStatic(obstacleId, worldBox, userData);
         }
+        return null;
     }
 }
 

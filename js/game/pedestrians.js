@@ -28,6 +28,7 @@ import { WALK_EDGE, FURNITURE } from './cityNav.js';
 import { DOOR_KIND, districtAt, districtProfile, pickTable, pickWeighted } from './districts.js';
 import { SceneDirector, PROP_PARTS, PartyMusic } from './pedestrianScenes.js';
 import { lerpAngle } from './camera.js';
+import { anchorInstances } from './renderAnchor.js';
 import { resetRig } from './avatarPose.js';
 import { tieDyeTexture, ARM_LOOK } from './vmArms.js';
 
@@ -811,6 +812,7 @@ class PedestrianRenderer {
             mesh.receiveShadow = true;
             mesh.count = 0;
             mesh.userData.max = max;
+            anchorInstances(mesh);   // (precise far from the origin: renderAnchor.js)
             scene.add(mesh);
             this.meshes[part] = mesh;
             this.counts[part] = 0;
@@ -884,6 +886,7 @@ class FurnitureRenderer {
             mesh.receiveShadow = true;
             mesh.count = 0;
             mesh.userData.max = MAX;
+            anchorInstances(mesh);
             scene.add(mesh);
             this.meshes[k] = mesh;
         }

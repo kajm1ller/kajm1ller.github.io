@@ -10,6 +10,9 @@
  *   scene.add(rm.root)
  */
 import * as THREE from 'three';
+import { OhioChunks } from './ohioChunks.js';
+
+let _mat = null;   // (one material for BG's markings and every Ohio chunk: compiled once)
 
 export const MARKING_CONFIG = {
     LIFT: 0.03,            // m above the road surface
@@ -35,8 +38,9 @@ export class RoadMarkings {
      * @param heightAt (x, z, fromY) -> the drawn surface under (x, fromY, z) or null (for lines on bridges / ramps)
      * @param ground (x, z) -> the terrain's height (terrain.js): lines on the ground follow it, split every few metres
      */
-    build(data, heightAt = null, ground = null) {
+    build(data, heightAt = null, ground = null, origin = null) {
         this._ground = ground;
+        const ox = origin ? origin.x : 0, oz = origin ? origin.z : 0;   // (vertices round origin: precise far out)
         const C = MARKING_CONFIG;
         const cells = new Map();
         const cellOf = (x, z) => {
@@ -58,9 +62,10 @@ export class RoadMarkings {
             for (const piece of pieces) this.stats.quads += ribbon(c, piece, C.WIDTH[kind] / 2, col[kind], C.LIFT);
             this.stats.lines++;
         }
-        const mat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+        const mat = _mat || (_mat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
         for (const c of cells.values()) {
             if (!c.idx.length) continue;
+            if (ox || oz) for (let i = 0; i < c.pos.length; i += 3) { c.pos[i] -= ox; c.pos[i + 2] -= oz; }
             const g = new THREE.BufferGeometry();
             g.setAttribute('position', new THREE.Float32BufferAttribute(c.pos, 3));
             g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(c.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -73,13 +78,21 @@ export class RoadMarkings {
             // (a line can run on past its cell's edge: the bounds are the cell's, widened by what spills over)
             g.computeBoundingBox();
             const bb = g.boundingBox;
-            mesh.userData.box = [Math.min(c.x0, bb.min.x), Math.min(c.z0, bb.min.z), Math.max(c.x0 + C.CELL, bb.max.x), Math.max(c.z0 + C.CELL, bb.max.z)];
+            mesh.userData.box = [Math.min(c.x0, bb.min.x + ox), Math.min(c.z0, bb.min.z + oz), Math.max(c.x0 + C.CELL, bb.max.x + ox), Math.max(c.z0 + C.CELL, bb.max.z + oz)];
             this.root.add(mesh);
             this.stats.cells++;
         }
+        this.root.position.set(ox, 0, oz);
+        this.root.updateMatrix();
         this.root.matrixAutoUpdate = false;
         this.root.updateMatrixWorld(true);
         this.root.matrixWorldAutoUpdate = false;
+    }
+
+    /** Frees the geometry (the material is shared). */
+    dispose() {
+        for (const m of this.root.children) m.geometry.dispose();
+        if (this.root.parent) this.root.parent.remove(this.root);
     }
 
     /** Hides the cells further than SHOW_DIST (or the view distance) from the camera. Cheap: call when the camera has moved. */
@@ -112,6 +125,44 @@ export class RoadMarkings {
         const idx = pts.map((_, k) => k);
         const a = pass(idx), b = pass(idx.slice().reverse());
         for (let k = 0; k < pts.length; k++) pts[k][1] = Math.max(a[k], b[k]);
+    }
+}
+
+/**
+ * Ohio's road markings (outside Bowling Green), from mapohio/markings/ (tools/ohio/buildOhioRoadMarkings.mjs), streamed
+ * by ohioChunks.js: each chunk within 600 m whose map cell is in (mapStream.js: bridges and ramps are raycast onto
+ * their decks) is a RoadMarkings of its own round its centre, dropped past 1.2 km.
+ *
+ *   const orm = new OhioRoadMarkings();  Object.assign(orm, { heightAt, ground, mapStream });  await orm.init();
+ *   scene.add(orm.root);  orm.update(x, z, cameraPosition, viewDistance) each frame
+ */
+export class OhioRoadMarkings extends OhioChunks {
+    constructor({ heightAt = null, ground = null, mapStream = null, baseUrl = '/mapohio/markings/' } = {}) {
+        super({ baseUrl, load: 600, drop: 1200, name: 'ohioRoadMarkings' });
+        Object.assign(this, { heightAt, ground, mapStream });
+    }
+
+    ready(cx, cz) {
+        const M = this.mapStream;
+        if (!M || !M.cells) return true;
+        const s = M.cellSize, C = this.chunk;
+        // every map cell under the chunk in (the map's cells are the same 800 m, but don't count on it)
+        for (let x = Math.floor((cx * C) / s); x <= Math.floor(((cx + 1) * C - 1) / s); x++) {
+            for (let z = Math.floor((cz * C) / s); z <= Math.floor(((cz + 1) * C - 1) / s); z++) {
+                const e = M._entry(x, z);
+                if (e === undefined) return false;          // (its block's list is on its way)
+                if (!e) continue;                           // no map there
+                const c = M.cells.get(x + ',' + z);
+                if (!c || c.state !== 'loaded') return false;
+            }
+        }
+        return true;
+    }
+
+    make(data, origin) {
+        const rm = new RoadMarkings();
+        rm.build(data, this.heightAt, this.ground, origin);
+        return rm;
     }
 }
 

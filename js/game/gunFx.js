@@ -15,6 +15,7 @@
  * Local to each game (nothing is sent over the network).
  */
 import * as THREE from 'three';
+import { anchorInstances } from './renderAnchor.js';
 
 export const GUN_FX = {
     VM_TIME: 0.11,          // s a case stays in the viewmodel scene before it's handed to the world
@@ -95,6 +96,7 @@ export class GunFx {
             world.castShadow = false;
             world.receiveShadow = true;
             world.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            anchorInstances(world);   // (precise far from the origin: renderAnchor.js; the viewmodel copies stay put)
             this.scene.add(world);
             const vm = new THREE.InstancedMesh(geo, mat, 24);
             vm.name = `vm_cases_${k}`;

@@ -28,7 +28,7 @@ const CELL = 64;                    // lamp lookup grid (metres)
 const DRAW_DISTANCE = 520;          // lamps further than this aren't drawn
 const POOL_DISTANCE = 320;          // ground pools further than this aren't drawn
 const REBUILD_MOVE = 24;            // re-gather visible lamps after the camera moves this far
-const MAX_VISIBLE = 2600;
+const MAX_VISIBLE = 6000;   // (room for DRAW_DISTANCE * drawScale while flying)
 const POLE_H = 7.6;                 // new lamps: head height
 const ARM = 1.9;                    // new lamps: how far the head reaches out over the road
 const LIGHT_INTENSITY = 260;      // SpotLight candela for the nearest lamps
@@ -181,6 +181,27 @@ export class StreetLamps {
      */
     constructor(scene, data, options = {}) {
         this.scene = scene;
+        this.onKnock = null;     // (lamp, speed) => void (game.html: sparks, glass)
+        this.onLand = null;
+        this._setData(data);
+        this._makeMeshes(scene, options);
+    }
+
+    /**
+     * Swaps the lamps for another set (the Ohio lamps round the player: ohioProps.js), keeping the meshes and lights.
+     * Their colliders come out of spatialGrid; call setGround again after.
+     */
+    setData(data, spatialGrid = null) {
+        if (spatialGrid && this.knock.entries) for (const e of this.knock.entries) if (e) spatialGrid.removeStatic(e);
+        for (const s of this.slots) { s.lamp = -1; s.level = 0; s.fading = false; s.light.visible = false; s.light.intensity = 0; }
+        this._lampSlot.clear();
+        this._setData(data);
+        this._lampOn = new Float32Array(this.count);
+        this._lastBuild.x = Infinity;
+        this._dirty = true;
+    }
+
+    _setData(data) {
         const mapL = data.mapLamps || [];
         const newL = data.lamps || [];
         const nMap = mapL.length / 3, nNew = newL.length / 3;
@@ -221,8 +242,6 @@ export class StreetLamps {
         this.knock = new PoleSet(this.baseX, this.baseZ, { radius: 0.14, height: POLE_H, breakSpeed: LAMP_BREAK, slow: 0.12 });
         this.knock.onKnock = (i, speed) => { this._dirty = true; if (this.onKnock) this.onKnock(i, speed); };
         this.knock.onLand = (i, hit) => { if (this.onLand) this.onLand(i, hit); };
-        this.onKnock = null;     // (lamp, speed) => void (game.html: sparks, glass)
-        this.onLand = null;
         this.slotOf = new Int32Array(n).fill(-1);
 
         this.grid = new Map();
@@ -232,7 +251,10 @@ export class StreetLamps {
             if (!arr) this.grid.set(key, (arr = []));
             arr.push(i);
         }
+    }
 
+    _makeMeshes(scene, options) {
+        const n = this.count;
         // ---- Meshes ----
         const poleMat = new THREE.MeshStandardMaterial({ name: 'StreetLampPole', color: 0x7d8186, roughness: 0.55, metalness: 0.6 });
         this.poles = new THREE.InstancedMesh(buildPoleGeometry(), poleMat, MAX_VISIBLE);
@@ -317,6 +339,7 @@ export class StreetLamps {
         this.postCount = 0;
         this.poolSlot = new Int32Array(MAX_VISIBLE); // glow/pool instance -> pool instance (-1 = none)
         this._lastBuild = new THREE.Vector3(Infinity, 0, Infinity);
+        this.drawScale = 1;   // (game.html widens it while flying)
         this._matrix = new THREE.Matrix4();
         this._quat = new THREE.Quaternion();
         this._scale = new THREE.Vector3(1, 1, 1);
@@ -358,7 +381,7 @@ export class StreetLamps {
 
     _gather(cam) {
         const cx = cam.x, cz = cam.z;
-        const r = DRAW_DISTANCE;
+        const r = DRAW_DISTANCE * this.drawScale;
         const x0 = Math.floor((cx - r) / CELL), x1 = Math.floor((cx + r) / CELL);
         const z0 = Math.floor((cz - r) / CELL), z1 = Math.floor((cz + r) / CELL);
         let nv = 0, np = 0, npool = 0, npost = 0;
@@ -527,6 +550,12 @@ export class StreetLamps {
         this.glowMat.uniforms.uIntensity.value = 1.0;
         this.poolMat.uniforms.uIntensity.value = 0.42;
 
+        if (this._gScale !== this.drawScale) {
+            this._gScale = this.drawScale;
+            this.glowMat.uniforms.uFadeNear.value = DRAW_DISTANCE * 0.7 * this.drawScale;
+            this.glowMat.uniforms.uFadeFar.value = DRAW_DISTANCE * this.drawScale;
+            this._lastBuild.x = Infinity;
+        }
         const dx = cameraPos.x - this._lastBuild.x, dz = cameraPos.z - this._lastBuild.z;
         if (dx * dx + dz * dz > REBUILD_MOVE * REBUILD_MOVE) {
             this._gather(cameraPos);

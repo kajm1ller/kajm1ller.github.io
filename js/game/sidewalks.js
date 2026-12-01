@@ -16,6 +16,7 @@
  *   sw.update(cameraPosition, viewDistance)    each frame (cheap: only when the camera moved a few metres)
  */
 import * as THREE from 'three';
+import { OhioChunks } from './ohioChunks.js';
 
 export const SIDEWALK_CONFIG = {
     CELL: 400,                 // m: merge cell
@@ -128,9 +129,11 @@ function frame(pts) {
 }
 
 class Batch {
+    static ox = 0;
+    static oz = 0;   // (vertices round the origin they're built at: precise far out)
     constructor() { this.pos = []; this.nor = []; this.uv = []; this.idx = []; }
     get count() { return this.pos.length / 3; }
-    v(x, y, z, nx, ny, nz, u, w) { this.pos.push(x, y + (Batch.ground ? Batch.ground(x, z) : 0), z); this.nor.push(nx, ny, nz); this.uv.push(u, w); return this.count - 1; }
+    v(x, y, z, nx, ny, nz, u, w) { this.pos.push(x - Batch.ox, y + (Batch.ground ? Batch.ground(x, z) : 0), z - Batch.oz); this.nor.push(nx, ny, nz); this.uv.push(u, w); return this.count - 1; }
     quad(a, b, c, d) { this.idx.push(a, b, c, a, c, d); }
     geometry() {
         const g = new THREE.BufferGeometry();
@@ -141,6 +144,19 @@ class Batch {
         g.computeBoundingSphere();
         return g;
     }
+}
+
+let _materials = null;
+/** One set of materials for every Sidewalks (BG's and Ohio's chunks: compiled once). */
+function sidewalkMaterials() {
+    if (_materials) return _materials;
+    const concrete = new THREE.MeshStandardMaterial({ map: concreteTexture(false, 11), roughness: 0.92, metalness: 0 });
+    const kerb = new THREE.MeshStandardMaterial({ map: concreteTexture(false, 23), color: 0xf2f0ea, roughness: 0.9, metalness: 0 });
+    const plaza = new THREE.MeshStandardMaterial({ map: concreteTexture(true, 37), roughness: 0.92, metalness: 0 });
+    const brick = new THREE.MeshStandardMaterial({ map: brickTexture(), roughness: 0.95, metalness: 0 });
+    // (the kerb texture's joint line is every metre along, so stretch it out)
+    kerb.map.repeat.set(1 / 3, 1);
+    return (_materials = { walk: concrete, kerb, plaza, brick });
 }
 
 export class Sidewalks {
@@ -233,7 +249,7 @@ export class Sidewalks {
     }
 
     /** A kerb along `pts` (the street on the right): road face at the line, its back sloping into the lawn. */
-    _kerb(map, pts) {
+    _kerb(map, pts, flags = 0) {
         const C = SIDEWALK_CONFIG;
         const { nx, nz, miter, cum } = frame(pts);
         const n = pts.length, total = cum[n - 1];
@@ -241,7 +257,8 @@ export class Sidewalks {
         // profile across (offset out from the road, height): the face, a rounded nose, the top, the back
         const prof = [[0, -0.02], [0, C.KERB_H - 0.025], [0.025, C.KERB_H], [C.KERB_W, C.KERB_H], [C.KERB_BACK, 0.01]];
         const pn = [[-1, 0], [-1, 0.2], [-0.4, 1], [0.2, 1], [0.7, 0.7]];
-        const hAt = (s) => closed ? 1 : Math.max(0.12, Math.min(1, s / C.KERB_DROP, (total - s) / C.KERB_DROP));
+        // (flags: 1 the start carries on into the next piece, 2 the end: no ramp there)
+        const hAt = (s) => closed ? 1 : Math.max(0.12, Math.min(1, flags & 1 ? 1 : s / C.KERB_DROP, flags & 2 ? 1 : (total - s) / C.KERB_DROP));
         let prev = null;
         for (let i = 0; i < n; i++) {
             const [x, z] = pts[i], m = miter[i];
@@ -268,17 +285,22 @@ export class Sidewalks {
         }
     }
 
-    /** @param {(x: number, z: number) => number} [ground] the terrain's height (terrain.js): everything is draped over it */
-    build(data, ground = null) {
+    /**
+     * @param {(x: number, z: number) => number} [ground] the terrain's height (terrain.js): everything is draped over it
+     * @param {{x: number, z: number}} [origin] vertices are kept round this (root moved there): out in Ohio
+     */
+    build(data, ground = null, origin = null) {
         this._ground = ground || (() => 0);
         const C = SIDEWALK_CONFIG;
         const map = new Map();
         const line = (flat, stride = 2) => { const p = []; for (let i = 0; i + 1 < flat.length; i += stride) p.push([flat[i] / 10, flat[i + 1] / 10]); return p; };
         Batch.ground = this._ground;   // (every vertex is raised by the ground under it)
-        for (const flat of data.curbs || []) {
-            const pts = line(flat);
+        Batch.ox = origin ? origin.x : 0; Batch.oz = origin ? origin.z : 0;
+        const curbs = data.curbs || [];
+        for (let i = 0; i < curbs.length; i++) {
+            const pts = line(curbs[i]);
             if (pts.length < 2) continue;
-            this._kerb(map, pts);
+            this._kerb(map, pts, data.curbFlags ? data.curbFlags[i] : 0);
             this.stats.curbs++;
         }
         for (const flat of data.walks || []) {
@@ -300,13 +322,8 @@ export class Sidewalks {
         }
 
         Batch.ground = null;
-        const concrete = new THREE.MeshStandardMaterial({ map: concreteTexture(false, 11), roughness: 0.92, metalness: 0 });
-        const kerb = new THREE.MeshStandardMaterial({ map: concreteTexture(false, 23), color: 0xf2f0ea, roughness: 0.9, metalness: 0 });
-        const plaza = new THREE.MeshStandardMaterial({ map: concreteTexture(true, 37), roughness: 0.92, metalness: 0 });
-        const brick = new THREE.MeshStandardMaterial({ map: brickTexture(), roughness: 0.95, metalness: 0 });
-        // (the kerb texture's joint line is every metre along, so stretch it out)
-        kerb.map.repeat.set(1 / 3, 1);
-        this.materials = { walk: concrete, kerb, plaza, brick };
+        Batch.ox = Batch.oz = 0;
+        this.materials = sidewalkMaterials();
 
         for (const c of map.values()) {
             const group = new THREE.Group();
@@ -325,6 +342,8 @@ export class Sidewalks {
             this.cells.push({ group, cx: c.cx, cz: c.cz });
         }
         this.stats.cells = this.cells.length;
+        if (origin) this.root.position.set(origin.x, 0, origin.z);
+        this.root.updateMatrix();
         this.root.matrixAutoUpdate = false;
         return this;
     }
@@ -362,4 +381,58 @@ export class Sidewalks {
 
     /** Flat (x, z) triangles under every kerb and sidewalk, for the grass mask. */
     blockerTriangles() { return new Float32Array(this._tris); }
+
+    /** Frees the geometry (the materials are shared). */
+    dispose() {
+        for (const c of this.cells) for (const m of c.group.children) m.geometry.dispose();
+        if (this.root.parent) this.root.parent.remove(this.root);
+    }
+}
+
+/**
+ * Ohio's kerbs and sidewalks (outside Bowling Green), from mapohio/sidewalks/ (tools/ohio/buildOhioSidewalks.mjs,
+ * this file's format per chunk), streamed by ohioChunks.js: each chunk within 1 km whose ground is here is a Sidewalks
+ * of its own round its centre, dropped past 1.7 km; its grass blockers go to the grass as a set of their own.
+ *
+ *   const osw = new OhioSidewalks({ grass: () => grassSystem });  osw.ground = groundY; osw.terrain = terrain;
+ *   await osw.init();  scene.add(osw.root);  osw.update(x, z, cameraPosition, viewDistance) each frame;  osw.heightAt(x, z)
+ */
+export class OhioSidewalks extends OhioChunks {
+    constructor({ ground = null, terrain = null, grass = null, baseUrl = '/mapohio/sidewalks/' } = {}) {
+        super({ baseUrl, load: 1000, drop: 1700, name: 'ohioSidewalks' });
+        Object.assign(this, { ground, terrain, grass });
+    }
+
+    ready(cx, cz) {
+        const T = this.terrain, C = this.chunk;
+        if (!T || !T.groundReadyAt) return true;
+        for (const [a, b] of [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]]) if (!T.groundReadyAt((cx + a) * C, (cz + b) * C)) return false;
+        return true;
+    }
+
+    _grassSet(k, tris) {
+        const g = this.grass && this.grass();
+        if (g && g.setBlockerSet) g.setBlockerSet('ohiosw:' + k, tris);
+    }
+
+    make(data, origin, k) {
+        const sw = new Sidewalks().build(data, this.ground, origin);
+        this._grassSet(k, sw.blockerTriangles());
+        return sw;
+    }
+
+    dropped(k) { this._grassSet(k, null); }
+
+    /** The kerb / sidewalk top under (x, z) above the ground (0 off them). */
+    heightAt(x, z) {
+        if (!this.built.size) return 0;
+        const C = this.chunk, cx = Math.floor(x / C), cz = Math.floor(z / C);
+        let h = 0;
+        // (a chunk's lines start in it but reach up to ~200 m out)
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+            const sw = this.built.get((cx + a) + ',' + (cz + b));
+            if (sw) h = Math.max(h, sw.heightAt(x, z));
+        }
+        return h;
+    }
 }

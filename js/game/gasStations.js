@@ -248,12 +248,12 @@ export class GasStations {
         }
         // Their building colliders
         const grid = this.spatialGrid;
-        if (grid && grid.cells) {
+        if (grid && grid.cellAt) {
             for (const s of this.sites) {
                 const R = s.bounds;
                 for (let row = grid._getRow(R.minZ - M); row <= grid._getRow(R.maxZ + M); row++) {
                     for (let col = grid._getCol(R.minX - M); col <= grid._getCol(R.maxX + M); col++) {
-                        const cell = grid.cells[row * grid.cols + col];
+                        const cell = grid.cells.get(row * grid.cols + col);   // (sparse: spatialGrid.js)
                         if (!cell || !cell.staticItems) continue;
                         cell.staticItems = cell.staticItems.filter((e) => !(typeof e.id === 'string' && e.id.startsWith('building_')
                             && e.x > R.minX - M && e.x < R.maxX + M && e.z > R.minZ - M && e.z < R.maxZ + M && e.maxX - e.minX < 45 && e.maxZ - e.minZ < 45));

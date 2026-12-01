@@ -19,8 +19,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OSM_FILE = path.join(ROOT, 'newmap2/OSM2World-latest-bin/map.osm');
+// CITYNAV_OSM and CITYNAV_OBJS (comma-separated OBJs) bake another town instead (tools/ohio/bakeTownNav.mjs)
+const OSM_FILE = process.env.CITYNAV_OSM ? path.resolve(process.env.CITYNAV_OSM) : path.join(ROOT, 'newmap2/OSM2World-latest-bin/map.osm');
 const OBJ_DIR = path.join(ROOT, 'mapfinal');
+const OBJ_FILES = process.env.CITYNAV_OBJS ? process.env.CITYNAV_OBJS.split(',').map((f) => path.resolve(f))
+    : fs.existsSync(OBJ_DIR) ? fs.readdirSync(OBJ_DIR).filter((f) => f.endsWith('.obj')).map((f) => path.join(OBJ_DIR, f)) : [];
 const OUT_FILE = process.env.CITYNAV_OUT ? path.resolve(process.env.CITYNAV_OUT) : path.join(ROOT, 'js/game/data/cityNav.json');
 
 // Must match ANOTHERMAPO_CONFIG.MAP_OFFSET in js/game/mapLoader.js
@@ -133,8 +136,8 @@ const Y0 = mercY(LAT0);
 function project(lat, lon) {
     return [(lon - LON0) * D2R * K + MAP_OFFSET.x, -(mercY(lat) - Y0) * K + MAP_OFFSET.z];
 }
-const [bMinX, bMaxZ] = project(parseFloat(bm[1]), parseFloat(bm[2]));
-const [bMaxX, bMinZ] = project(parseFloat(bm[3]), parseFloat(bm[4]));
+let [bMinX, bMaxZ] = project(parseFloat(bm[1]), parseFloat(bm[2]));
+let [bMaxX, bMinZ] = project(parseFloat(bm[3]), parseFloat(bm[4]));
 
 function parseTags(body) {
     const tags = {};
@@ -180,6 +183,11 @@ const ways = [];
 }
 console.timeEnd('parse osm');
 console.log(`nodes ${NX.length}, ways ${ways.length}, tagged nodes ${taggedNodes.length}`);
+// another town's extract keeps the whole map's <bounds> (for the projection): its own box is where its nodes are
+if (process.env.CITYNAV_OSM) {
+    bMinX = Infinity; bMaxX = -Infinity; bMinZ = Infinity; bMaxZ = -Infinity;
+    for (let i = 0; i < NX.length; i++) { bMinX = Math.min(bMinX, NX[i]); bMaxX = Math.max(bMaxX, NX[i]); bMinZ = Math.min(bMinZ, NZ[i]); bMaxZ = Math.max(bMaxZ, NZ[i]); }
+}
 
 // ---------------------------------------------------------------------------------------------
 // 2. Rasterize rendered asphalt (1 m bitset) to measure real street widths
@@ -200,9 +208,9 @@ function isAsphalt(x, z) {
     return (asphalt[i >> 3] & (1 << (i & 7))) !== 0;
 }
 let asphaltTris = 0;
-if (fs.existsSync(OBJ_DIR)) {
-    for (const f of fs.readdirSync(OBJ_DIR).filter((f) => f.endsWith('.obj'))) {
-        const lines = fs.readFileSync(path.join(OBJ_DIR, f), 'utf8').split('\n');
+{
+    for (const f of OBJ_FILES) {
+        const lines = fs.readFileSync(f, 'utf8').split('\n');
         const V = [];
         let on = false;
         for (const L of lines) {

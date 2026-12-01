@@ -232,6 +232,28 @@ export class PowerLines {
      */
     constructor(scene, data, o = {}) {
         this.scene = scene;
+        this.drawScale = 1;   // (game.html widens it while flying)
+        this.wireMat = new THREE.LineBasicMaterial({ name: 'PowerWire', color: 0x1d1d1f });
+        this.cells = new Map();
+        this._setData(data);
+        this._makeMeshes(scene, o);
+    }
+
+    /**
+     * Swaps the poles for another set (the Ohio ones round the player: ohioProps.js), keeping meshes, sparks and sound.
+     * Their colliders come out of spatialGrid; call setGround again after.
+     */
+    setData(data, spatialGrid = null) {
+        if (spatialGrid && this.poles.entries) for (const e of this.poles.entries) if (e) spatialGrid.removeStatic(e);
+        for (const c of this.cells.values()) if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); }
+        this.cells.clear();
+        this.live.length = 0;
+        this._setData(data);
+        for (const m of this.meshes) m.count = 0;
+        this._last.x = Infinity;
+    }
+
+    _setData(data) {
         const pl = data.poles || [], sp = data.spans || [];
         const n = pl.length / 3;
         this.n = n;
@@ -272,10 +294,20 @@ export class PowerLines {
             if (this.kind[i] !== 2 && deg > 0 && (deg === 1 || pull > 0.6)) { this.guy[i * 2] = -sx / pull; this.guy[i * 2 + 1] = -sz / pull; }
             this.transformer[i] = this.kind[i] === 0 && deg > 0 && hash01(i * 7 + 11) < 0.18 ? 1 : 0;
         }
+        this.slot = new Int32Array(n).fill(-1);      // pole -> instance in its kind's mesh
+        this.tSlot = new Int32Array(n).fill(-1);     // pole -> transformer instance
+        this.spanCell = []; this.spanOff = new Int32Array(ns); this.spanLen0 = new Float32Array(ns);
+        this.guyCell = new Array(n).fill(null); this.guyOff = new Int32Array(n);
+        this.snapped = new Map();    // span -> { wire, x, y, z }  a wire broken at its fallen pole, lying on the ground
+        this.built = false;
+        if (this.poles && this.stats) this.poles.onKnock = (i, speed) => this._knocked(i, speed);
+        if (this.poles && this.stats) this.poles.onLand = (i, hit) => { if (this.onLand) this.onLand(i, hit); };
+    }
 
+    _makeMeshes(scene, o) {
         // ---- poles: instanced, the ones near the camera ----
         const mat = new THREE.MeshStandardMaterial({ name: 'PowerPole', vertexColors: true, roughness: 0.88, metalness: 0.05 });
-        const MAXV = 1400;
+        const MAXV = 4000;   // (room for the poles out to DRAW * drawScale while flying)
         this.meshes = [buildDistGeometry(), buildLineGeometry(), buildTransformerGeometry()].map((g, k) => {
             const m = new THREE.InstancedMesh(g, mat, MAXV);
             m.name = ['power_poles', 'power_poles_line', 'power_transformers'][k];
@@ -288,20 +320,12 @@ export class PowerLines {
             scene.add(m);
             return m;
         });
-        this.slot = new Int32Array(n).fill(-1);      // pole -> instance in its kind's mesh
-        this.tSlot = new Int32Array(n).fill(-1);     // pole -> transformer instance
         this._last = new THREE.Vector3(Infinity, 0, Infinity);
         this._m = new THREE.Matrix4();
 
-        // ---- wires: LineSegments per cell ----
-        this.wireMat = new THREE.LineBasicMaterial({ name: 'PowerWire', color: 0x1d1d1f });
-        this.cells = new Map();
-        this.spanCell = []; this.spanOff = new Int32Array(ns); this.spanLen0 = new Float32Array(ns);
-        this.guyCell = new Array(n).fill(null); this.guyOff = new Int32Array(n);
-        this.snapped = new Map();    // span -> { wire, x, y, z }  a wire broken at its fallen pole, lying on the ground
+        // ---- wires: LineSegments per cell (this.cells, built by setGround) ----
         this.live = [];              // { x, y, z, t, next }  loose live ends
         this.ground = () => 0;
-        this.built = false;
 
         // ---- sparks ----
         const dot = softDotTexture();
@@ -361,6 +385,9 @@ export class PowerLines {
             c.mesh.name = 'power_wires';
             c.mesh.frustumCulled = false;
             c.mesh.matrixAutoUpdate = false;
+            c.mesh.position.set(c.cx, 0, c.cz);
+            c.mesh.updateMatrix();
+            c.mesh.updateMatrixWorld(true);
             this.scene.add(c.mesh);
         }
         for (let s = 0; s < this.spanA.length; s++) this._writeSpan(s, true);
@@ -406,7 +433,7 @@ export class PowerLines {
                     Q.y -= 4 * sag * t * (1 - t);
                     const gy = G(Q.x, Q.z) + 0.04;
                     if (Q.y < gy) Q.y = gy;
-                    arr[o++] = Q.x; arr[o++] = Q.y; arr[o++] = Q.z;
+                    arr[o++] = Q.x - c.cx; arr[o++] = Q.y; arr[o++] = Q.z - c.cz;   // (round the cell's centre: precise far out)
                 }
             }
         }
@@ -419,11 +446,11 @@ export class PowerLines {
         const ay = this.ground(ax, az) + 0.05;
         if (this.poles.state[i] !== 0) {
             // the guy's let go: it lies on the ground by its anchor
-            c.arr.set([ax, ay, az, ax - gx * 2.5, this.ground(ax - gx * 2.5, az - gz * 2.5) + 0.04, az - gz * 2.5], o);
+            c.arr.set([ax - c.cx, ay, az - c.cz, ax - gx * 2.5 - c.cx, this.ground(ax - gx * 2.5, az - gz * 2.5) + 0.04, az - gz * 2.5 - c.cz], o);
             return;
         }
         this.poles.point(i, 0, 0, GUY_AT, 0, _a);
-        c.arr.set([_a.x, _a.y, _a.z, ax, ay, az], o);
+        c.arr.set([_a.x - c.cx, _a.y, _a.z - c.cz, ax - c.cx, ay, az - c.cz], o);
     }
 
     // ---- knocking down ----
@@ -478,6 +505,7 @@ export class PowerLines {
     update(dt, cam) {
         if (!this.built) return;
         this._listener = cam;
+        if (this._gScale !== this.drawScale) this._last.set(1e9, 0, 1e9);   // (drawScale changed: gather again)
         const dx = cam.x - this._last.x, dz = cam.z - this._last.z;
         if (dx * dx + dz * dz > P.REBUILD_MOVE * P.REBUILD_MOVE) this._gather(cam);
 
@@ -521,7 +549,7 @@ export class PowerLines {
         }
         this.audio.buzz(buzz);
         this.sparks.update(dt); this.glow.update(dt); this.smoke.update(dt);
-        for (const c of this.cells.values()) c.mesh.visible = Math.hypot(c.cx - cam.x, c.cz - cam.z) < P.WIRE_DRAW + P.CELL * 0.71;
+        for (const c of this.cells.values()) c.mesh.visible = Math.hypot(c.cx - cam.x, c.cz - cam.z) < P.WIRE_DRAW * this.drawScale + P.CELL * 0.71;
     }
 
     _place(i) {
@@ -535,7 +563,8 @@ export class PowerLines {
     }
 
     _gather(cam) {
-        const near = this.poles.near(cam.x, cam.z, P.DRAW, this._near || (this._near = []));
+        this._gScale = this.drawScale;
+        const near = this.poles.near(cam.x, cam.z, P.DRAW * this.drawScale, this._near || (this._near = []));
         const cnt = [0, 0, 0];
         this.slot.fill(-1); this.tSlot.fill(-1);
         for (const i of near) {

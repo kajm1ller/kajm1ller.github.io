@@ -42,7 +42,7 @@ import { TireSmokeSystem } from './tireSmoke.js';
 import { PoliceSystem, PoliceVehicle, PoliceOfficer, PoliceSirenAudio, createPoliceOfficerMesh } from './police.js';
 
 // Pre-allocated singleton spatial hash grid broadphase (40x40 cells covering 600m world)
-export const spatialGrid = new SpatialGrid(CONFIG.GRID.WORLD_HALF_SIZE, CONFIG.GRID.CELL_SIZE);
+export const spatialGrid = new SpatialGrid(CONFIG.GRID.WORLD_HALF_SIZE, CONFIG.GRID.CELL_SIZE, CONFIG.GRID.BOUNDS);
 
 // Reusable scratch array for queries
 export const scratchQueryResults = [];

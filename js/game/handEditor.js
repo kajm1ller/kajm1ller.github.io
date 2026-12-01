@@ -18,25 +18,31 @@ const STORE = 'kajsim.handTweak.v3';   // (v3: the grip worked out from the rim;
 // adjustments on top of the grip carInterior.js works out from the rim (the hand along the rim and the forearm, the
 // fingers closed round it); the left hand is the mirror image of this right hand
 const DEFAULT_RIGHT = { rot: [0, 0, 0], pos: [0, 0, 0], fingers: {} };
+// the phone hand's grip, set with the hand editor
+const DEFAULT_PHONE = {
+    rot: [0, 0, 0], pos: [0, 0, 0],
+    fingers: { pinky3: [-0.269, 0, 0], thumb1: [-1.323, 0, 0], thumb2: [2.029, 0.218, 3.001], thumb3: [0.506, 0, 0] },
+};
 /** A hand at the default grip (side -1 left, 1 right). */
-export function blankHand(side = 1) {
+export function blankHand(side = 1, D = DEFAULT_RIGHT) {
     const m = side < 0 ? (a) => [a[0], -a[1], -a[2]] : (a) => [...a];
     const fingers = Array.from({ length: 15 }, () => [0, 0, 0]);
-    for (const [k, v] of Object.entries(DEFAULT_RIGHT.fingers)) {
+    for (const [k, v] of Object.entries(D.fingers)) {
         fingers[FINGER_NAMES.indexOf(k.slice(0, -1)) * 3 + (+k.slice(-1) - 1)] = m(v);
     }
-    const pos = side < 0 ? [-DEFAULT_RIGHT.pos[0], DEFAULT_RIGHT.pos[1], DEFAULT_RIGHT.pos[2]] : [...DEFAULT_RIGHT.pos];
-    return { rot: m(DEFAULT_RIGHT.rot), pos, fingers, shoulder: [0, 0, 0], elbow: [0, 0, 0] };
+    const pos = side < 0 ? [-D.pos[0], D.pos[1], D.pos[2]] : [...D.pos];
+    return { rot: m(D.rot), pos, fingers, shoulder: [0, 0, 0], elbow: [0, 0, 0] };
 }
 // P: the hand holding the phone (side 'phone'; pos in the phone's frame, never mirrored)
-export const HAND_TWEAK = { mirror: true, L: blankHand(-1), R: blankHand(1), P: blankHand(1) };
+export const phoneHand = () => blankHand(1, DEFAULT_PHONE);
+export const HAND_TWEAK = { mirror: true, L: blankHand(-1), R: blankHand(1), P: phoneHand() };
 try {
     const s = typeof localStorage !== 'undefined' && JSON.parse(localStorage.getItem(STORE) || 'null');
     if (s && s.L && s.R) {
         HAND_TWEAK.mirror = s.mirror !== false;
         HAND_TWEAK.L = Object.assign(blankHand(-1), s.L);
         HAND_TWEAK.R = Object.assign(blankHand(1), s.R);
-        if (s.P) HAND_TWEAK.P = Object.assign(blankHand(1), s.P);
+        if (s.P) HAND_TWEAK.P = Object.assign(phoneHand(), s.P);
     }
 } catch (e) { /* no storage */ }
 if (typeof window !== 'undefined') window.__handtweak__ = window.__HANDTWEAK__ = HAND_TWEAK;

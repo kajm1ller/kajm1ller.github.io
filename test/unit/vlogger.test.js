@@ -84,3 +84,19 @@ test('Vlog: never quiet: a line a moment after the last, about what is around', 
     assert.ok(new Set(said).size > said.length * 0.9, 'hardly any repeats');
     assert.ok(said.some((l) => /Main Street/.test(l)) && said.some((l) => /rainy/.test(l)), said.join(' | '));
 });
+
+test('high and drunk talk by drug and how far gone; business and Walmart talk', () => {
+    const { v, said, run } = rig();
+    v.start();
+    run(60, { foot: true, buzz: { kind: 'psych', tier: 2 } });
+    assert.ok(said.some((t) => VLOG_LINES.onPsychHard.some((L) => t.includes(L.slice(4, 30)))), said.join(' | '));
+    for (const k of ['weed', 'stim', 'meth', 'opioid', 'ketamine', 'psych', 'drunk']) {
+        const K = k.charAt(0).toUpperCase() + k.slice(1);
+        assert.ok(VLOG_LINES['on' + K].length && VLOG_LINES['on' + K + 'Hard'].length, k);
+    }
+    const r = rig();
+    r.v.start();
+    r.run(90, { foot: true, biz: { kind: 'food', name: 'Pagliai\'s' } });
+    assert.ok(r.said.some((t) => t.includes('Pagliai\'s')), r.said.join(' | '));
+    assert.ok(r.v.event('enterWalmart'));
+});

@@ -53,21 +53,31 @@ test('drape: ground follows the terrain, split where it bends, with no cracks', 
     assert.ok(c0.nrm[0] / 32767 < -0.01, 'normal leans with the slope');
 });
 
-test('drape: a building is raised whole onto the lowest ground under it, and its collider with it', () => {
+test('drape: a building rides at the highest ground under it, its base down to the ground at each corner (none of it buried, none floating), its collider from the lowest ground up', () => {
     const t = testTerrain();
     const part = parseMapPart(OBJ, { ...opts(t), blocks: true });
     const bld = part.chunks.filter((c) => part.slotNames[c.slot] === 'BUILDING_DEFAULT_0');
-    const ys = [];
-    for (const c of bld) for (let i = 0; i < c.pos.length; i += 3) ys.push(c.pos[i + 1]);
-    const lo = Math.min(...ys), hi = Math.max(...ys);
-    let ground = Infinity;
-    for (const [x, z] of [[38, 38], [42, 38], [42, 42], [38, 42]]) ground = Math.min(ground, t.heightAt(x, z));
-    assert.ok(Math.abs(lo - ground) < 1e-3, `base on the lowest corner's ground (${lo} vs ${ground})`);
-    assert.ok(Math.abs(hi - lo - 6) < 1e-3, 'still 6 m tall: walls plumb');
-    // the building's collider block moved up by the same
+    let lo = Infinity, hiG = -Infinity;
+    for (const [x, z] of [[38, 38], [42, 38], [42, 42], [38, 42]]) { lo = Math.min(lo, t.heightAt(x, z)); hiG = Math.max(hiG, t.heightAt(x, z)); }
+    assert.ok(hiG - lo > 0.05, 'the test ground slopes under the building');
+    let top = -Infinity, buried = 0, floating = 0;
+    for (const c of bld) for (let i = 0; i < c.pos.length; i += 3) {
+        const x = c.pos[i], y = c.pos[i + 1], z = c.pos[i + 2], g = t.heightAt(x, z);
+        top = Math.max(top, y);
+        if (y < g - 1e-3) buried++;
+        // a base corner (low ones): exactly on the ground under it
+        if (y < hiG + 3 && Math.abs(y - g) > 1e-3) floating++;
+    }
+    assert.equal(buried, 0, 'no vertex below the ground');
+    assert.equal(floating, 0, 'every base vertex on the ground under it');
+    assert.ok(Math.abs(top - (hiG + 6)) < 1e-3, `the roof 6 m over the highest corner's ground (${top} vs ${hiG + 6})`);
     let found = false;
     for (let b = 0; b < part.blocks.length; b += 6) {
-        if (part.blocks[b] > 37 && part.blocks[b + 3] < 43) { found = true; assert.ok(Math.abs(part.blocks[b + 1] - ground) < 1e-3); }
+        if (part.blocks[b] > 37 && part.blocks[b + 3] < 43) {
+            found = true;
+            assert.ok(Math.abs(part.blocks[b + 1] - lo) < 1e-3, 'collider down to the lowest ground');
+            assert.ok(Math.abs(part.blocks[b + 4] - (hiG + 6)) < 1e-3, 'collider up to the roof');
+        }
     }
     assert.ok(found, 'building collider block');
 });

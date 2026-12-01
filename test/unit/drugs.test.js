@@ -216,3 +216,17 @@ test('DMT: one hit, speckles, a burst, minutes in hyperspace, then dark and back
     at(DMT_TRIP.END + 2);
     assert.equal(fx.doses.length, 0);
 });
+
+test('buzz: the drug you are most on, and how far gone', () => {
+    const fx = new DrugEffects();
+    assert.equal(fx.buzz(), null);
+    fx.dose('joint');
+    fx.doses[0].t = DRUGS.joint.onset + 1;      // at its peak
+    assert.deepEqual([fx.buzz().kind, fx.buzz().tier], ['weed', 2]);
+    fx.bac = ALCOHOL.HAMMERED * 2;              // drunker than high
+    assert.equal(fx.buzz().kind, 'drunk');
+    fx.clear(); fx.dose('meth'); fx.doses[0].t = DRUGS.meth.onset + 1;
+    assert.equal(fx.buzz().kind, 'meth');
+    fx.clear(); fx.bac = ALCOHOL.HAMMERED * 0.4;
+    assert.deepEqual([fx.buzz().kind, fx.buzz().tier], ['drunk', 1]);
+});

@@ -159,7 +159,7 @@
 
         /* Buttons: black, a little darker on hover, outlined while pressed */
         #start-btn, #name-input button, #image-upload-btn, #dev-menu-btn, #mp-chat-btn,
-        #radio-controls button, #dev-menu button.dev-action {
+        #radio-controls button, #radio-tune-row button, #radio-btn-source, #dev-menu button.dev-action {
             background: var(--ui-bg);
             color: var(--ui-fg);
             font-family: var(--ui-font);
@@ -169,10 +169,10 @@
             transition: background 0.12s, box-shadow 0.12s;
         }
         #start-btn:hover, #name-input button:hover, #image-upload-btn:hover, #dev-menu-btn:hover,
-        #mp-chat-btn:hover, #radio-controls button:hover, #dev-menu button.dev-action:hover {
+        #mp-chat-btn:hover, #radio-controls button:hover, #radio-tune-row button:hover, #radio-btn-source:hover, #dev-menu button.dev-action:hover {
             background: var(--ui-bg-strong);
         }
-        #radio-controls button:active, #dev-menu button.dev-action:active, #image-upload-btn.has-image {
+        #radio-controls button:active, #radio-tune-row button:active, #radio-btn-source:active, #dev-menu button.dev-action:active, #image-upload-btn.has-image {
             background: var(--ui-bg-strong);
             box-shadow: inset 0 0 0 1px var(--ui-fg);
         }
@@ -269,6 +269,25 @@
         #radio-volume-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
         #radio-volume-slider { flex: 1; min-width: 0; accent-color: var(--ui-fg); cursor: pointer; height: 5px; }
         #radio-volume-val { color: var(--ui-dim); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+        /* the real-radio tuner (radioTuner.js) */
+        #radio-tuner { display: none; margin-bottom: 8px; }
+        #radio-ui.tuner #radio-tuner { display: block; }
+        #radio-ui.tuner #radio-track-title { display: none; }
+        #radio-dial-row { display: flex; align-items: baseline; gap: 8px; }
+        #radio-freq { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; line-height: 1; }
+        #radio-unit { font-size: 11px; color: var(--ui-dim); }
+        #radio-st { font-size: 10px; font-weight: 700; color: var(--ui-dim); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; visibility: hidden; }
+        #radio-bars { margin-left: auto; display: flex; align-items: flex-end; gap: 2px; height: 14px; }
+        #radio-bars i { width: 4px; background: rgba(255, 255, 255, 0.18); border-radius: 1px; }
+        #radio-bars i.on { background: var(--ui-fg); }
+        #radio-station { font-size: 13px; font-weight: 600; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; }
+        #radio-rds { font-size: 12px; color: var(--ui-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }
+        #radio-scale { position: relative; height: 10px; margin-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.25);
+            background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 1px, transparent 1px 10%); cursor: ew-resize; }
+        #radio-needle { position: absolute; top: -4px; width: 2px; height: 14px; background: #ff5a4a; transform: translateX(-1px); }
+        #radio-tune-row { display: none; gap: 6px; margin-bottom: 8px; }
+        #radio-ui.tuner #radio-tune-row { display: flex; }
+        #radio-tune-row button { flex: 1; padding: 5px 6px; font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, 0.4); }
 
         /* ---- Bottom centre: speech, vehicle readouts, weapon bar ---- */
         #ped-dialog { display: none; min-width: 260px; max-width: 100%; text-align: center; font-size: 15px; }
@@ -850,6 +869,20 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 <span id="radio-badge" class="ui-label">RADIO</span>
                 <span id="radio-track-title">Hot In Herre</span>
             </div>
+            <div id="radio-tuner" title="Scroll here to tune">
+                <div id="radio-dial-row">
+                    <span id="radio-freq">101.5</span><span id="radio-unit">FM</span><span id="radio-st">ST</span>
+                    <span id="radio-bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:11px"></i><i style="height:14px"></i></span>
+                </div>
+                <div id="radio-station"></div>
+                <div id="radio-rds"></div>
+                <div id="radio-scale"><div id="radio-needle"></div></div>
+            </div>
+            <div id="radio-tune-row">
+                <button id="radio-btn-down" type="button" title="Tune down ([, hold to sweep)">&#9664; Tune</button>
+                <button id="radio-btn-band" type="button" title="FM / AM (Shift+\)">AM</button>
+                <button id="radio-btn-up" type="button" title="Tune up (], hold to sweep)">Tune &#9654;</button>
+            </div>
             <div id="radio-controls">
                 <button id="radio-btn-restart" type="button" title="Restart track">Restart</button>
                 <button id="radio-btn-pause" type="button" title="Play / Pause (R)">Pause</button>
@@ -859,6 +892,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 <span id="radio-vol-icon" class="ui-label">VOL</span>
                 <input type="range" id="radio-volume-slider" min="0" max="1" step="0.01" value="0.5">
                 <span id="radio-volume-val">50%</span>
+                <button id="radio-btn-source" type="button" title="Radio / your music (;)" style="padding:3px 8px;font-size:11px;font-weight:600;background:rgba(0,0,0,0.4)">Music</button>
             </div>
         </div>
     </div>
@@ -890,6 +924,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         <button type="button" data-k="ArrowDown">▼</button>
         <button type="button" data-k="ArrowRight">▶</button>
         <button type="button" data-k="Enter">OK</button>
+        <button type="button" data-k="t">📍</button>
     </div>
     <iframe id="phone-app-frame" title="Kaj Casino" allow="autoplay"></iframe>
 
@@ -1006,6 +1041,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             PLANE_CONFIG
         } from './js/game/main.js';
         import { MultiplayerClient, RemotePlayers, MP_SEND_INTERVAL, resolveServerUrl, SMOKED as REMOTE_SMOKED } from './js/game/multiplayer.js';
+        import { MapStreamer } from './js/game/mapStream.js';
+        import { StreamBuildings } from './js/game/streamBuildings.js';
+        import { updateAnchor, RENDER_ANCHOR, anchoredMeshes, anchorInstances } from './js/game/renderAnchor.js';
         import { CloudLayer, createSkyMaterial, SKY_COLORS } from './js/game/environment.js';
         import { WeatherSystem, WEATHER_KINDS, TORNADO } from './js/game/weather.js';
         import { createLocalConsole } from './js/game/localConsole.js';
@@ -1023,8 +1061,15 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         import { TreeSystem, loadVegetation } from './js/game/vegetation.js';
         import { DayNightCycle } from './js/game/dayNight.js';
-        import { loadStreetLamps } from './js/game/streetLamps.js';
-        import { loadPowerLines } from './js/game/powerLines.js';
+        import { loadStreetLamps, StreetLamps } from './js/game/streetLamps.js';
+        import { loadPowerLines, PowerLines } from './js/game/powerLines.js';
+        import { OhioProps } from './js/game/ohioProps.js';
+        import { OhioWater } from './js/game/ohioWater.js';
+        import { HighwayTraffic } from './js/game/highwayTraffic.js';
+        import { OhioGuardrails } from './js/game/guardrails.js';
+        import { OhioSignals } from './js/game/ohioSignals.js';
+        import { OhioNature } from './js/game/ohioNature.js';
+        import { TownProps } from './js/game/townProps.js';
         import { collidePoles } from './js/game/poles.js';
         import { KnockSigns } from './js/game/knockSigns.js';
         import { GrassSystem } from './js/game/grass.js';
@@ -1038,6 +1083,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { districtAt, districtProfile, nightFactor, DISTRICTS, DOOR_KIND } from './js/game/districts.js';
         import { Dasher, DASH, distTo } from './js/game/dasher.js';
         import { Walmart } from './js/game/walmart/walmart.js';
+        import { LOT as WM_LOT } from './js/game/walmart/walmartLot.js';
         import { PRODUCT_BY_ID as WM_PRODUCT_BY_ID } from './js/game/walmart/walmartCatalog.js';
         import { ParkedCars } from './js/game/parkedCars.js';
         import { DriveThrus } from './js/game/driveThru.js';
@@ -1052,6 +1098,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { Wallet, MoneyHUD, CashDrops, hospitalBill, bailFine, pocketCash, formatMoney } from './js/game/money.js';
         import { installSoundRate, setSoundRate } from './js/game/soundRate.js';
         import { CityMap } from './js/game/cityMap.js';
+        import { OhioMap } from './js/game/ohioMap.js';
         import { GasStations, localToWorld as gasLocalToWorld } from './js/game/gasStations.js';
         import { RealBuildings, classify, setDoorCut2 } from './js/game/realBuildings.js';
         import { Garage } from './js/game/garage.js';
@@ -1074,7 +1121,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { VlogRecorder, saveVlog, VlogVoice } from './js/game/vlogRecorder.js';
         import { BLOSSOM } from './js/game/vegetation.js';
         import { NpcLife } from './js/game/npcLife.js';
-        import { openingLine, chatReply, chatOptions, nameFor, snagLine, GUN_SCARED, GUN_DRAW, FIGHT_INSULTS } from './js/game/npcTalk.js';
+        import { openingLine, chatReply, chatOptions, nameFor, snagLine, buzzLine, GUN_SCARED, GUN_DRAW, FIGHT_INSULTS } from './js/game/npcTalk.js';
         import { SmallTalkDeck } from './js/game/npcSmallTalk.js';
         import { Bars, BAR_CONFIG } from './js/game/bars.js';
         import { SnagService, SNAG_MENU, SNAG_PRICES, SNAG_CONFIG, snagTotals, RoadRouter } from './js/game/snag.js';
@@ -1094,6 +1141,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { AirTraffic } from './js/game/airTraffic.js';
         import { PropPhysics } from './js/game/propPhysics.js';
         import { Seatbelt } from './js/game/seatbelt.js';
+        import { DmtSound } from './js/game/dmtSound.js';
         import { DRUGS, DRUG_IDS, DMT_TRIP, DRUG_WARM_IDS, buildDrugViewmodel, buildDrugWorldModel, restPose, idleDrugViewmodel, DrugUse, DrugEffects, DrugAudio } from './js/game/drugs.js';
         import { PSY_CONFIG, PSY_IDS, buildPsyViewmodel, posePsyViewmodel, Lightning, PsyAudio, Flames } from './js/game/psychic.js';
         import { DrugPostFX, SmokePuffs } from './js/game/drugFx.js';
@@ -1109,12 +1157,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { Ambulances } from './js/game/ambulance.js';
         import { Trains } from './js/game/train.js';
         import { Horn, hornKind } from './js/game/horn.js';
-        import { RoadMarkings } from './js/game/roadMarkings.js';
-        import { Sidewalks } from './js/game/sidewalks.js';
+        import { RoadMarkings, OhioRoadMarkings } from './js/game/roadMarkings.js';
+        import { Sidewalks, OhioSidewalks } from './js/game/sidewalks.js';
         import { Terrain, loadTerrain } from './js/game/terrain.js';
         import { dropOntoGround } from './js/game/groundDrop.js';
         import { Bridges, roadsAtFromStreetMap } from './js/game/bridges.js';
         import { RadioBeats, beatAt } from './js/game/beatTracker.js';
+        import { RadioTuner, BANDS as RADIO_BANDS, freqLabel } from './js/game/radioTuner.js';
         import { VehicleTransition, playCarDoor } from './js/game/vehicleTransition.js';
         import { RoadSigns } from './js/game/roadSigns.js';
         import { loadStreetSigns } from './js/game/streetSigns.js';
@@ -1364,9 +1413,16 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // Real 3D trees replace the OSM2World billboards once the map has loaded
         let treeSystem = null;
+        let ohioTrees = null, ohioNature = null;   // Ohio's trees round the player (ohioNature.js)
+        const ohioLots = [];   // Ohio's parking lots as their cells are built ([x0, z0, x1, z1]): no trees or grass on them
+        let townProps = null;                      // the modelled towns' water towers (townProps.js)
         // Map editor (?mapedit=1): the loader indexes every map object; Dev menu > Map editor opens it
         const MAP_EDIT = new URLSearchParams(location.search).get('mapedit') === '1';
         let mapEditor = null;
+        // Toledo and the I-75 corridor (/mapohio), streamed in round the camera once Bowling Green has loaded
+        // (mapStream.js; ?toledo=0 leaves it out)
+        const TOLEDO_ON = new URLSearchParams(location.search).get('toledo') !== '0';
+        let mapStream = null;
         // GPU-instanced grass on every lawn, park and field near the camera (built once the map has loaded)
         let grassSystem = null;
         let garage = null;           // Kaj's garage (js/game/garage.js): built with the spawn house
@@ -1381,9 +1437,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Baked from the /mapfinal OSM extract by tools/buildCityNav.mjs (null if it fails to load,
         // in which case traffic falls back to the hand-built neighbourhood roads)
         bootLog('Fetching city navigation data (js/game/data/cityNav.json)...');
-        const cityNav = await loadCityNav('./js/game/data/cityNav.json');
+        // (with the modelled towns' own streets and sidewalks: js/game/data/towns/, tools/ohio/towns/)
+        const cityNav = await loadCityNav('./js/game/data/cityNav.json', './js/game/data/towns/index.json');
         if (cityNav) {
-            bootLog(`City nav indexed: ${cityNav.roads.length} street segments, ${cityNav.nodeCount} sidewalk nodes, ${cityNav.seatCount} seats, ${cityNav.hangoutCount} hangout spots`, 'ok');
+            bootLog(`City nav indexed: ${cityNav.roads.length} street segments, ${cityNav.nodeCount} sidewalk nodes, ${cityNav.seatCount} seats, ${cityNav.hangoutCount} hangout spots (Bowling Green + modelled towns)`, 'ok');
         } else {
             bootLog('City nav unavailable: falling back to hand-built neighbourhood roads', 'warn');
         }
@@ -1419,11 +1476,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Kerbs and concrete sidewalks (sidewalks.js, data baked by tools/buildSidewalks.mjs)
         const sidewalksData = fetch('./js/game/data/sidewalks.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
         const sidewalks = new Sidewalks();
-        const sidewalkHeight = (x, z) => (sidewalks.heightAt(x, z));
+        // (and Ohio's, round the player: OhioSidewalks, mapohio/sidewalks; ground / terrain set once they exist)
+        const ohioSidewalks = new OhioSidewalks({ grass: () => grassSystem });
+        const sidewalkHeight = (x, z) => (sidewalks.heightAt(x, z) || ohioSidewalks.heightAt(x, z));
         let footLift = 0;    // the player's eased height up on a kerb / sidewalk
         // The real ground (terrain.js, USGS lidar): the map is draped over it as it loads. ?terrain=0 keeps the old flat
         // world; ?terrainx=2 exaggerates the hills (both make the server's baked parts unusable: parsed here instead).
         const TERRAIN_URL = './js/game/data/terrain.bin';
+        const TERRAIN_TILES_URL = '/terrain/ohio/';
         const _tp = new URLSearchParams(location.search);
         // Super low (phones): the ground on a 32 / 128 m grid instead of 16 / 64, so the map's ground is cut half as
         // often: ~2.5M fewer triangles, a few hundred MB less memory (a phone's tab was killed loading the full one)
@@ -1431,7 +1491,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const terrainReady = _tp.get('terrain') === '0' ? Promise.resolve(Terrain.flat())
             : loadTerrain(TERRAIN_URL, { exaggeration: Math.max(0, Math.min(5, parseFloat(_tp.get('terrainx')) || 1)), pl: TERRAIN_PL });
         let terrain = Terrain.flat();
-        terrainReady.then((t) => { terrain = t; window.__TERRAIN__ = t; });
+        terrainReady.then((t) => {
+            terrain = t; window.__TERRAIN__ = t;
+            // the rest of Ohio's ground, in 16 km tiles fetched round you as you go (terrain.js attachTiles, mapStream.js)
+            if (t.levels.length && _tp.get('toledo') !== '0') t._tileAttach = t.attachTileUrl(TERRAIN_TILES_URL).then((r) => { bootLog('Ohio ground: terrain tiles ready to stream (16 km lidar tiles)', 'ok'); return r; }).catch(() => { bootLog('Ohio ground: no terrain tiles, flat outside Bowling Green', 'warn'); return null; });
+        });
         /** What stands at (x, z) stands on (game y): the ground, or a bridge deck for something up at height `y` (terrain.js surfaceAt). */
         const groundY = (x, z, y) => terrain.surfaceAt(x, z, y);
         let bridges = null;   // the bridge structures (bridges.js), built once the map's in
@@ -1481,12 +1545,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // ?streaming=0 turns it off and everything spawns all around the player as before
         const districtStreamer = new DistrictStreamer({ enabled: new URLSearchParams(location.search).get('streaming') !== '0' });
         districtStreamer.update(playerStartPos.x, playerStartPos.z);
+        const HIGHWAY_POOL = lowestSpec ? 40 : lowSpecDevice ? 90 : 200;   // cars on the motorways / trunk roads round the player (highwayTraffic.js)
         const trafficManager = new TrafficManager(roadNetwork, spatialGrid, { useInstancing: true, densityAt: trafficDensityAt, streamer: districtStreamer });
         const trafficVehicles = trafficManager.initFleet(lowestSpec ? 16 : lowSpecDevice ? 30 : 56, scene, {
             center: playerStartPos,
             minRadius: 12,
             avoid: [playerVehicle.position],
-            extraCapacity: lowestSpec ? 40 : lowSpecDevice ? 110 : 610 // parked and drive-through cars (PARKED_CONFIG.POOL + 8) share the fleet
+            extraCapacity: (lowestSpec ? 40 : lowSpecDevice ? 110 : 610) + HIGHWAY_POOL // parked and drive-through cars (PARKED_CONFIG.POOL + 8) and the highways' share the fleet
         });
         // The white lifted pickup with the underglow, honking its way round downtown at night
         const downtownCruiser = new DowntownCruiser({
@@ -1499,6 +1564,19 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Cars in the parking lots (fuller downtown at night) and queued in drive-throughs; they
         // join the traffic vehicle list so they collide, take bullets and can be stolen like any car
         const parkedCars = new ParkedCars({ nav: cityNav, list: trafficVehicles, lowSpec: lowSpecTier });
+        // Cars on every motorway and trunk road in Ohio round the player (highwayTraffic.js, mapohio/highways.json): real
+        // Vehicles in the same list, so they crash, take bullets and can be stolen like the town's
+        let _hwPick = 0;
+        const highwayTraffic = new HighwayTraffic({
+            list: trafficVehicles, pool: HIGHWAY_POOL, ground: groundY,
+            makeVehicle: (i) => {
+                const modelId = pickCarModel(((_hwPick += 0.6180339887) % 1));
+                return new Vehicle(`highway_${i}`, 0, 0, 0, pickCarColor(modelId, (_hwPick * 1.7 + 0.29) % 1), false, modelId);
+            },
+            onHonk: (v, pattern) => { if (_trafficAudio) _trafficAudio.honk(v, pattern); }
+        });
+        if (new URLSearchParams(location.search).get('highways') !== '0') highwayTraffic.load('/mapohio/highways.json').then((h) => { if (h.net) bootLog(`Highway traffic: ${h.net.ways.length} motorway / trunk ways`, 'ok'); });
+        window.__HIGHWAY__ = highwayTraffic;   // debug: .stats, .agents
         if (cityNav) bootLog(`Parking: ${cityNav.stallCount} stalls, ${cityNav.driveThrus.length} drive-throughs, ${cityNav.doorCount} building doors`, 'ok');
 
         // Planes taking off from and landing at Wood County Regional Airport
@@ -1536,6 +1614,15 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Power poles and their wires (js/game/powerLines.js); they and the lamps go over when you hit them hard enough
         const powerLines = await loadPowerLines(scene, './js/game/data/powerLines.json', { castShadow: !lowSpecDevice, audioCtx: () => _carAudioCtx });
         bootLog(`Power lines: ${powerLines.n} poles, ${powerLines.spanA.length} spans`, 'ok');
+        // Out in Ohio: one more lamp set (no real lights: no new lights, no recompiles), power lines and signals, refilled
+        // round the player from mapohio/props (ohioProps.js; started once the ground's here)
+        const ohioLamps = new StreetLamps(scene, {}, { lightCount: 0, castShadow: !lowSpecDevice });
+        const ohioPower = new PowerLines(scene, { poles: [], spans: [] }, { castShadow: !lowSpecDevice, audioCtx: () => _carAudioCtx });
+        for (const m of [ohioLamps.poles, ohioLamps.lenses, ohioLamps.posts, ohioLamps.lanterns, ohioLamps.glows, ohioLamps.pools, ...ohioPower.meshes]) anchorInstances(m);
+        const ohioSignals = new OhioSignals(scene);
+        let ohioProps = null;
+        let ohioWater = null;
+        let ohioGuardrails = null;
 
 
         // Immediately sync initial proximity HUD so #car-indicator is shown on startup
@@ -1582,13 +1669,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // ============ POLES: running into street lamps and power poles (js/game/poles.js) ============
         // Slow, the pole stands and the car crumples round it; fast, it goes over (powerLines.js does the arcing wires)
-        const _poleSets = [powerLines.poles, streetLamps.knock];
+        const _poleSets = [powerLines.poles, streetLamps.knock, ohioPower.poles, ohioLamps.knock];
         // road signs, street name signs and the traffic signals' masts join them once they're on the ground (signKnocks)
         const signKnocks = [];
         const _polePoint = new THREE.Vector3();
         const _poleHooks = {
             onHit(v, set, i, closing, broke, x, z, nx, nz) {
-                const power = set === powerLines.poles;
+                const power = set === powerLines.poles || set.isPower;
                 const light = set.mass < 100;      // (a sign post)
                 const s = Math.max(0, Math.min(1, (closing - 2) / 18)) * (light ? 0.3 : 1);
                 const y = (v.position.y || 0) + 0.6;
@@ -1609,7 +1696,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             },
             // a knocked pole coming down on the car (the roof, the bonnet) or rammed lying in the road
             onBump(v, set, i, speed, x, y, z) {
-                const power = set === powerLines.poles;
+                const power = set === powerLines.poles || set.isPower;
                 const s = Math.max(0, Math.min(1, (speed - 2) / 12)) * (power ? 1 : 0.6);
                 const top = y > (v.position.y || 0) + 1.1;
                 crashes.dentAt(v, x, y, z, top ? 0 : Math.sin(v.yaw || 0), top ? 0 : Math.cos(v.yaw || 0), 0.5 + 0.3 * s, 0.04 + 0.22 * s, top ? -1 : 0);
@@ -1654,6 +1741,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             slot.light.position.set(x, y, z);
             if (Math.hypot(camera.position.x - x, camera.position.z - z) < 40) crashShake = Math.max(crashShake, 0.04 * k);
         };
+        ohioPower.onFlash = powerLines.onFlash;
         function updatePoleFlash(dt) {
             const f = poleFlash;
             if (!f || !f.slot || f.slot.owner !== f) return;
@@ -1779,19 +1867,21 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
                 const track = radioState.tracks[radioState.currentTrackIndex];
                 // where the beat is in the song that's on (analysed once per song, in the background)
-                const radioOn = !!track && isEngineRunning(v) && radioState.isPlaying && !radioState.isUserPaused && !radioAudio.paused;
-                if (radioOn && _carAudioCtx) radioBeats.prepare(track.file, _carAudioCtx);
+                const radioOn = !!track && !radioUsesTuner() && isEngineRunning(v) && radioState.isPlaying && !radioState.isUserPaused && !radioAudio.paused;
+                // (not while the song is still coming in: the analysis downloads it again, and over the internet that
+                // second download starved the radio's own stream)
+                if (radioOn && _carAudioCtx && radioSongLoaded()) radioBeats.prepare(track.file, _carAudioCtx);
                 const grid = radioOn ? radioBeats.grid(track.file) : null;
                 interior.update(dt, {
                     beat: grid ? beatAt(grid, radioAudio.currentTime) : null,
                     handbrake: !!v.inputHandbrake && playerController.getVehicle() === v,    // the right hand pulls the lever
                     aiming: cameraController.aimTransition,
                     leftHandOff: cameraController.aimTransition > 0.3 || (phoneAmount > 0.15 && phoneOpen),   // the gun or the phone is in the left hand
-                    rightHandOff: !!(seatbelt && seatbelt.held) || (vlogRecording() && !phoneOpen),             // pulling the seatbelt across, or filming
+                    rightHandOff: !!(seatbelt && seatbelt.held) || vlogInHand(),             // pulling the seatbelt across, or filming
                     reach: carReachHeld && !aiming,
                     reachPoint: _cockpitReachPoint,
                     honk: hornHeld,
-                    radioTitle: track && isEngineRunning(v) ? track.title : '',
+                    radioTitle: !isEngineRunning(v) ? '' : radioUsesTuner() ? radioScreenTitle() : track ? track.title : '',
                     radioPlaying: radioState.isPlaying && !radioState.isUserPaused,
                     lookingAround: Math.abs(cameraController.orbitYaw || 0) > 0.35,   // (then no automatic look back when reversing)
                     showArms: inSeat && !drugUse     // the drug viewmodel brings its own hands
@@ -1830,7 +1920,19 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // the right hand reaches over and presses that button on the screen, and the song changes as it goes in
         const radioBeats = new RadioBeats();   // beat grids of the radio songs, for tapping along (beatTracker.js)
         // debug: the radio's beat grids, the car interior (its hands / tapping) and the hotkeys
-        window.__RADIO__ = { beats: radioBeats, interior: () => activeCarInterior, hotkey: (id) => radioHotkey(id), get audio() { return radioAudio; }, get state() { return radioState; } };
+        window.__RADIO__ = { beats: radioBeats, interior: () => activeCarInterior, hotkey: (id) => radioHotkey(id), get audio() { return radioAudio; }, get state() { return radioState; },
+            tuner: () => radioTuner, stats: () => radioTuner.stats(), tune: (f, band) => { if (band) radioTuner.setBand(band); radioTuner.setFreq(f); saveRadioPrefs(); updateRadioUI(); return radioTuner.info(); },
+            source: (src) => setRadioSource(src) };
+        function radioInCar() {
+            return playerController.getState() === 'IN_VEHICLE' && isEngineRunning(radioState.sourceVehicle) && !(net && net.riding);
+        }
+        /** [ / ] on the tuner: a step each press, held it sweeps the dial (the key's repeat). */
+        function radioKeyTune(dir, event) {
+            if (!radioUsesTuner() || !radioInCar()) return false;
+            radioTune(dir);
+            if (!event.repeat && activeCarInterior) activeCarInterior.flashButton(dir < 0 ? 0 : 2);
+            return true;
+        }
         function radioHotkey(id) {
             if (playerController.getState() !== 'IN_VEHICLE' || !isEngineRunning(radioState.sourceVehicle)) return false;
             const index = SCREEN_BUTTONS.findIndex((b) => b.id === id);
@@ -1838,6 +1940,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const btn = { index, id };
             const after = () => {
                 if (id === 'playpause') showToast(radioState.isUserPaused ? 'Radio paused' : 'Radio on', 1100);
+                else if (radioUsesTuner()) toastStation();
                 else {
                     const tr = radioState.tracks[radioState.currentTrackIndex];
                     if (tr) showToast(`\u266A ${tr.title}`, 1600);
@@ -1853,9 +1956,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (!btn || !activeCarInterior) return false;
             activeCarInterior.flashButton(btn.index);
             if (!isEngineRunning(radioState.sourceVehicle)) return true;
-            if (btn.id === 'rewind') rewindRadioTrack();
+            if (btn.id === 'rewind') { if (radioUsesTuner()) radioSeek(-1); else rewindRadioTrack(); }
             else if (btn.id === 'playpause') toggleRadioPause();
-            else if (btn.id === 'skip') skipRadioTrack();
+            else if (btn.id === 'skip') { if (radioUsesTuner()) radioSeek(1); else skipRadioTrack(); }
             return true;
         }
 
@@ -2423,6 +2526,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         const radioAudio = new Audio();
         radioAudio.preload = 'auto';
+        /** The playing song has all come in (or has played a while: a browser may stop buffering far ahead). */
+        const radioSongLoaded = () => {
+            const b = radioAudio.buffered, d = radioAudio.duration;
+            return radioAudio.currentTime > 15 || (b.length > 0 && Number.isFinite(d) && b.end(b.length - 1) >= d - 0.5);
+        };
         radioAudio.volume = 0.5;
 
         const radioState = {
@@ -2434,8 +2542,91 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             isUserPaused: false,
             volume: 0.5,
             isInCar: false,
-            sourceVehicle: null // the car whose radio is playing; keeps playing (muffled) after the player gets out
+            sourceVehicle: null, // the car whose radio is playing; keeps playing (muffled) after the player gets out
+            source: 'radio'      // 'radio': the real-radio tuner (radioTuner.js), 'music': your own songs (RADIO_TRACKS)
         };
+
+        // ---- The real radio (radioTuner.js): Ohio's FM / AM stations' live feeds, heard from where the car is ----
+        const radioTuner = new RadioTuner({ ctx: () => (ensureRadioGraph() ? _carAudioCtx : null), out: () => _radioFilter });
+        let radioRideTune = null;      // riding along: the driver's station ({ band, freq })
+        let _radioFlash = 0, _radioUiAt = 0;
+        try {
+            const pr = JSON.parse(localStorage.getItem('kajsim.radio') || 'null');
+            if (pr) {
+                if (pr.source === 'music' || pr.source === 'radio') radioState.source = pr.source;
+                if (pr.fm) radioTuner.setFreq(pr.fm, 'FM');
+                if (pr.am) radioTuner.setFreq(pr.am, 'AM');
+                if (pr.band) radioTuner.setBand(pr.band);
+            }
+        } catch (e) { /* no storage */ }
+        function saveRadioPrefs() {
+            try { localStorage.setItem('kajsim.radio', JSON.stringify({ source: radioState.source, band: radioTuner.band, fm: radioTuner.freq.FM, am: radioTuner.freq.AM })); } catch (e) { /* */ }
+        }
+        /** The tuner's what's playing (riding along: whatever the driver has on). */
+        function radioUsesTuner() {
+            return net && net.riding ? !!radioRideTune : radioState.source === 'radio';
+        }
+        function radioTunerWanted() {
+            return radioUsesTuner() && !!radioState.sourceVehicle && radioState.isPlaying && !radioState.isUserPaused &&
+                !isPoliceChaseMusicActive && !gameMusicSuspended && isEngineRunning(radioState.sourceVehicle);
+        }
+        function radioScreenTitle() {
+            const i = radioTuner.info();
+            return `${i.label} ${i.band}${i.station ? '  ' + i.station.call : ''}`;
+        }
+        function toastStation() {
+            const i = radioTuner.info();
+            showToast(`\u{1F4FB} ${i.label} ${i.band}${i.station ? ` ${i.station.call} ${i.station.city}` : ''}`, 1500);
+        }
+        function radioTune(dir) {
+            radioTuner.step(dir);
+            saveRadioPrefs();
+            updateRadioUI();
+        }
+        function radioSeek(dir) {
+            if (radioTuner.seek(dir) === null) showToast('No stations found', 1400);
+            saveRadioPrefs();
+            updateRadioUI();
+        }
+        function radioToggleBand() {
+            radioTuner.toggleBand();
+            saveRadioPrefs();
+            updateRadioUI();
+            toastStation();
+        }
+        /** Radio <-> your own music. */
+        function setRadioSource(src) {
+            src = src || (radioState.source === 'radio' ? 'music' : 'radio');
+            if (src !== 'radio' && src !== 'music') return radioState.source;
+            radioState.source = src;
+            saveRadioPrefs();
+            const on = !!radioState.sourceVehicle && radioState.isPlaying && !radioState.isUserPaused;
+            if (src === 'radio') { radioAudio.pause(); if (on) playRadioCurrentTrack(); }
+            else if (on) playRadioCurrentTrack();
+            updateRadioUI();
+            showToast(src === 'radio' ? '\u{1F4FB} Radio' : '\u266A Your music', 1200);
+            return src;
+        }
+        /** Every step: the tuner on or off, where the car is, the clock, lightning. */
+        function updateRadioTuner(dt) {
+            const v = radioState.sourceVehicle;
+            const on = radioTunerWanted();
+            radioTuner.setActive(on);
+            if (radioRideTune && net && net.riding) {
+                if (radioTuner.band !== radioRideTune.band) radioTuner.setBand(radioRideTune.band);
+                if (Math.abs(radioTuner.frequency - radioRideTune.freq) > 1e-3) radioTuner.setFreq(radioRideTune.freq);
+            }
+            if (on && v) {
+                radioTuner.setVolume(radioState.volume);
+                const h = dayNight.getTime();
+                radioTuner.update(dt, { x: v.position.x, z: v.position.z, hour: typeof h === 'number' ? h : 12 });
+                const fl = weather.flash || 0;
+                if (fl > _radioFlash + 0.2) radioTuner.lightning(Math.min(1, fl));
+                _radioFlash = fl;
+                _radioUiAt -= dt;
+                if (_radioUiAt <= 0) { _radioUiAt = 0.2; updateRadioUI(); }
+            }
+        }
 
         // Cars have to be started with Q. Planes have no ignition and count as always running.
         function isEngineRunning(v) {
@@ -2474,6 +2665,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         const RADIO_HEARING_RANGE = 60; // metres from the parked car at which its radio fades out
         function updateRadioSpatial() {
+            updateRadioTuner(FIXED_DELTA);
             const v = radioState.sourceVehicle;
             if (!v) return;
             // A wrecked car's radio dies with it
@@ -2572,7 +2764,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let gameMusicAllowed = false;
         let barMusicNearby = false;   // an open bar's music (bars.js) or Walmart Radio is within earshot
         let guitarOut = false;        // the Strat is in your hands: the background music waits
-        let dmtAudio = null;          // a DMT trip's soundtrack while it plays (startDmtTripAudio)
+        let dmtSound = null;          // a DMT trip's sound while it lasts (dmtSound.js)
         let dmtLocked = false;        // broken through on DMT: no walking, weapons or anything else until you're back
 
         function ensureBackgroundMusicPlaying() {
@@ -2587,7 +2779,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             if (!isBackgroundIntroPlaying && !backgroundMusic.loop) backgroundMusic.loop = true;
             // Around the bars at night you hear their music instead (and on DMT, only the trip)
-            if (barMusicNearby || guitarOut || (dmtAudio && !dmtAudio.paused)) {
+            if (barMusicNearby || guitarOut || dmtLocked) {
                 isBackgroundMusicActive = false;
                 if (!backgroundMusic.paused) backgroundMusic.pause();
                 return;
@@ -2619,10 +2811,33 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const volSlider = document.getElementById('radio-volume-slider');
             const volVal = document.getElementById('radio-volume-val');
 
+            const tuner = radioUsesTuner();
             if (radioUI) {
                 radioUI.style.display = (radioState.isInCar && isEngineRunning(radioState.sourceVehicle)) ? 'block' : 'none';
+                radioUI.classList.toggle('tuner', tuner);
             }
-            if (titleEl) {
+            const restartBtn = document.getElementById('radio-btn-restart'), skipBtn = document.getElementById('radio-btn-skip');
+            if (restartBtn) { restartBtn.textContent = tuner ? '\u25C0\u25C0 Seek' : 'Restart'; restartBtn.title = tuner ? 'Seek down (Shift+[)' : 'Restart track'; }
+            if (skipBtn) { skipBtn.textContent = tuner ? 'Seek \u25B6\u25B6' : 'Skip'; skipBtn.title = tuner ? 'Seek up (Shift+])' : 'Skip to next track (N)'; }
+            const srcBtn = document.getElementById('radio-btn-source');
+            if (srcBtn) srcBtn.textContent = radioState.source === 'radio' ? 'Music' : 'Radio';
+            if (tuner) {
+                const i = radioTuner.info();
+                const set = (id, t) => { const el = document.getElementById(id); if (el && el.textContent !== t) el.textContent = t; };
+                set('radio-freq', i.label);
+                set('radio-unit', i.band);
+                set('radio-btn-band', i.band === 'FM' ? 'AM' : 'FM');
+                const off = radioState.isUserPaused || !radioState.isPlaying;
+                set('radio-station', off ? 'Off' : i.station ? `${i.station.call} \u00B7 ${i.station.city}${i.station.state && i.station.state !== 'OH' ? ', ' + i.station.state : ''}` : i.signal > 0.05 ? '' : 'Static');
+                set('radio-rds', off ? '' : i.dead ? 'Dead air (feed down)' : i.loading ? 'Tuning\u2026' : i.rds || (i.station && i.station.name && i.signal > 0.35 ? i.station.name : ''));
+                const st = document.getElementById('radio-st');
+                if (st) st.style.visibility = i.stereo && !off ? 'visible' : 'hidden';
+                const bars = document.querySelectorAll('#radio-bars i');
+                bars.forEach((b, k) => b.classList.toggle('on', !off && k < i.bars));
+                const B = RADIO_BANDS[i.band], needle = document.getElementById('radio-needle');
+                if (needle) needle.style.left = `${((i.freq - B.min) / (B.max - B.min)) * 100}%`;
+            }
+            if (titleEl && !tuner) {
                 const track = RADIO_TRACKS[radioState.currentTrackIndex];
                 titleEl.textContent = track ? track.title : 'No Track';
             }
@@ -2639,6 +2854,16 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         function playRadioCurrentTrack() {
             if (gameMusicSuspended) return; // away in Mermaid World
+            if (radioUsesTuner()) {
+                // the real radio: the tuner picks it up on the next step (updateRadioTuner); the song player stays quiet
+                if (!radioAudio.paused) radioAudio.pause();
+                radioState.isPlaying = true;
+                radioState.isUserPaused = false;
+                isBackgroundMusicActive = false;
+                if (!backgroundMusic.paused) backgroundMusic.pause();
+                updateRadioUI();
+                return;
+            }
             const track = RADIO_TRACKS[radioState.currentTrackIndex];
             if (!track) return;
             const currentSrc = radioAudio.src || '';
@@ -2765,11 +2990,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const clamped = Math.max(0, Math.min(1, vol));
             radioAudio.volume = clamped;
             radioState.volume = clamped;
+            radioTuner.setVolume(clamped);
             updateRadioUI();
         }
 
         radioAudio.addEventListener('ended', () => {
-            skipRadioTrack();
+            if (!radioUsesTuner()) skipRadioTrack();
         });
 
         function handleEnterVehicleRadio(vehicle) {
@@ -2873,6 +3099,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 volume: radioAudio.volume,
                 currentTime: radioAudio.currentTime,
                 isInCar: radioState.isInCar,
+                source: radioState.source,
+                tuner: radioTuner.info(),
                 audioElement: radioAudio,
                 isUIVisible: !!(document.getElementById('radio-ui') && document.getElementById('radio-ui').style.display !== 'none'),
                 skipTrack: skipRadioTrack,
@@ -2900,6 +3128,26 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             e.stopPropagation();
             skipRadioTrack();
         });
+        document.getElementById('radio-btn-down')?.addEventListener('click', (e) => { e.stopPropagation(); radioTune(-1); });
+        document.getElementById('radio-btn-up')?.addEventListener('click', (e) => { e.stopPropagation(); radioTune(1); });
+        document.getElementById('radio-btn-band')?.addEventListener('click', (e) => { e.stopPropagation(); radioToggleBand(); });
+        document.getElementById('radio-btn-source')?.addEventListener('click', (e) => { e.stopPropagation(); setRadioSource(); });
+        // scroll over the dial to tune; click / drag along the scale to jump there
+        document.getElementById('radio-tuner')?.addEventListener('wheel', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            radioTune(e.deltaY > 0 || e.deltaX > 0 ? -1 : 1);
+        }, { passive: false });
+        (() => {
+            const scale = document.getElementById('radio-scale');
+            if (!scale) return;
+            const jump = (e) => {
+                const r = scale.getBoundingClientRect(), B = RADIO_BANDS[radioTuner.band];
+                radioTuner.setFreq(B.min + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (B.max - B.min));
+                saveRadioPrefs(); updateRadioUI();
+            };
+            scale.addEventListener('pointerdown', (e) => { e.stopPropagation(); scale.setPointerCapture(e.pointerId); jump(e); });
+            scale.addEventListener('pointermove', (e) => { if (scale.hasPointerCapture(e.pointerId)) jump(e); });
+        })();
         document.getElementById('radio-volume-slider')?.addEventListener('input', (e) => {
             e.stopPropagation();
             setRadioVolume(parseFloat(e.target.value));
@@ -3257,7 +3505,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // feel, damage taken, health regen / overdose drain and music speed while it's in your system.
         const drugEffects = new DrugEffects();
         const drugAudio = new DrugAudio();
-        const drugPost = new DrugPostFX({ samples: lowSpecDevice ? 0 : 4 });
+        const drugPost = new DrugPostFX({ samples: lowSpecDevice ? 0 : 4, dmtPixels: lowSpecDevice ? 1.6e5 : 5e5 });
         // Motion blur when driving fast (speedBlur.js); not on phones / low settings (a full-screen pass)
         const speedBlur = lowSpecDevice ? null : new SpeedBlur();
         window.__BLUR__ = speedBlur;   // debug: .amount, .car
@@ -3607,17 +3855,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 isBlocking = false;
             }
             dmtLocked = lockNow;
-            if (dmtDose && !dmtDose.audio && dmtDose.t >= DMT_TRIP.BURST - 0.4) {
-                dmtDose.audio = true;
-                startDmtTripAudio(dmtDose.t);
-            }
-            if (dmtAudio) {
-                const dose = dmtDose;
-                if (!dose) stopDmtTripAudio();
-                else if (!dmtAudio.paused && Number.isFinite(dmtAudio.duration) && Math.abs(dmtAudio.currentTime - dose.t) > 1.5 && dose.t < dmtAudio.duration) {
-                    dmtAudio.currentTime = dose.t;
+            // its sound, on the trip's own clock, past the muted bus
+            if (dmtDose) {
+                if (!_carAudioCtx) ensureCarAudioEngine();
+                if (_carAudioCtx) {
+                    if (!dmtSound) dmtSound = new DmtSound(_carAudioCtx, speakers(_carAudioCtx), DMT_TRIP);
+                    dmtSound.update(dmtDose.t);
                 }
-            }
+            } else stopDmtSound();
             if (drugEffects.events.length) {
                 for (const ev of drugEffects.events) onDrunkEvent(ev);
                 drugEffects.events.length = 0;
@@ -3635,7 +3880,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 });
                 // (the music was already playing: take it through the effects too)
                 if (s.reverb > 0.02 || s.pulse > 0.02) captureMedia(backgroundMusic);
-                updateDmtHum(s.hum);
             }
             updateLsdTrip(dt);
             updateSalviaTrip(dt);
@@ -3859,63 +4103,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
         }
 
-        /** Sober again (respawn). */
-        /**
-         * DMT's sound. Coming up it's the world's own sound through the effects bus (drugs.js
-         * dmtChannels: reverb, echo, a throb speeding up, the pitch sagging) with a buzz rising under
-         * it (updateDmtHum); from the burst on, the trip's soundtrack (media/dmt-trip.mp3, cut from
-         * media/dmt.mp4 so that its second t is the trip's second t), and the world's music gives way.
-         */
-        function startDmtTripAudio(at = 0) {
-            stopDmtTripAudio();
-            dmtAudio = new Audio('/media/dmt-trip.mp3');
-            dmtAudio.volume = 0.9;
-            dmtAudio.__keepAudible = true;   // (the only thing you hear in there)
-            dmtAudio.__fxRouted = true;      // (and not through the game's effects)
-            dmtAudio.addEventListener('loadedmetadata', () => { if (dmtAudio) dmtAudio.currentTime = at; });
-            dmtAudio.addEventListener('ended', () => { dmtAudio = null; });
-            dmtAudio.play().catch(() => {});
-        }
-        function stopDmtTripAudio() {
-            if (!dmtAudio) return;
-            dmtAudio.pause();
-            dmtAudio = null;
-        }
-        // The buzz rising under the come-up: detuned saws through a filter that opens as it climbs
-        let dmtHum = null;
-        function updateDmtHum(level) {
-            const ac = _carAudioCtx;
-            if (!ac) return;
-            if (level > 0.01 && !dmtHum) {
-                const out = ac.createGain();
-                out.gain.value = 0;
-                const filter = ac.createBiquadFilter();
-                filter.type = 'lowpass';
-                filter.Q.value = 6;
-                const oscs = [55, 55.6, 110.4, 164.8].map((f, i) => {
-                    const o = ac.createOscillator();
-                    o.type = i < 2 ? 'sawtooth' : 'triangle';
-                    o.frequency.value = f;
-                    o.connect(filter);
-                    o.start();
-                    return o;
-                });
-                filter.connect(out);
-                out.connect(ac.destination);
-                dmtHum = { out, filter, oscs };
-            }
-            if (!dmtHum) return;
-            const t = ac.currentTime;
-            dmtHum.out.gain.setTargetAtTime(level * 0.16, t, 0.3);
-            dmtHum.filter.frequency.setTargetAtTime(150 + level * level * 2600, t, 0.3);
-            for (let i = 0; i < dmtHum.oscs.length; i++) dmtHum.oscs[i].detune.setTargetAtTime(level * 120 * (i % 2 ? 1 : -1), t, 0.5);
-            if (level <= 0.01 && dmtHum.out.gain.value < 0.003) {
-                for (const o of dmtHum.oscs) o.stop();
-                dmtHum.out.disconnect();
-                dmtHum = null;
-            }
+        function stopDmtSound() {
+            if (!dmtSound) return;
+            dmtSound.stop();
+            dmtSound = null;
         }
 
+        /** Sober again (respawn). */
         function clearDrugs() {
             cancelDrugUse();
             if (lsdTrip && lsdTrip.phase !== 'mermaid') {
@@ -3924,7 +4118,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 fadeTrip(0, 300);
             }
             drugEffects.clear();
-            stopDmtTripAudio();
+            stopDmtSound();
             drugSmoke.clear();
             drugDrain = 0;
             drugCough = 0;
@@ -6940,9 +7134,35 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         window.__LIFE__ = { sys: npcLife, say: (p, k) => npcLife.bark(p, k, { force: true, anyRange: true }), yell: (v, n = 2) => driverYell(v, npcLife.driverLine(n)), stats: () => npcLife.stats() };
 
         let npcChat = null;     // { ped, said, t } someone you're talking to in the street: number keys answer
+        /** The business at (x, z), for what people (and you, vlogging) say about where you are: { kind, name } or null.
+         * kind: walmart (in the store), walmartLot, food, gas, bank, car, store; named buildings within `r` m. */
+        let bizSpots = null;
+        const BIZ_KINDS = [[/^(restaurant|fast_food|fast_foods|cafe|ice_cream|pub|bar)/, 'food'], [/^fuel$/, 'gas'], [/^bank$/, 'bank']];
+        function businessNear(x, z, r = 22) {
+            if (walmart && walmart.contains(x, z)) return { kind: 'walmart', name: 'Walmart' };
+            if (x > WM_LOT.x0 && x < WM_LOT.x1 && z > WM_LOT.z0 && z < WM_LOT.z1) return { kind: 'walmartLot', name: 'Walmart' };
+            if (!bizSpots || !bizSpots.length) {
+                if (!realBuildings || !realBuildings.buildings) return null;
+                bizSpots = [];
+                for (const b of realBuildings.buildings) {
+                    const a = b.a;
+                    if (!a.nm || a.bt === 'house' || a.bt === 'roof') continue;
+                    const am = a.amenity || '';
+                    const kind = (BIZ_KINDS.find(([re]) => re.test(am)) || [])[1]
+                        || (/^(car_repair|car_parts|car|tyres)$/.test(a.shop || '') || am === 'car_wash' ? 'car' : a.shop ? 'store' : null);
+                    if (kind) bizSpots.push({ kind, name: a.nm.replace(/&amp;/g, '&'), box: [b.minX, b.minZ, b.maxX, b.maxZ] });
+                }
+            }
+            let best = null, bd = r;
+            for (const B of bizSpots) {
+                const d = Math.hypot(Math.max(B.box[0] - x, 0, x - B.box[2]), Math.max(B.box[1] - z, 0, z - B.box[3]));
+                if (d < bd) { bd = d; best = B; }
+            }
+            return best && { kind: best.kind, name: best.name };
+        }
         function pedContext(ped) {
             const p = ped.mesh.position, d = districtAt(p.x, p.z);
-            return { district: d && d.type, hour: dayNight.getTime(), style: ped.style || 'adult', armed: currentWeaponType() === 'gun', wanted: !!(policeSystem && policeSystem.wantedLevel > 0), hurt: playerHealth < 35, count: ped.talkCount || 0, tough: ped.style === 'worker' || ped.style === 'partier' ? 0.4 : ped.style === 'older' ? 0.05 : 0.2 };
+            return { buzz: drugEffects.buzz(), place: businessNear(p.x, p.z), district: d && d.type, hour: dayNight.getTime(), style: ped.style || 'adult', armed: currentWeaponType() === 'gun', wanted: !!(policeSystem && policeSystem.wantedLevel > 0), hurt: playerHealth < 35, count: ped.talkCount || 0, tough: ped.style === 'worker' || ped.style === 'partier' ? 0.4 : ped.style === 'older' ? 0.05 : 0.2 };
         }
         function showDialog(speaker, text) {
             activeDialog = { pedestrianId: activeDialog && activeDialog.pedestrianId, speaker, text };
@@ -7291,8 +7511,44 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // (and Walmart is its own: js/game/walmart/)
             realBuildings.load(data[0], data[1], (b) => barIds.has(b.id) || inGas(b) || String(b.id) === '192325877');
             realBuildings.ground = groundY;   // each building stands on the lowest ground under it (and carving measures from it)
-            realBuildings.carve(anothermapoLoader.tiles);
-            realBuildings.build(scene);
+            // (a moment back to the browser between the big steps: all in one go, the page froze for 7+ s while loading)
+            const breathe = () => new Promise((r) => setTimeout(r, 0));
+            await breathe();
+            let tCarve = performance.now();
+            for (const _ of realBuildings.carveSteps(anothermapoLoader.tiles)) {
+                if (performance.now() - tCarve > 40) { await breathe(); tCarve = performance.now(); }
+            }
+            await breathe();
+            tCarve = performance.now();
+            for (const _ of realBuildings.buildSteps(scene)) {
+                if (performance.now() - tCarve > 40) { await breathe(); tCarve = performance.now(); }
+            }
+            await breathe();
+            // Toledo's and the rest of Ohio's buildings, drawn as these are, cell by cell with the streamed map
+            // (streamBuildings.js; they share these materials, so they start once the town's are made)
+            if (mapStream && _tp.get('bld') !== '0') {   // (?bld=0: OSM2World's plain boxes, to compare)
+                new StreamBuildings({ town: realBuildings, ground: (x, z) => terrain.heightAt(x, z) }).init().then((sb) => {
+                    if (!sb.have.size) return;
+                    bootLog(`Ohio buildings: ${sb.have.size} cells of detailed buildings (OSM + Overture)`, 'ok');
+                    mapStream.buildings = sb;
+                    // their parking lots: no grass or trees through the asphalt (once each; a lot only ever adds)
+                    // (kept in ohioLots, which the trees read and the grass is given when it starts: either may come later)
+                    const _lotSeen = new Set();
+                    sb.onLots = (lots) => {
+                        let added = false;
+                        for (const l of lots) {
+                            const k = l.map((v) => Math.round(v)).join(',');
+                            if (_lotSeen.has(k)) continue;
+                            _lotSeen.add(k); added = true;
+                            ohioLots.push(l);
+                            if (grassSystem) grassSystem.addBlocker(l[0], l[1], l[2], l[3]);
+                        }
+                        void added;   // (ohioNature.js sees the list grow and grows its trees again)
+                    };
+                    window.__STREAMBLD__ = sb;   // debug: .stats
+                    mapStream.reloadAll();   // (cells already in had OSM2World's boxes)
+                });
+            }
             interiors = new Interiors({ scene, pedestrians: pedestrianSystem, realBuildings, groundY: (x, z) => groundY(x, z, 0), grass: () => grassSystem, audio: doorAudio, hooks: {
                 toast: (t, ms) => showToast(t, ms),
                 shout: (t) => { showToast(`From inside: "${t}"`, 2400); npcVoices.say(t, { seed: 1 + (t.length * 7919), female: t.length % 2 === 0, volume: 0.5, priority: true }); },
@@ -7324,6 +7580,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             bootLog(`Built ${realBuildings.stats.buildings} real buildings`);
             try { buildKajHouse(); } catch (err) { console.error('[House] Failed to build the spawn house inside:', err); }
             if (typeof grassSystem !== 'undefined' && grassSystem) for (const [x0, z0, x1, z1] of realBuildings.lots) grassSystem.addBlocker(x0, z0, x1, z1);
+            await breathe();
             try {
                 walmart.build();
                 walmart.carve(anothermapoLoader.tiles, scene.getObjectByName('anothermapo_terrain_filler'));
@@ -7332,7 +7589,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             } catch (err) { console.error('[Walmart] Failed to build:', err); }
         }
         barSystem.onOrder = (bar) => openBarMenu(bar);
-        fetch('./js/game/data/bars.json').then((r) => r.json()).then((data) => {
+        const barsLoaded = fetch('./js/game/data/bars.json').then((r) => r.json()).then((data) => {
             barSystem.load(data);
             if (mapState.isLoaded && anothermapoLoader.tiles) barSystem.carve(anothermapoLoader.tiles);
             if (typeof grassSystem !== 'undefined' && grassSystem) {
@@ -8365,8 +8622,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 (!!ped.barPerson || districtAt(ped.mesh.position.x, ped.mesh.position.z).type === 'BARS');
             // ...unless you're the one in a state: then it's about you (are you okay? water?)
             const seed = (ped.index || 0) * 7919 + speaker.length;
-            const react = reactionLine(drugEffects.intoxication(), seed, ped.talkCount || 0);
-            const context = pedContext(ped);
+            const context = pedContext(ped), intox = drugEffects.intoxication();
+            const react = intox.od > 0.05 ? reactionLine(intox, seed, ped.talkCount || 0) : buzzLine(context.buzz);
             // Mostly a little conversation (npcSmallTalk.js) if nothing's up; otherwise a remark that suits the moment
             const calm = !react && !atBars && !isSnag && !context.armed && !context.wanted && !context.hurt;
             const small = calm && Math.random() < 0.6 ? smallTalk.next() : null;
@@ -9559,14 +9816,17 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
 
         /** Which parts of your body are drawn: all of it (the drag view), or no arms (first person: the viewmodel has them). */
+        const isArmBinding = (b) => b.part === 'upperArm' || b.part === 'tieArm' || b.part === 'forearm' || b.part === 'hand';
         function setKajBindings(body, mode) {
             const rig = body.rig;
             if (!body.allB) {
                 body.allB = rig.bindings.slice();
                 // (and no head: the camera's in it, and leaning into a run it swung forward into view)
-                body.fpB = body.allB.filter((b) => b.part !== 'upperArm' && b.part !== 'tieArm' && b.part !== 'forearm' && b.part !== 'hand' && b.joint !== rig.neck);
+                body.fpB = body.allB.filter((b) => !isArmBinding(b) && b.joint !== rig.neck);
+                // (a selfie: the head for the phone, the arms drawn apart for the phone only: updateSelfieHands)
+                body.selfieB = body.allB.filter((b) => !isArmBinding(b));
             }
-            rig.bindings = mode === 'fp' ? body.fpB : body.allB;
+            rig.bindings = mode === 'fp' ? body.fpB : mode === 'selfie' ? body.selfieB : body.allB;
         }
 
         /**
@@ -9603,7 +9863,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 return;
             }
             if (i < 0) list.push(body);
-            setKajBindings(body, phoneSelfie() || ownBody.peek ? 'all' : 'fp');   // (a selfie, or peeking from outside, needs your head)
+            setKajBindings(body, ownBody.peek ? 'all' : phoneSelfie() ? 'selfie' : 'fp');   // (a selfie, or peeking from outside, needs your head)
             if (!ownBody.on) { ownBody.yaw = fpCameraYaw; ownBody.on = true; ownBody.turning = false; }
             const clampA = (v, m) => Math.max(-m, Math.min(m, v));
             const fx = -Math.sin(fpCameraYaw), fz = -Math.cos(fpCameraYaw);
@@ -10953,7 +11213,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const rideSpot = nearRemoteCar();
             const gasSpot = !rideSpot ? gasPrompt() : null;
             const barSpot = !rideSpot && !gasSpot ? barPrompt() : null;
-            const gtrSpot = !rideSpot && !gasSpot && !barSpot ? (walmartPrompt() || (autoShop ? autoShop.prompt() : null) || (garage && playerController.getState() === 'ON_FOOT' ? garage.prompt() : null) || guitarPrompt()) : null;   // (Walmart's shows the same way)
+            const gtrSpot = !rideSpot && !gasSpot && !barSpot ? (phoneSetPrompt() || walmartPrompt() || (autoShop ? autoShop.prompt() : null) || (garage && playerController.getState() === 'ON_FOOT' ? garage.prompt() : null) || guitarPrompt()) : null;   // (Walmart's shows the same way)
             const itemSpot = !rideSpot && !gasSpot && !barSpot && !gtrSpot ? itemPrompt() : null;
             const houseSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot ? housePrompt() : null;
             const trunkSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot && !houseSpot ? trunkPrompt() : null;
@@ -13756,7 +14016,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // Weapons are lowered while pressing M; the rectangle slides back and forth instead
             const scoped = currentWeapon().scope && adsAmount > 0.85;
             // (driving and filming: only the phone's up; the gun comes up to aim, a drug while it's used)
-            const carHandsBusy = vlogRecording() && playerController.getState() === 'IN_VEHICLE' && !getActivePlane() && !(cameraController && cameraController.aimTransition > 0.4);
+            const carHandsBusy = vlogRecording() && !phoneSet.placed && playerController.getState() === 'IN_VEHICLE' && !getActivePlane() && !(cameraController && cameraController.aimTransition > 0.4);
             for (const vm of [...viewmodelMeshes, ...gunViewmodels.values()]) {
                 if (vm) vm.visible = !isStroking && !scoped && (phoneAmount < 0.3 || !phoneOpen) && dragCam < 0.5 && vm === shownVM && !carHandsBusy;
             }
@@ -13764,7 +14024,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 d.group.visible = !isStroking && (phoneAmount < 0.3 || !phoneOpen) && dragCam < 0.5 && d.group === shownVM && !(carHandsBusy && !drugUse);
             }
             {
-                const busy = vlogRecording() && !phoneOpen;
+                const busy = vlogInHand();
                 const ud = activeVM.userData || {};
                 if (ud.hand2) ud.hand2.visible = !busy;
                 if (ud.rear) ud.rear.visible = !busy;
@@ -14178,9 +14438,17 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             try { localStorage.setItem('kajsim.minimap', miniOn ? '1' : '0'); } catch (err) {}
             drawMinimap(true);
         });
-        fetch('./js/game/data/streetMap.json').then((r) => r.json()).then((data) => {
-            cityMap = new CityMap(data);
+        // All of Ohio, tiled (ohioMap.js, tools/buildOhioMap.mjs); Bowling Green's own street map where it isn't baked
+        new OhioMap('./ohiomap/').init().then((m) => {
+            m.onTile = () => { try { phoneDirty = true; } catch (e) { /* (the phone isn't set up yet) */ } drawMinimap(true); };
+            cityMap = m;
             drawMinimap(true);
+        }).catch((e) => {
+            console.info('[Map] no Ohio map, Bowling Green only:', e.message);
+            return fetch('./js/game/data/streetMap.json').then((r) => r.json()).then((data) => {
+                cityMap = new CityMap(data);
+                drawMinimap(true);
+            });
         }).catch((err) => console.warn('[Map] no street map:', err));
 
         /** Which way the player faces (yaw: 0 = +z, like pedestrians), whether on foot or driving. */
@@ -14873,6 +15141,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const e = remotePlayers.players.get(R.driverId);
             // Out of their car: their cabin goes back to being a shell, and their radio stays with them
             if (R.interior) R.interior.setOccupied(false);
+            radioRideTune = null;
             if (R.radioOn || radioState.sourceVehicle === R.car) {
                 radioAudio.pause();
                 radioState.isPlaying = false;
@@ -14937,11 +15206,25 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             R.car.speed = e.netSpeed || 0;
             R.car.steerAngle = (e.steer || 0) * 0.6;
             const track = e.radio >= 0 ? RADIO_TRACKS[e.radio] : null;
-            R.interior.update(dt, { showArms: false, radioTitle: track ? track.title : '', radioPlaying: !!track });
+            R.interior.update(dt, { showArms: false, radioTitle: e.tune > 0 ? radioScreenTitle() : track ? track.title : '', radioPlaying: !!track || e.tune > 0 });
         }
 
         /** Riding along: we hear the driver's radio, the same song at the same point in it. */
         function updateRideRadio(R, e) {
+            // the driver's on the real radio: we hear the same station from where the car is
+            if (e.tune > 0) {
+                radioRideTune = e.tune >= 20000 ? { band: 'AM', freq: e.tune - 20000 } : { band: 'FM', freq: (e.tune - 10000) / 10 };
+                if (!R.car) return;
+                radioState.isInCar = true;
+                radioState.sourceVehicle = R.car;
+                radioState.isPlaying = true;
+                radioState.isUserPaused = false;
+                if (!radioAudio.paused) radioAudio.pause();
+                if (!R.radioOn) updateRadioUI();
+                R.radioOn = true;
+                return;
+            }
+            radioRideTune = null;
             const want = e.radio >= 0 && RADIO_TRACKS[e.radio] ? e.radio : -1;
             if (want < 0) {
                 if (R.radioOn) {
@@ -15274,8 +15557,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     model: veh.aircraftType || veh.modelId || 'civic',
                     steer: Math.max(-1, Math.min(1, (veh.steerAngle || 0) / 0.6)),
                     // What's on the radio, for anyone riding along
-                    radio: isRadioPlaying() && radioState.sourceVehicle === veh ? radioState.currentTrackIndex : -1,
-                    radioT: radioAudio.currentTime || 0
+                    radio: isRadioPlaying() && radioState.sourceVehicle === veh && !radioUsesTuner() ? radioState.currentTrackIndex : -1,
+                    radioT: radioAudio.currentTime || 0,
+                    tune: radioTunerWanted() && radioState.sourceVehicle === veh && !net.riding
+                        ? (radioTuner.band === 'FM' ? 10000 + Math.round(radioTuner.frequency * 10) : 20000 + radioTuner.frequency) : 0
                 }, mpExtras(true));
             }
             // (held by someone: my body faces the way their game puts it)
@@ -15502,6 +15787,30 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // ============ DEV FLY MODE ============
         let devMode = false;
+        // Dev fly render distance (- / =): scales how far the camera draws and how far the map (and its ground,
+        // buildings, Ohio's water) streams in round you. Back to normal when you leave dev fly.
+        const DEV_VIEW_STEPS = [0.5, 1, 1.5, 2, 3, 4, 6];
+        let devViewStep = 1;
+        const _devViewBase = {};
+        function applyDevView(scale) {
+            camera.far = 5000 * scale;
+            camera.updateProjectionMatrix();
+            if (mapStream) {
+                if (_devViewBase.map === undefined) _devViewBase.map = mapStream.radius;
+                mapStream.radius = Math.max(_devViewBase.map, _devViewBase.map * scale);
+                mapStream._at.set(1e9, 0, 0);   // (look again now)
+            }
+            if (ohioWater) {
+                if (_devViewBase.water === undefined) _devViewBase.water = [ohioWater.load, ohioWater.drop];
+                ohioWater.load = _devViewBase.water[0] * Math.max(1, scale);
+                ohioWater.drop = _devViewBase.water[1] * Math.max(1, scale);
+            }
+        }
+        function resetDevView() {
+            devViewStep = 1;
+            if (mapStream && _devViewBase.map !== undefined) { mapStream.radius = _devViewBase.map; mapStream._at.set(1e9, 0, 0); }
+            if (ohioWater && _devViewBase.water) [ohioWater.load, ohioWater.drop] = _devViewBase.water;
+        }
         const devFlySpeed = 1.5;
         const devFlySprintSpeed = 5.0;
         const devFlyKeys = { w: false, a: false, s: false, d: false, space: false, shift: false, sprint: false };
@@ -15530,7 +15839,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             camera.rotation.z = 0;
             
             const hud = document.getElementById('dev-hud');
-            hud.textContent = `DEV FLY MODE | X:${devCamPos.x.toFixed(1)} Y:${devCamPos.y.toFixed(1)} Z:${devCamPos.z.toFixed(1)}\nWASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit`;
+            hud.textContent = `DEV FLY MODE | X:${devCamPos.x.toFixed(1)} Y:${devCamPos.y.toFixed(1)} Z:${devCamPos.z.toFixed(1)} | View ${(camera.far / 1000).toFixed(1)} km | Grass ${grassSystem && grassSystem.root.visible ? 'on' : 'off'}\nWASD + Space/Shift | Arrows = Look | Ctrl = Sprint | - / = View distance | G = Grass | F12 = Exit`;
         }
         
         // ============ WATER: swimming, diving, drowning, sinking cars, the view from under it ============
@@ -17248,7 +17557,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // Maps app: the street map drawn on the phone's screen. Arrows pan, Enter zooms in (then back out and re-centres)
         const phoneMap = { x: 0, z: 0, follow: true, zoom: 1 };
-        const PHONE_MAP_ZOOMS = [0.36, 0.18, 0.09, 0.045];
+        // px per metre, close to far (Enter steps out; the last is the whole state, then back in to follow you)
+        const PHONE_MAP_ZOOMS = [0.36, 0.18, 0.09, 0.045, 0.015, 0.005, 0.0016, 0.00075];
         const phoneMapCanvas = document.createElement('canvas');
         phoneMapCanvas.width = 276 * 1.5;
         phoneMapCanvas.height = 500 * 1.5;
@@ -17267,6 +17577,21 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             phoneOpen = open;
             if (open) { phoneNav.screen = vlogRecording() ? 'camera' : 'home'; phoneNav.sel = Math.min(phoneNav.sel, PHONE_APPS.length - 1); }
             document.body.classList.toggle('phone-open', open);
+            phoneDirty = true;
+        }
+
+        /** Maps app: to the spot at the map's centre (the crosshair), on foot or in the car you're driving. */
+        function mapTeleport() {
+            if (phoneMap.follow) { showToast('Pan the map (arrows) to where you want to go, then T'); return; }
+            const SB = CONFIG.WORLD.SAFE_BOUNDS;
+            const x = Math.max(SB.MIN_X, Math.min(SB.MAX_X, phoneMap.x)), z = Math.max(SB.MIN_Z, Math.min(SB.MAX_Z, phoneMap.z));
+            const v = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null;
+            placePlayer(x, z);
+            // (out in Ohio the ground comes in as you get there: groundY is the coarse level until then, and both follow it)
+            if (v && v.position) { v.position.set(x, groundY(x, z), z); v.speed = 0; }
+            phoneMap.follow = true;
+            const near = cityMap ? cityMap.streetNear(x, z, 120) : '';
+            showToast(near ? `Teleported to ${near}` : 'Teleported', 2200);
             phoneDirty = true;
         }
 
@@ -17292,7 +17617,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 else if (key === 'Enter') {
                     phoneMap.zoom = (phoneMap.zoom + 1) % PHONE_MAP_ZOOMS.length;
                     if (phoneMap.zoom === 0) phoneMap.follow = true;
-                } else return false;
+                } else if (key === 't' || key === 'T') mapTeleport();
+                else return false;
             } else if (phoneNav.screen === 'contacts') {
                 const n = PHONE_CONTACTS.length;
                 phoneNav.contact = Math.min(phoneNav.contact || 0, n - 1);
@@ -17563,6 +17889,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     c.clip();
                     c.drawImage(phoneMapCanvas, mx, my, mw, mh);
                     c.restore();
+                    if (!phoneMap.follow) {
+                        // where T puts you
+                        const px = mx + mw / 2, py = my + mh / 2;
+                        c.strokeStyle = '#e53935'; c.lineWidth = 2.5;
+                        c.beginPath(); c.moveTo(px - 11, py); c.lineTo(px - 4, py); c.moveTo(px + 4, py); c.lineTo(px + 11, py);
+                        c.moveTo(px, py - 11); c.lineTo(px, py - 4); c.moveTo(px, py + 4); c.lineTo(px, py + 11); c.stroke();
+                    }
                 } else {
                     c.fillStyle = 'rgba(255,255,255,0.12)';
                     phoneRoundRect(c, mx, my, mw, mh, 14);
@@ -17574,7 +17907,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 font(11, 400);
                 c.fillStyle = '#fff';
                 c.globalAlpha = 0.75;
-                c.fillText('Arrows pan  ·  Enter zoom  ·  ⌫ back', PHONE_W / 2, PHONE_H - 20);
+                c.fillText(phoneMap.follow ? 'Arrows pan  ·  Enter zoom  ·  ⌫ back' : 'Arrows pan  ·  Enter zoom  ·  T go there  ·  ⌫', PHONE_W / 2, PHONE_H - 20);
                 c.globalAlpha = 1;
             } else if (phoneNav.screen === 'camera') {
                 drawCameraUi();   // (the picture itself is the camera's target: updatePhoneViewmodel)
@@ -18031,7 +18364,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         camUiTex.colorSpace = THREE.SRGBColorSpace;
         const _camV = new THREE.Vector3(), _camF = new THREE.Vector3(), _camE = new THREE.Vector3();
         const cameraAppOn = () => phoneOpen && phoneNav.screen === 'camera' && !!phoneVM && phoneVM.visible;
-        const phoneSelfie = () => phoneCam.selfie && (cameraAppOn() || vlogRecording());
+        const phoneSelfie = () => phoneCam.selfie && !phoneSet.placed && (cameraAppOn() || vlogRecording());
 
         // ---- VLOG: the Camera app's video mode (↑ switches photo / video). Enter starts recording: what the phone sees (rear or
         // selfie, flipped with ←→ while it records) and every sound of the game go into a video (vlogRecorder.js), and Kaj talks to
@@ -18043,10 +18376,228 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const vlog = { rt: null, px: null, recorder: null, voice: null, engine: null, stopping: false, last: null, video: null, playTex: null,
             street: '', streetAt: 0, shotAt: 0, callSeen: null, dead: false, stars: 0, hp: 100 };
         function vlogRecording() { return !!(vlog.recorder && vlog.recorder.recording); }
+        // ---- Setting the phone down to film: Y, then point anywhere you can see (up to PHONE_SET.RANGE m: the ground, a roof, a
+        // wall) and click (or Y again): the phone stands there on a little tripod (stuck to a wall) looking back at where you
+        // were, and records from there (it starts recording if it wasn't), still or with the people, the cars and you in front
+        // of it. E (or Y) beside it picks it back up, still recording; Y from further off picks a new spot for it; right click
+        // or Esc stops looking for one. Kaj keeps talking (you're the one wearing the mic).
+        const PHONE_SET = { RANGE: 300, REACH: 2.2, TRIPOD: 0.2 };
+        const phoneSet = { aiming: false, placed: false, mesh: null, ghost: null, ring: null, led: null, aim: null,
+            pos: new THREE.Vector3(), base: new THREE.Vector3(), camPos: new THREE.Vector3(), quat: new THREE.Quaternion(), onWall: false };
+        window.__PHONESET__ = { set: phoneSet, aim: () => startPhoneAim(), place: () => placeSetPhone(), pickUp: () => pickUpSetPhone() };   // (debug)
+        /** Recording with the phone held (in the right hand, or up): not set down somewhere. */
+        function vlogInHand() { return vlogRecording() && !phoneOpen && !phoneSet.placed; }
+        const _ghostPose = { pos: new THREE.Vector3(), base: new THREE.Vector3(), camPos: new THREE.Vector3(), quat: new THREE.Quaternion(), onWall: false };
+        const _psE = new THREE.Vector3(), _psD = new THREE.Vector3(), _psP = new THREE.Vector3(), _psM = new THREE.Matrix4(), _psZ = new THREE.Vector3(0, 0, 1);
+
+        /** The phone on its stand (or the see-through one showing where it'll go): -z is the lens's way, as a camera's. */
+        function buildSetPhone(ghost) {
+            const g = new THREE.Group();
+            g.name = ghost ? 'phone_set_ghost' : 'phone_set';
+            const mat = (color, extra = {}) => ghost
+                ? new THREE.MeshBasicMaterial({ color: 0x5cff8a, transparent: true, opacity: 0.45, depthWrite: false })
+                : new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.5, ...extra });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.17, 0.009), mat(0x15151a));
+            g.add(body);
+            if (!ghost) {
+                const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.004, 16), mat(0x050506, { roughness: 0.1, metalness: 0.9 }));
+                lens.rotation.x = Math.PI / 2;
+                lens.position.set(0.024, 0.062, -0.0055);
+                g.add(lens);
+                const led = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2020, toneMapped: false }));
+                led.position.set(0.024, 0.075, 0.005);
+                g.add(led);
+                g.userData.led = led;
+            }
+            // a little tripod under it (left out when it's stuck to a wall)
+            const legs = new THREE.Group();
+            const legMat = mat(0x222226);
+            const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.02), legMat);
+            clamp.position.y = -0.095;
+            legs.add(clamp);
+            const L = PHONE_SET.TRIPOD + 0.02;
+            for (let i = 0; i < 3; i++) {
+                const a = (i / 3) * Math.PI * 2 + Math.PI / 2, spread = 0.07;
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.003, L, 6), legMat);
+                const top = new THREE.Vector3(0, -0.105, 0), foot = new THREE.Vector3(Math.cos(a) * spread, -0.085 - PHONE_SET.TRIPOD, Math.sin(a) * spread);
+                leg.position.copy(top).add(foot).multiplyScalar(0.5);
+                leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(foot).normalize());
+                leg.scale.y = top.distanceTo(foot) / L;
+                legs.add(leg);
+            }
+            g.add(legs);
+            g.userData.legs = legs;
+            g.traverse((o) => { if (o.isMesh) { o.castShadow = !ghost; o.frustumCulled = false; } });
+            g.visible = false;
+            scene.add(g);
+            return g;
+        }
+
+        /** Where you're pointing at: the first thing the view meets (the map, a real building's wall or roof), or null. */
+        function phoneAimHit() {
+            const eye = camera.getWorldPosition(_psE), dir = camera.getWorldDirection(_psD);
+            const R = PHONE_SET.RANGE;
+            let best = null;
+            const h = impacts.raycastWorld(eye, dir, R, true);
+            if (h) best = { point: h.point.clone(), normal: h.normal.clone(), distance: h.distance };
+            // the real buildings aren't in the map's raycast: their walls are collider boxes...
+            const hl = Math.hypot(dir.x, dir.z);
+            if (hl > 0.05) {
+                const g = findWallAhead(spatialGrid, eye.x, eye.z, dir.x / hl, dir.z / hl, eye.y, R * hl, _wallScratch);
+                const d = g ? g.dist / hl : Infinity;
+                if (g && d <= R && (!best || d < best.distance)) {
+                    const p = eye.clone().addScaledVector(dir, d);
+                    const top = realBuildings ? realBuildings.topAt(p.x - g.nx * 0.3, p.z - g.nz * 0.3, 0.3) : null;
+                    if (top === null || p.y < top) best = { point: p, normal: new THREE.Vector3(g.nx, 0, g.nz), distance: d };
+                }
+            }
+            // ...and their roofs (and any wall without a box) are found by stepping along the view: where it first goes into one
+            if (realBuildings && realBuildings.topAt) {
+                const under = realBuildings.topAt(eye.x, eye.z, 0);
+                if (under === null || eye.y > under) {   // (not from under a roof: inside, the rooms answer the map's raycast)
+                    const STEP = 0.75, far = best ? best.distance : R;
+                    const inside = (d) => { const x = eye.x + dir.x * d, z = eye.z + dir.z * d, t = realBuildings.topAt(x, z, 0); return t !== null && eye.y + dir.y * d <= t ? t : null; };
+                    for (let d = STEP; d < far; d += STEP) {
+                        const top = inside(d);
+                        if (top === null) continue;
+                        // came down through the roof between the last step and this one, or in through a side
+                        const dRoof = dir.y < -1e-4 ? (top - eye.y) / dir.y : -1;
+                        if (dRoof >= d - STEP - 0.01 && dRoof <= d && inside(Math.max(0, dRoof - 0.05)) === null) {
+                            best = { point: eye.clone().addScaledVector(dir, dRoof), normal: new THREE.Vector3(0, 1, 0), distance: dRoof };
+                        } else {
+                            let a = d - STEP, b = d;
+                            for (let i = 0; i < 7; i++) { const m = (a + b) / 2; if (inside(m) === null) a = m; else b = m; }
+                            best = { point: eye.clone().addScaledVector(dir, a), normal: new THREE.Vector3(-dir.x, 0, -dir.z).normalize(), distance: a };
+                        }
+                        break;
+                    }
+                }
+            }
+            return best;
+        }
+
+        /** The phone's pose for a spot: on its tripod on anything flat-ish, else on the wall; the lens looking back at you. */
+        function setPhonePose(hit, out) {
+            const n = hit.normal, onWall = n.y < 0.55;
+            out.onWall = onWall;
+            out.base.copy(hit.point);
+            if (onWall) out.pos.copy(hit.point).addScaledVector(n, 0.03);
+            else out.pos.copy(hit.point).setY(hit.point.y + PHONE_SET.TRIPOD + 0.085);
+            const eye = camera.getWorldPosition(_psE);
+            const look = _psP.copy(eye);
+            // on a wall it can't look back into the wall: at least a little out from it
+            if (onWall && _psD.copy(look).sub(out.pos).normalize().dot(n) < 0.25) look.copy(out.pos).addScaledVector(n, 5).setY(eye.y);
+            if (look.distanceTo(out.pos) < 0.3) look.copy(out.pos).add(_psD.set(0, 0, -1));   // (right on top of you: any way)
+            out.quat.setFromRotationMatrix(_psM.lookAt(out.pos, look, THREE.Object3D.DEFAULT_UP));
+            out.camPos.set(0.024, 0.062, -0.012).applyQuaternion(out.quat).add(out.pos);   // (the lens: top corner of the back)
+            return out;
+        }
+        function showSetPhone(g, pose) {
+            g.position.copy(pose.pos);
+            g.quaternion.copy(pose.quat);
+            // the tripod stands straight whichever way the phone's turned
+            const legs = g.userData.legs;
+            legs.visible = !pose.onWall;
+            if (legs.visible) legs.quaternion.copy(pose.quat).invert();   // (built upright round the phone's middle)
+            g.visible = true;
+        }
+
+        function canSetPhone() {
+            const st = playerController.getState();
+            return gameStarted && playerHealth > 0 && !getActivePlane() && !(spaceWorld && spaceWorld.active) && (st === 'ON_FOOT' || st === 'IN_VEHICLE');
+        }
+        function startPhoneAim() {
+            if (!canSetPhone()) return false;
+            if (phoneOpen) setPhoneOpen(false);
+            phoneSet.aiming = true;
+            if (!phoneSet.ghost) {
+                phoneSet.ghost = buildSetPhone(true);
+                phoneSet.ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 40),
+                    new THREE.MeshBasicMaterial({ color: 0x5cff8a, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+                phoneSet.ring.frustumCulled = false;
+                scene.add(phoneSet.ring);
+            }
+            showToast('📱 Point where to set your phone down · Click / Y: set it there · Right click / Esc: cancel', 5000);
+            return true;
+        }
+        function cancelPhoneAim() {
+            phoneSet.aiming = false;
+            phoneSet.aim = null;
+            if (phoneSet.ghost) phoneSet.ghost.visible = false;
+            if (phoneSet.ring) phoneSet.ring.visible = false;
+        }
+        /** Stands the phone where you're pointing (and starts recording if it wasn't). */
+        function placeSetPhone() {
+            const hit = phoneSet.aiming ? phoneSet.aim : phoneAimHit();
+            if (!hit) { showToast('Nowhere to set it down there', 1800); return false; }
+            const pose = setPhonePose(hit, { pos: phoneSet.pos, base: phoneSet.base, camPos: phoneSet.camPos, quat: phoneSet.quat });
+            phoneSet.onWall = pose.onWall;
+            if (!vlogRecording()) {
+                startVlog();
+                if (!vlogRecording()) { cancelPhoneAim(); return false; }
+            }
+            cancelPhoneAim();
+            if (!phoneSet.mesh) phoneSet.mesh = buildSetPhone(false);
+            showSetPhone(phoneSet.mesh, pose);
+            phoneSet.placed = true;
+            phoneCam.selfie = false;
+            _hh.init = false;   // (the handheld wobble starts afresh when it's picked up)
+            playShutterSound();
+            const far = Math.round(hit.distance);
+            showToast(`🔴 Recording from over there (${far} m) · E or Y beside it picks it up · Y from here moves it`, 4500);
+            phoneDirty = true;
+            return true;
+        }
+        function pickUpSetPhone(quiet = false) {
+            if (!phoneSet.placed) return false;
+            phoneSet.placed = false;
+            if (phoneSet.mesh) phoneSet.mesh.visible = false;
+            phoneDirty = true;
+            if (!quiet) showToast(vlogRecording() ? '📱 Picked your phone up (still recording)' : '📱 Picked your phone up', 2200);
+            return true;
+        }
+        function phoneSetPrompt() {
+            if (!phoneSet.placed || playerController.getState() !== 'ON_FOOT') return null;
+            const b = phoneSet.base;
+            if (Math.hypot(b.x - myPosition.x, b.z - myPosition.z) > PHONE_SET.REACH || Math.abs(b.y - myPosition.y) > 2.6) return null;
+            return { text: 'Pick up your phone' };
+        }
+        /** Y: look for a spot; again (or near it) set it down / pick it up. */
+        function phoneSetKey() {
+            if (phoneSet.aiming) { placeSetPhone(); return; }
+            if (phoneSetPrompt()) { pickUpSetPhone(); return; }
+            startPhoneAim();
+        }
+        function updatePhoneSet() {
+            if (phoneSet.aiming) {
+                if (!canSetPhone() || phoneOpen) { cancelPhoneAim(); return; }
+                const hit = phoneAimHit();
+                phoneSet.aim = hit;
+                if (!hit) { phoneSet.ghost.visible = false; phoneSet.ring.visible = false; return; }
+                const pose = setPhonePose(hit, _ghostPose);
+                showSetPhone(phoneSet.ghost, pose);
+                const R = phoneSet.ring;
+                R.position.copy(hit.point).addScaledVector(hit.normal, 0.02);
+                R.quaternion.setFromUnitVectors(_psZ, hit.normal);
+                R.scale.setScalar(Math.max(1, hit.distance * 0.03));   // (still seen from far off)
+                R.visible = true;
+            }
+            if (phoneSet.placed && phoneSet.mesh) {
+                const led = phoneSet.mesh.userData.led;
+                if (led) led.visible = vlogRecording() && Math.floor(performance.now() / 600) % 2 === 0;
+            }
+        }
+        /** The set-down phone and the aiming marks aren't in its own picture. */
+        function hidePhoneSetForLens(hide) {
+            for (const o of [phoneSet.mesh, phoneSet.ghost, phoneSet.ring]) {
+                if (!o) continue;
+                if (hide) { o.userData.wasVisible = o.visible; o.visible = false; } else o.visible = !!o.userData.wasVisible;
+            }
+        }
         /** Which way a phone camera is pointed at people (recording, or the Camera app up), or null. */
         const _filmDir = { x: 0, z: -1 };
         function npcFilmDir() {
-            if (!vlogRecording() && !cameraAppOn()) return null;
+            if ((!vlogRecording() && !cameraAppOn()) || phoneSet.placed) return null;
             const k = phoneCam.selfie ? -1 : 1;   // (the selfie lens looks back past you)
             _filmDir.x = _pedViewDir.x * k;
             _filmDir.z = _pedViewDir.z * k;
@@ -18096,6 +18647,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         async function stopVlog(why = 'button') {
             if (!vlogRecording() || vlog.stopping) return;
             vlog.stopping = true;
+            if (why !== 'button') { pickUpSetPhone(true); cancelPhoneAim(); }
             if (why === 'button') {
                 vlog.engine.stop({ street: vlogStreet() });
                 // (the outro, then a beat)
@@ -18141,6 +18693,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const call = witnesses.active && witnesses.active.call;
             if (call && call !== vlog.callSeen) { vlog.callSeen = call; vlogEvent('called', vlogPed(witnesses.active.caller)); }
             vlogSights(dt);
+            // walking into Walmart
+            const inWm = !inV && !!(walmart && walmart.contains(myPosition.x, myPosition.z));
+            if (inWm && vlog.inWm === false) vlogEvent('enterWalmart', {});
+            vlog.inWm = inWm;
             // dying ends the video
             if (playerHealth <= 0 && !vlog.dead) { vlog.dead = true; vlog.engine.event('died', {}); setTimeout(() => stopVlog('died'), 1200); }
             vlog.engine.update(dt, {
@@ -18149,7 +18705,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 street: vlogStreet(), weapon: w && w.type === 'gun' ? w.name : undefined, armed: !!(w && w.type === 'gun'),
                 night: dayNight.darkness > 0.6, rain: !!(weather.cur && weather.cur.rain > 0.3),
                 stars: policeSystem ? policeSystem.wantedLevel : 0, tier: policeSystem ? policeSystem.tier : 0,
-                health: playerHealth, high: !!(st.active && (st.trail > 0.1 || st.blur > 0.3 || st.hueCycle > 0.1)), drunk: drugEffects.bac >= 2,
+                health: playerHealth, high: !!(st.active && (st.trail > 0.1 || st.blur > 0.3 || st.hueCycle > 0.1)), drunk: drugEffects.bac >= 2, buzz: drugEffects.buzz(),
                 swimming: !!(swim && swim.on), time: vlogTimeWord(),
                 // (for the talk between reactions: vlogTalk.js)
                 ...vlogAround(v, w)
@@ -18170,7 +18726,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
          */
         function vlogSights(dt) {
             vlog.sightT = (vlog.sightT || 0) - dt;
-            if (vlog.sightT > 0 || phoneCam.selfie) return;
+            if (vlog.sightT > 0 || phoneSelfie()) return;
             vlog.sightT = 0.7;
             if (!vlog.seen) vlog.seen = new WeakSet();
             const C = phoneCam.cam;
@@ -18247,7 +18803,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 vlog.around = {
                     at: now, district: dist && dist.def && dist.def.name, place, weather: wx, clock: dayNight.getClock(),
                     nearWho: best && !v ? vlogPed(best).who : undefined, people: n || undefined,
-                    money: wallet ? formatMoney(wallet.balance) : undefined
+                    money: wallet ? formatMoney(wallet.balance) : undefined, biz: businessNear(p.x, p.z) || undefined
                 };
             }
             return Object.assign({ item: w && w.type !== 'hands' ? w.name : undefined }, vlog.around);
@@ -18279,6 +18835,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         function placePhoneCam() {
             const C = phoneCam.cam;
+            if (phoneSet.placed) {   // (set down somewhere: still, where it stands)
+                C.position.copy(phoneSet.camPos);
+                C.quaternion.copy(phoneSet.quat);
+                C.updateMatrixWorld();
+                return;
+            }
             camera.getWorldPosition(_camE);
             camera.getWorldDirection(_camF);
             if (!phoneCam.selfie) {
@@ -18349,6 +18911,36 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         window.__KAJBODY__ = () => kajBody;
         const _sfhM = new THREE.Matrix4(), _sfhP = new THREE.Vector3(), _sfhQ = new THREE.Vector3();
         const _sfhA = new THREE.Vector3(), _sfhB = new THREE.Vector3(), _sfhD = new THREE.Vector3(), _sfhE = new THREE.Vector3(), _sfhT = new THREE.Matrix4();
+        /** Your arms in a selfie: plain meshes on layer 1, so the phone's camera draws them and your own view doesn't. */
+        function selfieArms(body, show) {
+            if (!body) return;
+            if (!show) { if (selfieHands.arms) for (const a of selfieHands.arms) a.m.visible = false; return; }
+            if (!selfieHands.arms) {
+                setKajBindings(body, 'selfie');   // (fills body.allB)
+                const geos = pedestrianSystem.renderer.meshes, mats = new Map();
+                selfieHands.arms = [];
+                for (const b of body.allB) {
+                    const src = geos[b.part];
+                    if (!src || !isArmBinding(b)) continue;
+                    const key = `${b.part}:${b.color.getHex()}`;
+                    if (!mats.has(key)) { const m = src.material.clone(); m.color.copy(b.color); mats.set(key, m); }   // (a tie-dye part keeps its map)
+                    const m = new THREE.Mesh(src.geometry, mats.get(key));
+                    m.layers.set(1);
+                    m.matrixAutoUpdate = false;
+                    m.matrixWorldAutoUpdate = false;
+                    m.frustumCulled = false;
+                    m.receiveShadow = true;
+                    scene.add(m);
+                    selfieHands.arms.push({ m, joint: b.joint });
+                }
+                phoneCam.cam.layers.enable(1);
+            }
+            for (const a of selfieHands.arms) {
+                a.m.matrix.copy(a.joint.matrixWorld);
+                a.m.matrixWorld.copy(a.joint.matrixWorld);
+                a.m.visible = true;
+            }
+        }
         function updateSelfieHands() {
             const body = kajBody, rig = body && body.rig;
             const w = currentWeapon();
@@ -18362,6 +18954,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     rig.elbowL.rotation.set(0, 0, 0); rig.elbowR.rotation.set(0, 0, 0);
                 }
                 selfieHands.posed = false;
+                selfieArms(body, false);
                 return;
             }
             selfieHands.posed = true;
@@ -18380,27 +18973,37 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const aim = (sh, el, worldT, out) => aimArm(sh, el, rig.torso.worldToLocal(_sfhB.copy(worldT)), out);
             // the phone: just below the selfie lens
             aim(pS, pE, _sfhB.copy(phoneCam.cam.position).setY(phoneCam.cam.position.y - 0.06), leftIsL ? -0.3 : 0.3);
-            if (!drugId) {
+            // the drug arm only comes up while a drug's being used; otherwise it hangs and holds nothing
+            const now = performance.now(), dt = Math.min(0.1, (now - (selfieHands.at || now)) / 1000);
+            selfieHands.at = now;
+            selfieHands.r = (selfieHands.r || 0) + ((drugId && drugUse ? 1 : 0) - (selfieHands.r || 0)) * Math.min(1, dt * 6);
+            if (!drugId || selfieHands.r < 0.02) {
+                if (selfieHands.prop) { selfieHands.prop.visible = false; selfieHands.prop = null; }
+                selfieHands.k = 0;
                 dS.quaternion.identity();
                 dE.rotation.set(0, 0, 0);
                 body.mesh.updateMatrixWorld(true);
+                selfieArms(body, true);
                 return;
             }
             // up to the mouth as the first-person animation brings it to the face, else held in front of the chest
             const vm = getDrugViewmodel(drugId);
             viewmodelCamera.updateMatrixWorld();
             const d = viewmodelCamera.worldToLocal(vm.main.getWorldPosition(_sfhB)).length();
-            const now = performance.now(), dt = Math.min(0.1, (now - (selfieHands.at || now)) / 1000);
-            selfieHands.at = now;
-            const kT = Math.max(0, Math.min(1, (0.34 - d) / 0.1));
+            const kT = drugUse ? Math.max(0, Math.min(1, (0.34 - d) / 0.1)) : 0;
             selfieHands.k = (selfieHands.k || 0) + (kT - (selfieHands.k || 0)) * Math.min(1, dt * 8);
             const k = selfieHands.k, side = leftIsL ? -1 : 1;
             const chest = _sfhP.copy(neck).addScaledVector(fwd, 0.34).addScaledVector(right, side * 0.2);
             chest.y += 0.04;
             const mouth = _sfhQ.copy(neck).addScaledVector(fwd, 0.2).addScaledVector(right, side * 0.02);
             mouth.y += 0.15;
-            aim(dS, dE, chest.lerp(mouth, k), side * 0.5);
+            chest.lerp(mouth, k);
+            // (raised from hanging at the side)
+            const hang = _sfhB.copy(dS.getWorldPosition(_sfhB)).addScaledVector(right, side * 0.05);
+            hang.y -= 0.6;
+            aim(dS, dE, hang.lerp(chest, selfieHands.r), side * 0.5);
             body.mesh.updateMatrixWorld(true);
+            selfieArms(body, true);
             // the drug itself, in that hand (a size up, as the town's people are)
             let prop = selfieHands.props.get(drugId);
             if (!prop) {
@@ -18408,7 +19011,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 prop.userData.id = drugId;
                 prop.matrixAutoUpdate = false;
                 prop.matrixWorldAutoUpdate = false;
-                prop.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } });
+                // (layer 1: only the phone's camera draws it, never the first-person view)
+                prop.traverse((o) => { o.layers.set(1); if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; } });
+                phoneCam.cam.layers.enable(1);
                 sweepSinglePass(prop);
                 scene.add(prop);
                 selfieHands.props.set(drugId, prop);
@@ -18442,8 +19047,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 renderer.shadowMap.autoUpdate = false;
                 renderer.setRenderTarget(vlog.rt);
                 renderer.clear();
+                hidePhoneSetForLens(true);
                 renderer.render(scene, phoneCam.cam);
-                if (!phoneCam.selfie && vlog.vmShow && viewmodelScene && viewmodelCamera) {
+                hidePhoneSetForLens(false);
+                if (!phoneCam.selfie && !phoneSet.placed && vlog.vmShow && viewmodelScene && viewmodelCamera) {
                     if (!vlog.vmCam) vlog.vmCam = new THREE.PerspectiveCamera(100, VLOG_W / VLOG_H, 0.01, 10);
                     const phoneWas = phoneVM ? phoneVM.visible : false;
                     if (phoneVM) phoneVM.visible = false;
@@ -18581,7 +19188,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const now = performance.now();
             const dt = Math.min(0.1, (now - phoneLastVmTime) / 1000);
             phoneLastVmTime = now;
-            const inHand = vlogRecording() && !phoneOpen;       // (recording, put down: in the right hand)
+            const inHand = vlogInHand();       // (recording, put down: in the right hand; not when it's set down somewhere)
             phoneAmount += (((phoneOpen || inHand) && playerHealth > 0 ? 1 : 0) - phoneAmount) * Math.min(1, dt * 11);
             if (phoneAmount < 0.002) phoneAmount = 0;
             if (phoneOpen && playerHealth <= 0) setPhoneOpen(false);
@@ -18651,6 +19258,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Mouse buttons - shoot gun, aim in vehicle, spray, or image paste
         renderer.domElement.addEventListener('mousedown', (e) => {
             if (seatedAtDrums() && !chatOpen && !consoleOpen && !devMenuOpen) { if (!drumSeqUI.isOpen) hitDrumInView(); return; }
+            if (phoneSet.aiming) { if (e.button === 0) placeSetPhone(); else cancelPhoneAim(); return; }   // (setting the phone down)
             if (phoneOpen && vlogRecording() && !casinoAppOpen) setPhoneOpen(false);     // (filming: the phone back in the right hand, and on with the click)
             if (!gameStarted || devMode || devMenuOpen || chatOpen || mpNameOpen || consoleOpen || playerHealth <= 0 || (playerAction.type && playerAction.type !== 'wmride') || phoneOpen || dmtLocked) return;
             if (fishing.uiOpen) return;
@@ -18890,7 +19498,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             // At a drive-thru's speaker, Backspace takes the last thing off your order
             if (event.key === 'Backspace' && !phoneOpen && !typing && driveThrus.undo()) { event.preventDefault(); return; }
-            if (!typing && gameStarted && mp && (event.key === 't' || event.key === 'T' || (event.key === 'Enter' && !phoneOpen))) {
+            if (!typing && gameStarted && mp && (((event.key === 't' || event.key === 'T') && !(phoneOpen && phoneNav.screen === 'maps')) || (event.key === 'Enter' && !phoneOpen))) {
                 event.preventDefault();
                 openChat();
                 return;
@@ -18903,12 +19511,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 document.getElementById('dev-hud').style.display = devMode ? 'block' : 'none';
                 if (devMode) {
                     devCamPos.copy(camera.position);
-                    camera.far = 5000;
-                    camera.updateProjectionMatrix();
+                    applyDevView(DEV_VIEW_STEPS[devViewStep]);
                     scene.fog = null;
                     renderer.domElement.requestPointerLock();
                 } else {
                     scene.fog = worldFog;   // (the same fog: the sky dome fades into its colour)
+                    resetDevView();
                     camera.far = 3000;
                     camera.updateProjectionMatrix();
                     devFlyKeys.w = devFlyKeys.a = devFlyKeys.s = devFlyKeys.d = false;
@@ -18920,12 +19528,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // Up arrow pulls the phone out. While it's out the arrows, Enter and Backspace work it
             // (in a plane the arrows pitch, and the dev fly camera keeps arrow look)
             if (phoneOpen && gameStarted && !devMode && !getActivePlane() &&
-                ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace'].includes(event.key)) {
+                (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace'].includes(event.key) || (phoneNav.screen === 'maps' && (event.key === 't' || event.key === 'T')))) {
                 event.preventDefault();
                 if (!event.repeat) phoneKey(event.key);
                 return;
             }
-            if (gameStarted && !devMode && vlogRecording() && !phoneOpen && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            if (gameStarted && !devMode && vlogInHand() && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                 event.preventDefault();
                 if (!event.repeat) { phoneCam.selfie = !phoneCam.selfie; vlogEvent(phoneCam.selfie ? 'selfie' : 'rear'); phoneDirty = true; }
                 return;
@@ -18933,7 +19541,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (gameStarted && !devMode && !getActivePlane() && playerHealth > 0 && event.key === 'ArrowUp') {
                 event.preventDefault();
                 if (!event.repeat) {
-                    if (phoneUsable()) setPhoneOpen(true);
+                    if (phoneSet.placed) showToast('📱 Your phone is set down filming · go and pick it up (E), or Y to move it', 2600);
+                    else if (phoneUsable()) setPhoneOpen(true);
                     else showToast('Switch to driver view (V) to use your phone');
                 }
                 return;
@@ -18953,6 +19562,17 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     case 'd': devFlyKeys.d = true; break;
                     case ' ': devFlyKeys.space = true; event.preventDefault(); break;
                     case 'control': devFlyKeys.sprint = true; break;
+                    case '-': case '_': case '=': case '+': {
+                        const up = event.key === '=' || event.key === '+';
+                        devViewStep = Math.max(0, Math.min(DEV_VIEW_STEPS.length - 1, devViewStep + (up ? 1 : -1)));
+                        applyDevView(DEV_VIEW_STEPS[devViewStep]);
+                        showToast(`Render distance ${(camera.far / 1000).toFixed(1)} km (map streams ${mapStream ? (mapStream.radius / 1000).toFixed(1) : '-'} km)`, 1600);
+                        break;
+                    }
+                    case 'g':
+                        // grass on / off, whatever the distance (stays as you leave it)
+                        if (grassSystem) { grassSystem.root.visible = !grassSystem.root.visible; showToast(`Grass ${grassSystem.root.visible ? 'on' : 'off'}`, 1200); }
+                        break;
                 }
                 if (event.key === 'Shift') devFlyKeys.shift = true;
                 return;
@@ -18962,6 +19582,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (playerHealth <= 0) return; // dead
 
             const keyLower = event.key.toLowerCase();
+            if (keyLower === 'y') {   // set the phone down somewhere to film (phoneSetKey)
+                if (!event.repeat) phoneSetKey();
+                return;
+            }
+            if (event.key === 'Escape' && phoneSet.aiming) { cancelPhoneAim(); return; }
             if (keyLower === 'm') {
                 if (!event.repeat) {
                     if (isStroking) stopStroking(); else startStroking();
@@ -19046,6 +19671,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     barSystem.order(myPosition.x, myPosition.z, myPosition.y);
                     return;
                 }
+                if (!event.repeat && phoneSetPrompt()) { pickUpSetPhone(); return; }   // your phone, set down filming
                 if (walmartE()) return;   // a shelf, a cart, a scooter, a checkout
                 if (autoShop && !event.repeat && autoShop.e()) return;   // the auto shop's bay (in the car or beside it)
                 if (garage && playerController.getState() === 'ON_FOOT' && garage.e()) return;   // the garage: bonnet, lift, door, laptop, shelf, caps
@@ -19070,7 +19696,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     return;
                 }
                 if (playerController.getState() === 'ON_FOOT') {
-                    if (walmart && walmart.talk(myPosition)) return;   // a Walmart worker tells you about their day
+                    if (walmart && walmart.talk(myPosition, buzzLine(drugEffects.buzz()))) return;   // a Walmart worker tells you about their day
                     const nearPed = getNearbyPedestrian(4.0);
                     const nearCar = playerController.getNearbyVehicle(boardableVehicles());
                     // Imogen, if she's the nearest one to talk to
@@ -19173,8 +19799,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                         toggleMode();
                     }
                     break;
-                case '[': if (!event.repeat) radioHotkey('rewind'); break;
-                case ']': if (!event.repeat) radioHotkey('skip'); break;
+                // the real radio: [ ] tune (hold to sweep the dial), Shift+[ ] seek, Shift+\ FM / AM, ; radio <-> your music
+                case '[': if (radioKeyTune(-1, event)) break; if (!event.repeat) radioHotkey('rewind'); break;
+                case ']': if (radioKeyTune(1, event)) break; if (!event.repeat) radioHotkey('skip'); break;
+                case '{': if (!event.repeat && radioUsesTuner()) radioHotkey('rewind'); break;
+                case '}': if (!event.repeat && radioUsesTuner()) radioHotkey('skip'); break;
+                case '|': if (!event.repeat && radioInCar()) radioToggleBand(); break;
+                case ';': if (!event.repeat && radioInCar()) setRadioSource(); break;
                 case '\\': if (!event.repeat) radioHotkey('playpause'); break;
                 case 'j': if (!event.repeat) fishing.toggleLog(); break;
                 case 'z': if (!event.repeat) barTalk('defuse'); break;
@@ -19194,7 +19825,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 case 'n':
                     // N opens the map on the phone; Shift+N skips the radio track
                     if (event.shiftKey) {
-                        if (!event.repeat) radioHotkey('skip');
+                        if (!event.repeat) radioHotkey('skip');   // (the tuner: seek up)
                     } else {
                         showPhoneMap();
                     }
@@ -19355,6 +19986,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const roadMarkingsData = osmRoadMarks ? Promise.resolve(null)
             : fetch('./js/game/data/roadMarkings.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
         const roadMarkings = new RoadMarkings();
+        const ohioRoadMarkings = new OhioRoadMarkings();   // (Ohio's, round the player: mapohio/markings; set up with the map stream)
         // Freight trains on the real railway lines (train.js), set on the map once it has loaded
         const railLinesData = fetch('./js/game/data/railLines.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
         let trains = null;
@@ -19367,6 +19999,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             ktx2Loader: mapKtx2,
             dropDashes: !osmRoadMarks,
             basePath: '/mapfinal/',
+            extraMtl: TOLEDO_ON ? ['/mapohio/materials.mtl'] : [],
             batchSize: 6,
             maxTextureSize: lowestSpec ? 128 : lowSpecDevice ? 512 : 0,
             pbr: !lowSpecDevice,
@@ -19401,13 +20034,29 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }).then(async (result) => {
             bootLog(`Map ready:${result.loadedPartsCount} parts, ${result.tiles ? result.tiles.length : 0} tiles, ${result.obstacleCount} building colliders, ${(result.totalTriangles / 1e6).toFixed(2)}M triangles`, 'ok');
             mapState.isLoaded = true;
+            if (TOLEDO_ON && !MAP_EDIT) {
+                const SB = CONFIG.WORLD.SAFE_BOUNDS;
+                mapStream = new MapStreamer({
+                    loader: anothermapoLoader, spatialGrid,
+                    groundBounds: { minX: SB.MIN_X, maxX: SB.MAX_X, minZ: SB.MIN_Z, maxZ: SB.MAX_Z },
+                    workers: lowSpecDevice ? 1 : 3,
+                    radius: lowSpecDevice ? 1400 : 2200,
+                    // new materials compile before the cell shows (a compile on screen freezes the game)
+                    prepare: (group) => { sweepSinglePass(group); return renderer.compileAsync(group, camera, scene); }
+                });
+                // (out in Ohio a cell waits for the terrain tiles: its ground comes from them)
+                mapStream.tilesReady = terrain._tileAttach || null;
+                window.__MAPSTREAM__ = mapStream;
+                window.__ANCHOR__ = { anchor: RENDER_ANCHOR, meshes: anchoredMeshes };
+                mapStream.init().then((s) => bootLog(`Ohio map: ${s.index.size} streamed map cells (US road widths)`, 'ok'));
+            }
             if (result.editBlocks) {
                 mapEditor = new MapEditor({
                     scene, camera, blocks: result.editBlocks, tiles: result.tiles,
                     ensureFlyCam: () => { if (!devMode) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F12' })); },
                     // The whole map is drawn while editing (normally the fog and camera range cut it off)
                     onActive: (on) => {
-                        camera.far = on ? 40000 : (devMode ? 5000 : 3000);
+                        camera.far = on ? 40000 : (devMode ? 5000 * DEV_VIEW_STEPS[devViewStep] : 3000);
                         camera.near = on ? 1 : (lowestSpec ? 0.4 : 0.25);
                         camera.updateProjectionMatrix();
                         if (on) scene.fog = null;
@@ -19466,7 +20115,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (terrain.bridgeData && terrain.bridgeData.length) {
                 try {
                     const sm = await fetch('./js/game/data/streetMap.json').then((r) => r.json()).catch(() => null);
-                    bridges = new Bridges(terrain, { roadsAt: sm ? roadsAtFromStreetMap(sm, terrain) : null, spatialGrid });
+                    bridges = new Bridges(terrain, { roadsAt: sm ? roadsAtFromStreetMap(sm, terrain) : null, spatialGrid, staticBox: terrain.coarseBox });
+                    // the rest of Ohio's, as its terrain tiles bring them (terrain.js _addBridges), built near you
+                    terrain.onBridges = (list) => bridges.add(list);
                     scene.add(bridges.root);
                     window.__BRIDGES__ = bridges;   // debug: .stats
                     bootLog(`Built ${bridges.stats.bridges} bridges (${bridges.stats.piers} piers)`);
@@ -19504,6 +20155,44 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 bootLog(`Knockable signs: ${signPosts.signs.length} road signs, ${nameSigns.signs.length} street signs, ${signalMasts.signs.length} signal masts`, 'ok');
             } catch (err) { console.warn('[Signs] not knockable:', err); }
             powerLines.setGround(groundY, spatialGrid);
+            // Ohio's lamps, power lines and signals round the player (ohioProps.js); the knock sets swap as it refills
+            if (new URLSearchParams(location.search).get('ohioprops') !== '0') ohioProps = new OhioProps({
+                lamps: ohioLamps, power: ohioPower, signals: ohioSignals, terrain, ground: groundY, spatialGrid,
+                onSets: (old, now) => { for (let k = 0; k < old.length; k++) { const j = _poleSets.indexOf(old[k]); if (j >= 0) _poleSets[j] = now[k]; } }
+            });
+            if (ohioProps) ohioProps.init().then((p) => { if (p.have.size) bootLog(`Ohio street lamps, power lines, traffic signals: ${p.have.size} blocks`, 'ok'); });
+            window.__OHIOPROPS__ = ohioProps;
+            // Ohio's kerbs and sidewalks round the player (sidewalks.js OhioSidewalks, tools/ohio/buildOhioSidewalks.mjs)
+            if (new URLSearchParams(location.search).get('ohiosidewalks') !== '0') {
+                Object.assign(ohioSidewalks, { ground: groundY, terrain });
+                scene.add(ohioSidewalks.root);
+                ohioSidewalks.init().then((o) => { if (o.have.size) bootLog(`Ohio kerbs and sidewalks: ${o.have.size} blocks`, 'ok'); });
+            }
+            window.__OHIOSIDEWALKS__ = ohioSidewalks;
+            // Ohio's road markings round the player (roadMarkings.js OhioRoadMarkings, tools/ohio/buildOhioRoadMarkings.mjs)
+            if (!osmRoadMarks) {
+                // (on the deck the road is laid on, asked from just over the last point: a ray down caught overpasses and parapets, and the lines jumped between levels)
+                Object.assign(ohioRoadMarkings, { ground: groundY, mapStream, heightAt: (x, z, fromY) => terrain.surfaceAt(x, z, fromY - 3.5) });
+                scene.add(ohioRoadMarkings.root);
+                ohioRoadMarkings.init().then((o) => { if (o.have.size) bootLog(`Ohio road markings: ${o.have.size} blocks`, 'ok'); });
+            }
+            window.__OHIOMARKS__ = ohioRoadMarkings;
+            // Ohio's lakes, rivers and creeks round the player (ohioWater.js, tools/ohio/buildOhioWater.mjs), in the live water material
+            if (new URLSearchParams(location.search).get('ohiowater') !== '0') {
+                ohioWater = new OhioWater({ ground: groundY, terrain, material: () => waterSystem && waterSystem.material, grass: () => grassSystem });
+                scene.add(ohioWater.root);
+                ohioWater.init().then((o) => { if (o.have.size) bootLog(`Ohio water: ${o.have.size} blocks`, 'ok'); });
+            }
+            window.__OHIOWATER__ = ohioWater;
+            // Guard rails along the on and off ramps round the player (guardrails.js, tools/ohio/buildGuardrails.mjs), cars hit them
+            let _grN = 0;
+            ohioGuardrails = new OhioGuardrails({
+                ground: groundY, terrain,
+                addCollider: (x0, y0, z0, x1, y1, z1) => { const box = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)); return spatialGrid.insertStatic(`guardrail_${++_grN}`, box, { type: 'building', isBuilding: true, height: y1 - y0, worldBox: box }); },
+                removeCollider: (e) => spatialGrid.removeStatic(e)
+            });
+            if (new URLSearchParams(location.search).get('guardrails') !== '0') { scene.add(ohioGuardrails.root); ohioGuardrails.init(); }
+            window.__GUARDRAILS__ = ohioGuardrails;
             const vegetation = await vegetationReady;
             if (vegetation) {
                 try {
@@ -19526,10 +20215,28 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     }
                     mapState.treeCount = treeSystem.treeCount;
                     bootLog(`Planted ${treeSystem.treeCount} trees and shrubs from Bowling Green's canopy map`);
+                    // out in Ohio: grown round the player from mapohio/cover (ohioNature.js), in a tree system of their own
+                    if (new URLSearchParams(location.search).get('ohiotrees') !== '0') {
+                        ohioTrees = new TreeSystem([], { cellSize: 160, lod0Distance: lowSpecDevice ? 150 : 220, shrubDistance: 0, castShadows: !lowSpecDevice, variants: lowSpecDevice ? 1 : 2, cards: lowSpecDevice ? 0.6 : 1, anisotropy: lowSpecDevice ? 2 : Math.min(8, maxAnisotropy) });
+                        scene.add(ohioTrees.root);
+                        ohioNature = Object.assign(new OhioNature({
+                            trees: ohioTrees, terrain, ground: groundY,
+                            addCollider: (t) => { const tr = Math.min(0.5, 0.12 + t.h * 0.012); return anothermapoLoader._registerWorldBoundsCollider(t.x - tr, t.y, t.z - tr, t.x + tr, t.y + t.h * 0.5, t.z + tr, t.h * 0.5, spatialGrid, 'ohio_trees', null, false); },
+                            removeCollider: (e) => spatialGrid.removeStatic(e)
+                        }), { blockers: ohioLots });
+                        ohioNature.init().then((n) => { if (n.have.size) bootLog(`Ohio trees and fields: ${n.have.size} land cover blocks`, 'ok'); });
+                        window.__OHIONATURE__ = ohioNature;
+                    }
                 } catch (err) {
                     console.error('[Trees] Failed to build trees:', err);
                 }
             }
+            townProps = new TownProps({
+                scene, ground: groundY, terrain,
+                addCollider: (x0, y0, z0, x1, y1, z1) => anothermapoLoader._registerWorldBoundsCollider(x0, y0, z0, x1, y1, z1, y1 - y0, spatialGrid, 'town_props', null, false)
+            });
+            townProps.init().then((t) => { if (t.stats.towers) bootLog(`Modelled towns: ${t.stats.towers} water tower(s), hand-made looks for their buildings`, 'ok'); });
+            window.__TOWNPROPS__ = townProps;
             try {
                 waterSystem = new WaterSystem(scene, anothermapoLoader.tiles, { audio: () => _carAudioCtx });
                 window.__WATER__ = waterSystem;   // debug: surfaceAt, depthAt, splash, ripple, getStats
@@ -19539,11 +20246,15 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             try {
                 if (lowestSpec) throw new Error('grass is off in super low graphics');
-                bootLog('Growing instanced grass on lawns, parks and fields...');
+                bootLog('Growing instanced grass on lawns, parks and fields (all of Ohio)...');
                 gasStations.carve(anothermapoLoader.tiles);
                 barSystem.carve(anothermapoLoader.tiles);
                 buildingsPlaced = placeRealBuildings().catch((err) => console.error('[Buildings]', err));
-                grassSystem = new GrassSystem(anothermapoLoader.tiles, { lowSpec: lowSpecDevice, ground: groundY, cover: vegetation && vegetation.cover, anisotropy: lowSpecDevice ? 2 : Math.min(8, maxAnisotropy) });
+                // (everywhere: the streamed map's tiles come and go in anothermapoLoader.tiles; out in Ohio the kind of grass is
+                // its cover's, ohioNature.js)
+                grassSystem = new GrassSystem(anothermapoLoader.tiles, { lowSpec: lowSpecDevice, ground: groundY, cover: vegetation && vegetation.cover, coverAt: (x, z) => (ohioNature ? ohioNature.coverAt(x, z) : -1), groundReady: terrain && terrain.groundReadyAt ? (x, z) => terrain.groundReadyAt(x, z) : null, anisotropy: lowSpecDevice ? 2 : Math.min(8, maxAnisotropy) });
+                for (const l of ohioLots) grassSystem.addBlocker(l[0], l[1], l[2], l[3]);   // (lots built before the grass)
+                window.__GRASS__ = grassSystem;   // debug: fields, maskData, classData, maskOrigin
                 for (const gs of gasStations.sites) grassSystem.addBlocker(gs.bounds.minX - 1, gs.bounds.minZ - 1, gs.bounds.maxX + 1, gs.bounds.maxZ + 1);
                 for (const b of barSystem.buildings) grassSystem.addBlocker(b.minX - 1, b.minZ - 1, b.maxX + 1, b.maxZ + 1);
                 grassSystem.addBlocker(-2087, 1620, -1883, 1757);   // (Walmart: no blades poking up through its floor; seen lying on it)
@@ -19564,6 +20275,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     }
                 });
                 await buildingsPlaced;
+                // every bar built now, so the compile below covers them (built as you drove up, downtown stuttered)
+                try {
+                    await barsLoaded;
+                    const t0 = performance.now();
+                    barSystem.buildAll();
+                    bootLog(`Built the bars in ${Math.round(performance.now() - t0)} ms`);
+                } catch (err) { console.warn('[Bars] build at load failed:', err); }
                 bootLog('Precompiling shaders...');
                 // the Strat, the bass, the kit and the band: built now, so their first showing compiles nothing
                 buildGuitarRoom();
@@ -19644,15 +20362,18 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 root.matrixAutoUpdate = false;
                 root.matrixWorldAutoUpdate = false;
             }
-            showStartButton();
             // the drug effects' off-screen variants of every material (only needed at the first dose) compile in the background
             drugPost.warmAsync(renderer, scene, camera).catch((err) => console.warn('[Render] Drug shader warm-up skipped:', err));
             if (speedBlur) renderer.compile(speedBlur.quadScene, speedBlur.camera);
             if (postFx) postFx.compile(renderer);   // (the scene's off-screen variants: drugPost's warm-up)
             buildSprayTargets();
             impacts.setWorldMeshes((anothermapoLoader.tiles || sprayTargetMeshes), myPosition);
-            roadMarkingsData.then((data) => {
+            // Road markings, sidewalks and the railway are built before Start shows, one at a time with a breather
+            // between, and their shaders compiled: built after it (all in one go) they froze the first seconds of play
+            const breathe = () => new Promise((r) => setTimeout(r, 0));
+            const roadsBuilt = roadMarkingsData.then(async (data) => {
                 if (!data) return;
+                await breathe();
                 const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
                 roadMarkings.build(data, (x, z, fromY) => {
                     const hit = impacts.raycastWorld(from.set(x, fromY, z), down, fromY + 5);
@@ -19663,8 +20384,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 window.__ROADMARKS__ = roadMarkings;   // debug: .stats
                 bootLog(`Painted ${roadMarkings.stats.lines} road markings`);
             }).catch((err) => console.warn('[Roads] no markings:', err));
-            sidewalksData.then((data) => {
+            const walksBuilt = roadsBuilt.then(() => sidewalksData).then(async (data) => {
                 if (!data) return;
+                await breathe();
                 sidewalks.build(data, groundY);
                 sidewalks.update(camera.position, scene.fog ? scene.fog.far : camera.far);
                 scene.add(sidewalks.root);
@@ -19672,8 +20394,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 window.__SIDEWALKS__ = sidewalks;   // debug: .stats, .heightAt(x, z)
                 bootLog(`Laid ${sidewalks.stats.walks} sidewalks and ${sidewalks.stats.curbs} kerbs`);
             }).catch((err) => console.warn('[Roads] no sidewalks:', err));
-            railLinesData.then((data) => {
+            const railsBuilt = walksBuilt.then(() => railLinesData).then(async (data) => {
                 if (!data) return;
+                await breathe();
                 const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
                 const t = new Trains(data);
                 t.build((x, z, fromY) => {
@@ -19689,6 +20412,20 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                         trafficManager.railHolds.some((h) => Math.hypot(v.position.x - h.x, v.position.z - h.z) < 25)).length
                 };
             }).catch((err) => console.warn('[Trains] none:', err));
+            const roadsReady = railsBuilt.then(async () => {
+                // (cells past the fog are hidden, and hidden things aren't compiled: shown for the compile)
+                const roots = [roadMarkings.root, sidewalks.root, trains && trains.root].filter((r) => r && r.parent);
+                const shown = [];
+                for (const r of roots) r.traverse((o) => { if (!o.visible) { o.visible = true; shown.push(o); } });
+                try {
+                    for (const r of roots) { sweepSinglePass(r); await renderer.compileAsync(r, camera, scene); }
+                } catch (err) { console.warn('[Render] Road shader compile skipped:', err); }
+                for (const o of shown) o.visible = false;
+                roadMarkings.update(camera.position, scene.fog ? scene.fog.far : camera.far);
+                sidewalks.update(camera.position, scene.fog ? scene.fog.far : camera.far);
+            });
+            // (never held up for long by a slow download of their data: they're added whenever it comes)
+            Promise.race([roadsReady, new Promise((r) => setTimeout(r, 20000))]).finally(() => showStartButton());
         }).catch((err) => {
             console.error('[Map] /mapfinal failed to load:', err);
             mapState.isLoaded = true;
@@ -19699,7 +20436,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         initViewmodelScene();
         gunFx = new GunFx({
             scene, vmScene: viewmodelScene, camera, vmCamera: viewmodelCamera, light: muzzleWorldLight,
-            groundAt: (x, z, y) => floorUnder(x, z, y, sidewalks.heightAt(x, z)),
+            groundAt: (x, z, y) => floorUnder(x, z, y, sidewalkHeight(x, z)),
             audio: () => (gunAudio ? gunAudio.ctx : null), lowSpec: lowSpecDevice
         });
         window.__GUNFX__ = gunFx;   // debug: .stats, .heat
@@ -20296,7 +21033,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             updatePsychic(dt);
             const pilotedPlane = getActivePlane();
             updatePlaneHUD(pilotedPlane && !pilotedPlane.wrecked ? pilotedPlane : null);
-            setRadioBadge(pilotedPlane ? 'PLANE RADIO' : 'RADIO');
+            setRadioBadge(radioUsesTuner() ? (pilotedPlane ? 'PLANE RADIO' : 'RADIO') : (pilotedPlane ? 'PLANE MUSIC' : 'MUSIC'));
 
             // Update sky dome, sun position, and directional shadow frustum to follow player
             // (the sky dome and the sun are placed round the camera as each frame is drawn: renderFrame)
@@ -20314,6 +21051,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // Update the AI traffic fleet (Pure Pursuit + IDM + Anti-Overlap + InstancedMesh)
             // (A plane flying overhead is not a road obstacle, so traffic keeps using the Civic as its reference.)
             const trafficRef = (drivenVehicle && !drivenVehicle.isPlane) ? drivenVehicle : playerVehicle;
+            // (the highways' cars first: the fleet draws them all in trafficManager.update)
+            const _hwIn = drivenVehicle && !drivenVehicle.isPlane && !(drivenVehicle.position.y > groundY(drivenVehicle.position.x, drivenVehicle.position.z, drivenVehicle.position.y) + 6);
+            highwayTraffic.update(dt, _hwIn
+                ? { x: drivenVehicle.position.x, z: drivenVehicle.position.z, speed: Math.abs(drivenVehicle.speed || 0), yaw: drivenVehicle.yaw }
+                : { x: myPosition.x, z: myPosition.z, speed: 0 });
             trafficManager.update(dt, trafficRef);
             if (mapEditor) mapEditor.update(dt);
             headlights.update(nightFactor(dayNight.getTime()), drivenVehicle, trafficManager.vehicles, myPosition);
@@ -20528,6 +21270,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const _visAt = new THREE.Vector3(1e9, 0, 0);   // where map / tree visibility was last worked out
         let _visDist = 0;
         let _highFog = null;          // the fog's own distances while high up opens them out (restored low down)
+        let _groundMapRadius;         // mapStream's own radius (doubled while flying a plane)
         function renderFrame() {
             _vmOverlay.scene = viewmodelScene;
             _vmOverlay.camera = viewmodelCamera;
@@ -20573,6 +21316,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 updateTornado(renderDt);
             }
             chineseDragons.update(renderDt, camera.position);
+            updatePhoneSet();
             updateVlog(renderDt);
             if (chineseScenery.on) {
                 chineseScenery.update(renderDt, camera, {
@@ -20653,12 +21397,32 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             });
             streetLamps.update(renderDt, camera.position, shadowLookDir, dayNight.darkness);
             powerLines.update(renderDt, camera.position);
+            if (ohioProps) {
+                ohioProps.update(myPosition.x, myPosition.z);
+                ohioLamps.update(renderDt, camera.position, shadowLookDir, dayNight.darkness);
+                ohioPower.update(renderDt, camera.position);
+                ohioSignals.update(performance.now() / 1000);
+            }
             updatePoleFlash(renderDt);
 
             // High up (flying, on the way to space): the fog and the far plane move back with the height, so the
             // ground stays in view all the way up to where space takes over (spaceWorld.js draws it from there)
             {
-                const hUp = Math.max(0, camera.position.y - 250);
+                const pv = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null;
+                const inPlane = !!(pv && pv.isPlane);
+                // in a plane: see far from takeoff (as if 600 m up), and no clouds once it's dark
+                const hUp = Math.max(inPlane ? 600 : 0, camera.position.y - 250);
+                cloudLayer.mesh.visible = !(inPlane && dayNight.darkness > 0.5);
+                // ...and poles, lamps, Ohio's trees and the traffic reach out further, so they don't pop in under you
+                const far = inPlane ? 2.5 : 1;
+                powerLines.drawScale = ohioPower.drawScale = streetLamps.drawScale = ohioLamps.drawScale = far;
+                if (ohioNature) ohioNature.radius = 750 * far;
+                trafficManager.popScale = far;
+                if (mapStream && !devMode) {
+                    if (_groundMapRadius === undefined) _groundMapRadius = mapStream.radius;
+                    const r = inPlane ? _groundMapRadius * 2 : _groundMapRadius;
+                    if (mapStream.radius !== r) { mapStream.radius = r; mapStream._at.set(1e9, 0, 0); }
+                }
                 if (scene.fog && !devMode && !mapEditor?.active) {
                     if (hUp <= 0) { if (_highFog) { scene.fog.near = _highFog.near; scene.fog.far = _highFog.far; camera.far = 3000; camera.updateProjectionMatrix(); _highFog = null; } }
                     else {
@@ -20670,6 +21434,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     }
                 }
             }
+            // Toledo's map cells in and out round the camera (mapStream.js)
+            if (mapStream) mapStream.update(camera.position);
+            // world-space instanced meshes (traffic, crowds, bullet holes) re-based near the camera far out (renderAnchor.js)
+            updateAnchor(camera.position.x, camera.position.z);
             // Skip map tiles that sit entirely past the fog (or the far plane when fog is off in dev fly mode)
             const viewDistance = scene.fog ? scene.fog.far : camera.far;
             // (only once the camera has moved a few metres, or the view distance has changed)
@@ -20678,13 +21446,21 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 _visDist = viewDistance;
                 anothermapoLoader.updateVisibility(camera.position, viewDistance);
                 if (treeSystem) treeSystem.update(camera.position, viewDistance);
+                if (ohioNature) { ohioNature.update(myPosition.x, myPosition.z); ohioTrees.update(camera.position, viewDistance); }
+                if (townProps) townProps.update(myPosition.x, myPosition.z);
                 if (bridges) bridges.update(camera.position, viewDistance);
                 sidewalks.update(camera.position, viewDistance);
                 roadMarkings.update(camera.position, viewDistance);
             }
+            // (Ohio's trees refilled since the camera last moved: draw the new ones now, not on the next step)
+            if (ohioTrees && ohioTrees._state === '') ohioTrees.update(camera.position, viewDistance);
+            ohioSidewalks.update(myPosition.x, myPosition.z, camera.position, viewDistance);
+            ohioRoadMarkings.update(myPosition.x, myPosition.z, camera.position, viewDistance);
+            if (ohioWater) ohioWater.update(myPosition.x, myPosition.z, camera.position, viewDistance);
+            if (ohioGuardrails) ohioGuardrails.update(myPosition.x, myPosition.z, camera.position, viewDistance);   // (every frame: chunks come in as their ground does)
             // The wind the grass, the wild plants and the trees all move in (harder in a storm), and where their light comes from
             updateWind(nowMs / 1000, { sunDir: dayNight.lightDirection, sunUp: dayNight.daylight, strength: 0.55 + (weather.cur ? weather.cur.wind : 0.1) * 2.6 });
-            if (grassSystem) {
+            if (grassSystem && grassSystem.root.visible) {
                 // Blades only part around the player while walking
                 const onFoot = playerController.getState() === 'ON_FOOT' && !devMode;
                 if (onFoot) grassFeetPos.set(myPosition.x, 0, myPosition.z);

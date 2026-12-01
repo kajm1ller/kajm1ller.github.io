@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { logoFor, drawLogo } from './signLogos.js';
 import { MODELS } from './buildingModels.js';
 import { interiorProfile } from './interiorPlan.js';
+const IDENTITY = new THREE.Matrix4();
 
 /** How far past the fog distance something can still show: 1 with game.html's range fog, 1.75 with three.js's depth fog. */
 const fogSpread = () => (globalThis.__RANGE_FOG__ === false ? 1.75 : 1);
@@ -227,7 +228,7 @@ export function buildBuilding(acc, b) {
             // a sign face on the quad [bottom left, bottom right, top right, top left] as seen from in front of it
             sign(text, over, q) {
                 const w = Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y, q[1].z - q[0].z), h = Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y, q[3].z - q[0].z);
-                const cell = SIGN_ATLAS.get(text, styleFor(text, false, c.wall, over), w / h);
+                const cell = ATLAS.get(text, styleFor(text, false, c.wall, over), w / h);
                 if (!cell) return;
                 acc.poly('sign', [{ ...q[0], u: cell.u0, v: cell.v0 }, { ...q[1], u: cell.u1, v: cell.v0 }, { ...q[2], u: cell.u1, v: cell.v1 }, { ...q[3], u: cell.u0, v: cell.v1 }], W);
             }
@@ -364,13 +365,18 @@ function buildLot(acc, b, c) {
     const at = (sv, dv, y) => P(x0 + ux * sv + nx * dv, y, z0 + uz * sv + nz * dv);
     const y = RB_CONFIG.BASE_Y + 0.26;
     const asphalt = new THREE.Color(lot.color || 0x3b3c40), line = new THREE.Color(0xd8d8d2), kerb = new THREE.Color(0xb9b7b0);
-    if (back) {
-        // around the building: four strips so the slab doesn't sit inside the walls
-        acc.poly('trim', [at(s0, d0, y), at(s1, d0, y), at(s1, 0, y), at(s0, 0, y)], asphalt, true);
-    }
-    acc.poly('trim', [at(s0, 0, y), at(s1, 0, y), at(s1, d1, y), at(s0, d1, y)], asphalt, true);
+    // (in squares of at most 6 m: out in Ohio each corner is set on the ground, streamBuildings.js _stand)
+    const slab = (sa, sb, da, db, yy, col) => {
+        const ns = Math.max(1, Math.ceil((sb - sa) / 6)), nd = Math.max(1, Math.ceil((db - da) / 6));
+        for (let i = 0; i < ns; i++) for (let j = 0; j < nd; j++) {
+            const a0 = sa + ((sb - sa) * i) / ns, a1 = sa + ((sb - sa) * (i + 1)) / ns, b0 = da + ((db - da) * j) / nd, b1 = da + ((db - da) * (j + 1)) / nd;
+            acc.poly('trim', [at(a0, b0, yy), at(a1, b0, yy), at(a1, b1, yy), at(a0, b1, yy)], col, true);
+        }
+    };
+    if (back) slab(s0, s1, d0, 0, y, asphalt);   // (behind the front too, round the building)
+    slab(s0, s1, 0, d1, y, asphalt);
     // kerb along the road edge
-    acc.poly('trim', [at(s0, d1 - 0.3, y + 0.08), at(s1, d1 - 0.3, y + 0.08), at(s1, d1, y + 0.08), at(s0, d1, y + 0.08)], kerb, true);
+    slab(s0, s1, d1 - 0.3, d1, y + 0.08, kerb);
     // stall lines: rows of bays 5.5 m deep across the lot, a drive lane between, the row nearest the road left open for the entrance
     const rows = lot.rows !== undefined ? lot.rows : Math.max(1, Math.floor((out - 7) / 12));
     for (let r = 0; r < rows; r++) {
@@ -424,7 +430,7 @@ function buildPylon(acc, b, c, py, tint) {
     for (const pn of panels) {
         const hh = pn.ph || ph, ww = pn.w || w;
         const sg = { text: pn.text, st: styleFor(pn.text, false, tint, pn) };
-        const cell = SIGN_ATLAS.get(sg.text, sg.st, ww / hh);
+        const cell = ATLAS.get(sg.text, sg.st, ww / hh);
         boxW(x, z, ww / 2 + 0.06, 0, yb - 0.05, yb + hh + 0.05, 0.14, col(pn.boxColor || 0x2a2a2e));
         if (cell) {
             const W = new THREE.Color(0xffffff);
@@ -461,15 +467,26 @@ const SIGN_BG = ['#1f2a44', '#5a1f24', '#1f4a36', '#2b2b2e', '#f1e8d2', '#3a2a1c
 const BUILDING_WORDS = /\b(building|block|hotel|place|center|house|arcade|exchange|hall)\b/i;
 const SERIF_WORDS = /\b(law|attorney|insurance|bank|salon|gallery|agency|offices?)\b/i;
 
-class SignAtlas {
-    constructor() { this.cells = new Map(); this.shelves = []; this.nextY = 0; this.canvas = null; this.tex = null; }
+export class SignAtlas {
+    /**
+     * SW x SH: its size as laid out (the town's is 4096 square; a streamed cell's (streamBuildings.js) is its own, sized
+     * to its signs, freed with it). scale: the canvas's pixels per laid-out one (a streamed cell's draws at half: the
+     * same signs, a quarter of the memory).
+     */
+    constructor(SW = SIGN.SW, SH = SIGN.SH, scale = 1, { uvH = 0, maxH = 0 } = {}) {
+        this.SW = SW; this.SH = SH; this.scale = scale; this.cells = new Map(); this.shelves = []; this.nextY = 0; this.canvas = null; this.tex = null;
+        // growable (a streamed cell's): starts SH tall, doubles up to maxH when full; texture coordinates are laid out
+        // over uvH (fixed), and the user crops the sheet to what's used (streamBuildings.js)
+        this.uvH = uvH || SH; this.maxH = maxH || SH;
+    }
 
     ensure() {
         if (typeof document === 'undefined') return false;
         if (!this.canvas) {
             this.canvas = document.createElement('canvas');
-            this.canvas.width = SIGN.SW; this.canvas.height = SIGN.SH;
+            this.canvas.width = Math.ceil(this.SW * this.scale); this.canvas.height = Math.ceil(this.SH * this.scale);
             this.ctx = this.canvas.getContext('2d');
+            if (this.scale !== 1) this.ctx.scale(this.scale, this.scale);
             this.tex = new THREE.CanvasTexture(this.canvas);
             this.tex.colorSpace = THREE.SRGBColorSpace;
             this.tex.anisotropy = 4;
@@ -481,6 +498,20 @@ class SignAtlas {
      * The atlas cell (uv box) for a sign of the given aspect (width / height, 5.33 is the old fascia band), drawing it the
      * first time. Null when the atlas is full.
      */
+    /** Twice as tall, what's drawn kept. */
+    _grow() {
+        this.SH *= 2;
+        if (!this.canvas) return;
+        const old = this.canvas;
+        this.canvas = document.createElement('canvas');
+        this.canvas.width = old.width; this.canvas.height = Math.ceil(this.SH * this.scale);
+        this.ctx = this.canvas.getContext('2d');
+        this.ctx.drawImage(old, 0, 0);
+        if (this.scale !== 1) this.ctx.scale(this.scale, this.scale);
+        old.width = old.height = 0;
+        if (this.tex) { this.tex.dispose(); this.tex = new THREE.CanvasTexture(this.canvas); this.tex.colorSpace = THREE.SRGBColorSpace; }
+    }
+
     get(text, st, aspect = SIGN.W / SIGN.H) {
         // four shapes: a band (96 tall), a cabinet (192), a square-ish logo and a tall sign (320 / 512, half as wide)
         const a = Math.max(0.3, aspect);
@@ -489,16 +520,17 @@ class SignAtlas {
         const key = `${text}|${st.bg}|${st.fg}|${st.plate ? 1 : 0}|${st.logoId || ''}|${st.bare ? 1 : 0}|${H}|${st.stack ? 1 : 0}`;
         let c = this.cells.get(key);
         if (c) return c;
-        let shelf = this.shelves.find((sh) => sh.h === H && sh.x + W <= SIGN.SW);
+        let shelf = this.shelves.find((sh) => sh.h === H && sh.x + W <= this.SW);
         if (!shelf) {
-            if (this.nextY + H > SIGN.SH) { if (!this._warned) { this._warned = true; console.warn('[Buildings] sign atlas full'); } return null; }
+            while (this.nextY + H > this.SH && this.SH * 2 <= this.maxH) this._grow();
+            if (this.nextY + H > this.SH) { if (!this._warned) { this._warned = true; console.warn('[Buildings] sign atlas full'); } return null; }
             shelf = { h: H, y: this.nextY, x: 0 };
             this.nextY += H;
             this.shelves.push(shelf);
         }
         const x = shelf.x, y = shelf.y;
         shelf.x += W;
-        c = { u0: x / SIGN.SW, u1: (x + W) / SIGN.SW, v0: 1 - (y + H) / SIGN.SH, v1: 1 - y / SIGN.SH, aspect: W / H };
+        c = { u0: x / this.SW, u1: (x + W) / this.SW, v0: 1 - (y + H) / this.uvH, v1: 1 - y / this.uvH, aspect: W / H };
         this.cells.set(key, c);
         if (this.ensure()) this._draw(text, st, x, y, H, W);
         return c;
@@ -569,6 +601,10 @@ class SignAtlas {
     }
 }
 export const SIGN_ATLAS = new SignAtlas();
+// the atlas signs are drawn into: the town's, or a streamed cell's while it's being built (useSignAtlas)
+let ATLAS = SIGN_ATLAS;
+/** Signs go into `atlas` (null: back to the town's) until called again; returns the one before. */
+export function useSignAtlas(atlas) { const prev = ATLAS; ATLAS = atlas || SIGN_ATLAS; return prev; }
 
 function hashStr(t) {
     let h = 2166136261;
@@ -847,7 +883,7 @@ function modelFront(acc, b, c, i, wallTop, fh, tint, part = { primary: true, f0:
     }
     box('trim', trim, -0.05, L + 0.05, y0 + gh - 0.1, y0 + gh + 0.12, 0, 0.2, true);                  // storefront cornice
     const signQuad = (sg, s0, s1, ya, yb, d, aspect = (s1 - s0) / Math.max(0.05, yb - ya)) => {
-        const cell = SIGN_ATLAS.get(sg.text, sg.st, aspect);
+        const cell = ATLAS.get(sg.text, sg.st, aspect);
         if (!cell) return;
         const W = new THREE.Color(0xffffff);
         acc.poly('sign', [{ ...at(s0, ya, d), u: cell.u0, v: cell.v0 }, { ...at(s1, ya, d), u: cell.u1, v: cell.v0 }, { ...at(s1, yb, d), u: cell.u1, v: cell.v1 }, { ...at(s0, yb, d), u: cell.u0, v: cell.v1 }], W);
@@ -882,7 +918,7 @@ function modelFront(acc, b, c, i, wallTop, fh, tint, part = { primary: true, f0:
             const reach = t.out || 1.1, yb = t.y !== undefined ? y0 + t.y : y0 + gh + 0.3;
             cx = Math.max(0.4, Math.min(L - 0.4, cx));
             box('trim', trim, cx - 0.05, cx + 0.05, yb - 0.1, yb + h + 0.2, 0, reach + 0.1);                  // the bracket
-            const cell = SIGN_ATLAS.get(sg.text, sg.st, w / h);
+            const cell = ATLAS.get(sg.text, sg.st, w / h);
             if (!cell) return;
             const W = new THREE.Color(0xffffff);
             const q = (dA, dB, flip) => acc.poly('sign', flip
@@ -1147,6 +1183,14 @@ function planRoof(b, c) {
             const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % ring.length], [x2, z2] = ring[(i + 2) % ring.length];
             if ((x1 - x0) * (z2 - z1) - (z1 - z0) * (x2 - x1) > 0.5) convex = false;    // the ring is clockwise: a left turn is a dent
         }
+        // a house with a dent (an L with a stubby wing, a porch notch) still hips to the middle when every wall faces
+        // the middle (star-shaped): the fan from the middle covers it as it covers a convex plan
+        if (!convex && (c.kind === 'house' || c.kind === 'small') && b.area < 400) {
+            let cx = 0, cz = 0;
+            for (const [x, z] of ring) { cx += x; cz += z; }
+            cx /= ring.length; cz /= ring.length;
+            convex = ring.every(([x0, z0], i) => { const [x1, z1] = ring[(i + 1) % ring.length]; return (x1 - x0) * (cz - z0) - (z1 - z0) * (cx - x0) < -0.5; });
+        }
         tent = convex;
     }
     const pitched = wantPitch && (!!rects || tent);
@@ -1154,7 +1198,8 @@ function planRoof(b, c) {
     const short = (r) => Math.min(r.d1 - r.d0, r.n1 - r.n0);
     const pitch = b.a.pitch || (b.a.grid ? OLD_PITCH : PITCH);
     const riseOf = (w) => Math.max(0.6, Math.min(6, (w / 2) * (shape === 'skillion' ? pitch * 0.7 : pitch)));
-    const rise = !pitched ? 0 : rects ? riseOf(short(rects[0])) : riseOf(Math.min(lenD, lenN));
+    // (the widest block's: rects[0] can be an L's thin wing, which left the walls nearly the whole height under the main roof)
+    const rise = !pitched ? 0 : rects ? riseOf(Math.max(...rects.map(short))) : riseOf(Math.min(lenD, lenN));
     // heights in the data include the roof, so the walls stop where the roof starts
     const wallTop = y0 + Math.max(2.2, c.h - rise) + 0.2;
     const color = pickColor(c.roofColor, pitched ? ROOFS : FLAT_ROOF, rand, 0.2, 0.62).multiplyScalar(0.95 + rand() * 0.1);
@@ -1267,7 +1312,7 @@ function triangulate(ring) {
 }
 
 /** One BufferGeometry from an accumulator entry. */
-function toGeometry(o) {
+export function toGeometry(o) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(o.nor, 3));
@@ -1565,17 +1610,29 @@ export class RealBuildings {
 
     /** Takes the old buildings out of the map's tile meshes: triangles above the ground that lie inside a footprint. */
     carve(tiles) {
+        for (const _ of this.carveSteps(tiles)) { /* all at once */ }
+    }
+
+    /** carve(), a tile at a time: yields after each, so a loader can give the page back between them. */
+    *carveSteps(tiles) {
         if (!Array.isArray(tiles) || !tiles.length || this._carved || !this.buildings.length) return;
         this._carved = true;
         const M = RB_CONFIG.CARVE_MARGIN, G = this._G;
         const v = new THREE.Vector3(), box = new THREE.Box3();
-        const xs = [0, 0, 0], zs = [0, 0, 0];
+        const xs = [0, 0, 0], ys = [0, 0, 0], zs = [0, 0, 0];
         const near = (x, z) => this._grid.get(Math.floor(x / G) * 100003 + Math.floor(z / G));
         for (const mesh of tiles) {
             const geo = mesh.geometry;
             if (!geo || !geo.index || !geo.attributes.position) continue;
             const pos = geo.attributes.position, idx = geo.index.array;
             mesh.updateWorldMatrix(true, false);
+            // (the map's tiles sit at the origin, or at their own anchor far out (mapLoader.js _buildTileMesh): read their
+            // positions straight plus that offset, no matrix per vertex)
+            const me = mesh.matrixWorld.elements;
+            const moved = me[0] === 1 && me[5] === 1 && me[10] === 1 && !me[1] && !me[2] && !me[4] && !me[6] && !me[8] && !me[9];
+            const plain = !pos.isInterleavedBufferAttribute && pos.itemSize === 3 && !pos.normalized && (moved || mesh.matrixWorld.equals(IDENTITY));
+            const ox = plain ? me[12] : 0, oy = plain ? me[13] : 0, oz = plain ? me[14] : 0;
+            const P = pos.array;
             const ranges = geo.groups.length ? geo.groups.map((gr) => ({ start: gr.start, count: gr.count, materialIndex: gr.materialIndex }))
                 : [{ start: 0, count: idx.length, materialIndex: 0 }];
             const out = new idx.constructor(idx.length);
@@ -1587,21 +1644,33 @@ export class RealBuildings {
                 // (OSM2World's own building faces go at any height: a flat roof cap left 0.4 m up showed through a floor)
                 const mat = mats[rg.materialIndex], buildingFace = !!(mat && /^(ROOF|BUILDING)_/.test(mat.name || ''));
                 for (let t = rg.start; t < rg.start + rg.count; t += 3) {
+                    // (a dense downtown tile is ~700k triangles: a breath every few thousand, not only between tiles)
+                    if ((t - rg.start) % 24000 === 23997) yield;
                     const a = idx[t], b2 = idx[t + 1], c = idx[t + 2];
-                    let top = -Infinity, i = 0;
-                    for (const kk of [a, b2, c]) {
-                        v.fromBufferAttribute(pos, kk).applyMatrix4(mesh.matrixWorld);
-                        xs[i] = v.x; zs[i] = v.z; i++;
-                        top = Math.max(top, v.y - (this.ground ? this.ground(v.x, v.z) : 0));   // (above the ground under it)
-                    }
-                    let drop = false;
-                    if (top > 0.7 || buildingFace) {
-                        const cands = near((xs[0] + xs[1] + xs[2]) / 3, (zs[0] + zs[1] + zs[2]) / 3);
-                        if (cands) {
-                            for (const bb of cands) {
-                                if (this._inside(bb, xs[0], zs[0], M) && this._inside(bb, xs[1], zs[1], M) && this._inside(bb, xs[2], zs[2], M)) { drop = true; break; }
-                            }
+                    if (plain) {
+                        xs[0] = P[a * 3] + ox; ys[0] = P[a * 3 + 1] + oy; zs[0] = P[a * 3 + 2] + oz;
+                        xs[1] = P[b2 * 3] + ox; ys[1] = P[b2 * 3 + 1] + oy; zs[1] = P[b2 * 3 + 2] + oz;
+                        xs[2] = P[c * 3] + ox; ys[2] = P[c * 3 + 1] + oy; zs[2] = P[c * 3 + 2] + oz;
+                    } else {
+                        let i = 0;
+                        for (const kk of [a, b2, c]) {
+                            v.fromBufferAttribute(pos, kk).applyMatrix4(mesh.matrixWorld);
+                            xs[i] = v.x; ys[i] = v.y; zs[i] = v.z; i++;
                         }
+                    }
+                    // inside a footprint first (cheap, and false for most of the map), then the ground under it: the
+                    // ground lookup for every triangle of the map was seconds of the load on the main thread
+                    let drop = false;
+                    const cands = near((xs[0] + xs[1] + xs[2]) / 3, (zs[0] + zs[1] + zs[2]) / 3);
+                    if (cands) {
+                        for (const bb of cands) {
+                            if (this._inside(bb, xs[0], zs[0], M) && this._inside(bb, xs[1], zs[1], M) && this._inside(bb, xs[2], zs[2], M)) { drop = true; break; }
+                        }
+                    }
+                    if (drop && !buildingFace) {
+                        let top = -Infinity;
+                        for (let k = 0; k < 3; k++) top = Math.max(top, ys[k] - (this.ground ? this.ground(xs[k], zs[k]) : 0));   // (above the ground under it)
+                        drop = top > 0.7;
                     }
                     if (drop) { changed = true; continue; }
                     out[n++] = a; out[n++] = b2; out[n++] = c;
@@ -1609,15 +1678,22 @@ export class RealBuildings {
                 groups.push({ start: from, count: n - from, materialIndex: rg.materialIndex });
             }
             void box;
-            if (!changed) continue;
-            geo.boundsTree = null;
-            geo.setIndex(new THREE.BufferAttribute(out.slice(0, n), 1));
-            if (ranges.length > 1 || geo.groups.length) { geo.clearGroups(); for (const gr of groups) geo.addGroup(gr.start, gr.count, gr.materialIndex); }
+            if (changed) {
+                geo.boundsTree = null;
+                geo.setIndex(new THREE.BufferAttribute(out.slice(0, n), 1));
+                if (ranges.length > 1 || geo.groups.length) { geo.clearGroups(); for (const gr of groups) geo.addGroup(gr.start, gr.count, gr.materialIndex); }
+            }
+            yield;
         }
     }
 
     /** Builds the merged meshes (one per cell and material) into `scene`. */
     build(scene) {
+        for (const _ of this.buildSteps(scene)) { /* all at once */ }
+    }
+
+    /** build(), a cell at a time: yields after each (the town is only added to the scene once it's all built). */
+    *buildSteps(scene) {
         if (this._built || !this.buildings.length) return;
         this._built = true;
         const { mats, lights } = makeMaterials();
@@ -1665,6 +1741,7 @@ export class RealBuildings {
             group.matrixAutoUpdate = false;
             this.cells.push(group);
             this.root.add(group);
+            yield;
         }
         this.stats.cells = this.cells.length;
         this.lots = this.buildings.filter((b) => b.lot).map((b) => b.lot);

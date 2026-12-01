@@ -19,7 +19,10 @@ import { TALK, OPENERS, CLOSERS, PLANS, STORIES, CHATTERS, COMMENTS } from './vl
 
 // how long each talk topic rests after it's used (s)
 const TALK_REST = { street: 22, district: 45, place: 30, walk: 10, stand: 12, drive: 10, fast: 12, weather: 40, time: 50, people: 12, alone: 40,
-    holding: 35, recap: 40, money: 60, plan: 25, story: 30, chatter: 18, filler: 0 };
+    holding: 35, recap: 40, money: 60, plan: 25, story: 30, chatter: 18, filler: 0,
+    walmart: 12, walmartLot: 25, bizFood: 30, bizGas: 30, bizBank: 30, bizCar: 30, bizStore: 30 };
+// which talk topic a business is (game.html businessNear's kind)
+const BIZ_TOPIC = { walmart: 'walmart', walmartLot: 'walmartLot', food: 'bizFood', gas: 'bizGas', bank: 'bizBank', car: 'bizCar', store: 'bizStore' };
 const pick = (a, rand) => a[Math.floor(rand() * a.length)];
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -40,7 +43,10 @@ const KINDS = {
     seeBody: [6, 8], seeHeadless: [7, 8], seeBurning: [7, 8], seeImogen: [6, 40], seeWeird: [5, 10], seeShow: [4, 12], seeRow: [5, 12],
     seeCarFire: [6, 10], seeWreck: [5, 12], seeNiceCar: [4, 10], seeOddCar: [4, 15], seeCopCar: [4, 15], seeCop: [4, 15], seeMedic: [5, 15],
     seeSnag: [3, 25], seeDrunk: [3, 20], seeDog: [3, 25],
-    walk: [1, 0], stand: [1, 0], drive: [1, 0], night: [1, 90], rain: [1, 90], armed: [1, 45], high: [2, 30], drunk: [2, 30]
+    walk: [1, 0], stand: [1, 0], drive: [1, 0], night: [1, 90], rain: [1, 90], armed: [1, 45], high: [2, 30], drunk: [2, 30],
+    onWeed: [2, 25], onWeedHard: [2, 18], onStim: [2, 25], onStimHard: [2, 18], onMeth: [2, 15], onMethHard: [2, 8], onOpioid: [2, 25], onOpioidHard: [2, 18],
+    onKetamine: [2, 25], onKetamineHard: [2, 18], onPsych: [2, 25], onPsychHard: [2, 18], onDrunk: [2, 25], onDrunkHard: [2, 18],
+    enterWalmart: [5, 60]
 };
 
 /** A deck that deals every line once (shuffled) before any repeats, never the same one twice running. */
@@ -161,12 +167,13 @@ export class Vlogger {
         const r = this.rand, d = {
             street: st.street, district: st.district, place: st.place, car: st.car, mph: st.speed ? Math.round(st.speed * 2.237) : undefined,
             weather: st.weather, clock: st.clock, time: st.time, who: st.nearWho, count: st.people, item: st.item, money: st.money,
-            recap: this.recap(), plan: pick(PLANS, r), story: pick(STORIES, r), chatter: pick(CHATTERS, r), comment: pick(COMMENTS, r)
+            biz: st.biz && st.biz.name, recap: this.recap(), plan: pick(PLANS, r), story: pick(STORIES, r), chatter: pick(CHATTERS, r), comment: pick(COMMENTS, r)
         };
         const want = [];
         const add = (t, w) => { if ((this.topicRest[t] || 0) <= 0 && t !== this.lastTopic) want.push([t, w]); };
         if (st.street) add('street', 3);
         if (st.district) add('district', 1);
+        if (st.biz && BIZ_TOPIC[st.biz.kind]) add(BIZ_TOPIC[st.biz.kind], st.biz.kind === 'walmart' ? 4 : 2.5);
         if (st.place) add('place', 2.5);
         if (st.driving) add((st.speed || 0) > 22 ? 'fast' : 'drive', 3); else add(st.moving ? 'walk' : 'stand', 2);
         if (st.weather) add('weather', 1.5);
@@ -184,7 +191,7 @@ export class Vlogger {
         for (let k = 0; k < 6 && !line; k++) { tpl = pick(TALK[topic], r); line = fillLine(tpl, d); }
         if (!line) { topic = 'filler'; tpl = line = pick(TALK.filler, r); }
         // (fillLine capitalises; after an opener only a name keeps its capital)
-        const keepCap = /^\{(street|district|place|chatter|car)\}/.test(tpl) || /^I\b/.test(line);
+        const keepCap = /^\{(street|district|place|chatter|car|biz)\}/.test(tpl) || /^I\b/.test(line);
         this.topicRest[topic] = TALK_REST[topic] || 0;
         this.lastTopic = topic;
         let text = line;
@@ -275,7 +282,7 @@ export class Vlogger {
     /**
      * @param {{ foot?: boolean, moving?: boolean, driving?: boolean, plane?: boolean, car?: string, speed?: number, airborne?: boolean,
      *   street?: string, weapon?: string, armed?: boolean, night?: boolean, rain?: boolean, stars?: number, tier?: number,
-     *   health?: number, high?: boolean, drunk?: boolean, swimming?: boolean, time?: string }} s
+     *   health?: number, high?: boolean, drunk?: boolean, buzz?: { kind: string, tier: number }, swimming?: boolean, time?: string }} s
      */
     update(dt, s = {}) {
         if (!this.on) return;
@@ -302,7 +309,10 @@ export class Vlogger {
         if (!speaking) this.quiet += dt;
         if (!this.queue.length && !speaking && this.quiet > this.idleIn) {
             const r = this.rand();
+            // (what you're on, by kind and how far gone: game.html passes DrugEffects.buzz)
+            const b = s.buzz, onKind = b ? `on${b.kind.charAt(0).toUpperCase()}${b.kind.slice(1)}${b.tier > 1 ? 'Hard' : ''}` : null;
             const mood = s.stars > 0 && r < 0.3 ? 'wanted'
+                : onKind && r < (b.tier > 1 ? 0.5 : 0.3) && (this.cool[onKind] || 0) <= 0 ? onKind
                 : s.high && r < 0.3 ? 'high'
                 : s.drunk && r < 0.3 ? 'drunk'
                 : s.armed && r < 0.08 ? 'armed'

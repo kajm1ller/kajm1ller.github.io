@@ -12,20 +12,23 @@ const SSL_KEY_PATH = process.env.SSL_KEY_PATH || path.join(CERT_DIR, 'privkey.pe
 const SSL_CERT_PATH = process.env.SSL_CERT_PATH || path.join(CERT_DIR, 'fullchain.pem');
 const hasTlsCerts = fs.existsSync(SSL_KEY_PATH) && fs.existsSync(SSL_CERT_PATH);
 const isLocalDevelopment = !hasTlsCerts;
+// sounds, pictures and video are kept a day: with max-age=0 every new <audio> of a sound asked the server first, a
+// round trip before it could play (over the internet, sounds came late)
+const MEDIA_EXT = /^\.(mp3|ogg|wav|m4a|mp4|webm|png|jpe?g|gif|webp|svg|ico|ktx2)$/i;
 const staticOptions = isLocalDevelopment
   ? {
-      etag: false,
-      lastModified: false,
+      // (ETags and dates on: with no-cache the browser asks and gets a 304, where without them it downloaded
+      // every texture, sound and script again on every load)
       setHeaders(res, filePath) {
         const ext = path.extname(filePath);
         if (ext === '.html') {
-          res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
-          res.set('Pragma', 'no-cache');
-          res.set('Expires', '0');
+          res.set('Cache-Control', 'no-cache');
         } else if (ext === '.js' || ext === '.mjs' || ext === '.json' || ext === '.bin') {
           // the game's modules and data change together: a stale cached worker (mapPartWorker.js) next to a new
           // game.html put the map on flat ground and everything else on the terrain
           res.set('Cache-Control', 'no-cache');
+        } else if (MEDIA_EXT.test(ext)) {
+          res.set('Cache-Control', 'public, max-age=86400');
         }
       }
     }
@@ -34,6 +37,7 @@ const staticOptions = isLocalDevelopment
       // game.html can't start; no-cache still lets the browser keep them, it just checks they're current first)
       setHeaders(res, filePath) {
         if (/\.(html|js|mjs|json|bin)$/.test(filePath)) res.set('Cache-Control', 'no-cache');
+        else if (MEDIA_EXT.test(path.extname(filePath))) res.set('Cache-Control', 'public, max-age=86400');
       }
     };
 
@@ -43,32 +47,38 @@ app.use(express.json());
 // keep it, so a first load downloads a fraction of it and a reload (e.g. applying graphics) downloads none.
 const zlib = require('zlib');
 const MAP_DIR = path.join(__dirname, 'mapfinal');
-const GZ_DIR = path.join(__dirname, '.cache', 'mapfinal-gz');
+// Toledo (tools/toledo/buildToledoParts.mjs) is a second set of parts, streamed in by js/game/mapStream.js
+const TOLEDO_DIR = path.join(__dirname, 'mapohio');
+const MAP_SETS = {
+  mapfinal: { dir: MAP_DIR, gz: path.join(__dirname, '.cache', 'mapfinal-gz') },
+  mapohio: { dir: TOLEDO_DIR, gz: path.join(__dirname, '.cache', 'mapohio-gz') },
+};
 const gzJobs = new Map();
-function gzipped(name) {
-  const src = path.join(MAP_DIR, name);
-  const dst = path.join(GZ_DIR, name + '.gz');
-  let job = gzJobs.get(name);
+function gzipped(name, set = 'mapfinal') {
+  const src = path.join(MAP_SETS[set].dir, name);
+  const dst = path.join(MAP_SETS[set].gz, name + '.gz');
+  const jobKey = set + '|' + name;
+  let job = gzJobs.get(jobKey);
   if (!job) {
     job = (async () => {
       try {
         const [s, d] = [fs.statSync(src), fs.existsSync(dst) ? fs.statSync(dst) : null];
         if (d && d.mtimeMs >= s.mtimeMs) return dst;
       } catch (e) { return null; }
-      fs.mkdirSync(GZ_DIR, { recursive: true });
+      fs.mkdirSync(MAP_SETS[set].gz, { recursive: true });
       const tmp = dst + '.' + process.pid + '.tmp';
       await require('stream/promises').pipeline(fs.createReadStream(src), zlib.createGzip({ level: 5 }), fs.createWriteStream(tmp));
       fs.renameSync(tmp, dst);
       return dst;
     })().catch(() => null);
-    gzJobs.set(name, job);
-    job.then(() => gzJobs.delete(name));
+    gzJobs.set(jobKey, job);
+    job.then(() => gzJobs.delete(jobKey));
   }
   return job;
 }
-app.get(/^\/mapfinal\/([\w.-]+\.obj)$/, async (req, res, next) => {
-  if (!/gzip/.test(req.headers['accept-encoding'] || '')) return next();
-  const file = await gzipped(req.params[0]);
+app.get(/^\/(mapfinal|mapohio)\/([\w.-]+\.obj)$/, async (req, res, next) => {
+  if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+  const file = await gzipped(req.params[1], req.params[0]);
   if (!file) return next();
   res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Cache-Control': 'public, max-age=86400' });
   res.sendFile(file, { dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) next(); });   // (.cache/ is a dot-folder: sendFile refuses those by default)
@@ -78,15 +88,17 @@ app.get(/^\/mapfinal\/([\w.-]+\.obj)$/, async (req, res, next) => {
 // parsing the text. Rebuilt when the OBJ is newer (the map editor rewrites parts); served with revalidation so a
 // rebuilt part is never stale in the browser.
 const BIN_DIR = path.join(__dirname, '.cache', 'mapfinal-bin2');   // (v2: parts draped over the real ground, js/game/terrain.js)
+const TOLEDO_BIN_DIR = path.join(__dirname, '.cache', 'mapohio-bin');
 const TERRAIN_FILE = path.join(__dirname, 'js', 'game', 'data', 'terrain.bin');
 const PARSER_MTIME = fs.statSync(path.join(__dirname, 'js', 'game', 'mapPartParse.js')).mtimeMs;
 const bakeTerrains = new Map();   // the terrain the parts are baked over (loaded with the parser), per ground grid
 const binJobs = new Map();
 let mapPartParse = null;
 // pl: null (the 16 / 64 m ground grid) or [fine, coarse] (phones ask for 32-128: terrain.js plSteps), baked apart
-function baked(name, pl = null) {
-  const src = path.join(MAP_DIR, name.replace(/\.bin$/, '.obj'));
-  const dir = pl ? BIN_DIR + '-pl' + pl.join('-') : BIN_DIR;
+function baked(name, pl = null, set = 'mapfinal') {
+  const src = path.join(MAP_SETS[set].dir, name.replace(/\.bin$/, '.obj'));
+  const base = set === 'mapohio' ? TOLEDO_BIN_DIR : BIN_DIR;
+  const dir = pl ? base + '-pl' + pl.join('-') : base;
   const dst = path.join(dir, name + '.gz');
   const jobKey = dir + '|' + name;
   let job = binJobs.get(jobKey);
@@ -101,11 +113,19 @@ function baked(name, pl = null) {
       if (!bakeTerrains.has(tKey)) {
         let t = false;
         try { const { Terrain } = await import('./js/game/terrain.js'); t = Terrain.decode(fs.readFileSync(TERRAIN_FILE), { pl }); } catch (e) { t = false; }
+        // the rest of Ohio's ground (tools/buildOhioTerrain.mjs), read from disk as parts out there are baked
+        if (t) {
+          try {
+            const dir = path.join(__dirname, 'terrain', 'ohio');
+            const index = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8'));
+            t.attachTiles(index, (k) => { try { return fs.readFileSync(path.join(dir, k + '.bin')); } catch (e) { return null; } });
+          } catch (e) { /* no tiles: the base only */ }
+        }
         bakeTerrains.set(tKey, t);
       }
       const bakeTerrain = bakeTerrains.get(tKey);
       const { parseMapPart, encodeMapPart, MAP_PART_DEFAULTS: D } = mapPartParse;
-      const index = parseInt(name.slice(4, 8), 10);
+      const index = set === 'mapfinal' ? parseInt(name.slice(4, 8), 10) : -1;   // (Toledo has no terrain parts)
       const opts = { isTerrain: index >= D.terrainFirst && index <= D.terrainLast, terrain: bakeTerrain || null };
       const bytes = encodeMapPart(parseMapPart(await fs.promises.readFile(src, 'utf8'), opts), opts);
       fs.mkdirSync(dir, { recursive: true });
@@ -119,9 +139,10 @@ function baked(name, pl = null) {
   }
   return job;
 }
-app.get(/^\/mapfinal\/(part\d{4}\.bin)$/, async (req, res) => {
+app.get(/^\/(mapfinal\/part\d{4}|mapohio\/c_-?\d+_-?\d+_[a-z]+\d+_\d+)\.bin$/, async (req, res) => {
   const m = /^(16|32|64)-(64|128|256)$/.exec(String(req.query.pl || ''));
-  const file = await baked(req.params[0], m ? [parseInt(m[1], 10), parseInt(m[2], 10)] : null);
+  const [set, base] = req.params[0].split('/');
+  const file = await baked(base + '.bin', m ? [parseInt(m[1], 10), parseInt(m[2], 10)] : null, set);
   if (!file) return res.sendStatus(404);
   res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' });
   if (!/gzip/.test(req.headers['accept-encoding'] || '')) {
@@ -131,6 +152,7 @@ app.get(/^\/mapfinal\/(part\d{4}\.bin)$/, async (req, res) => {
   res.sendFile(file, { dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) res.sendStatus(404); });
 });
 app.use('/mapfinal', (req, res, next) => { res.set('Cache-Control', 'public, max-age=86400'); next(); });
+app.use('/mapohio', (req, res, next) => { if (!/\.json$/.test(req.path)) res.set('Cache-Control', 'public, max-age=86400'); next(); });
 
 // Map editor (game.html?mapedit=1): rewrites the OBJ parts in mapfinal/. Only from this machine; the first
 // edit of a part keeps the original in mapedit-backup/.
@@ -179,6 +201,75 @@ app.post('/api/mapedit', express.json({ limit: '20mb' }), async (req, res) => {
   } catch (e) {
     res.status(400).json({ error: String(e.message || e) });
   }
+});
+
+// Over the internet the download is what hurts: the game's scripts and data (~25 MB) went out uncompressed, the map's
+// textures (~220 MB of 2048 px JPEG / PNG) at full size, and locally nothing had an ETag or date, so every load
+// downloaded all of it again. Text gets gzipped once (kept in memory per file version), every response gets
+// validators (no-cache then means a cheap 304, not a fresh download), and textures go out as the WebP copies
+// tools/buildWebTextures.py bakes into .cache/webtex (a fifth of the size, same pixels size) when there are any.
+const ROOT = __dirname;
+const WEBTEX_DIR = path.join(ROOT, '.cache', 'webtex');
+const GZ_TYPES = /\.(js|mjs|json|html|css|svg|mtl|txt|bin|wasm|webmanifest)$/i;
+const gzCache = new Map();   // path -> { key, buf } | { key, job }
+let gzBytes = 0;
+function etagOf(st) { return 'W/"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"'; }
+function gzOf(file, st) {
+  const key = st.size + ':' + st.mtimeMs;
+  const c = gzCache.get(file);
+  if (c && c.key === key) return c.buf ? Promise.resolve(c.buf) : c.job;
+  if (c && c.buf) gzBytes -= c.buf.length;
+  const job = fs.promises.readFile(file)
+    .then((raw) => require('util').promisify(zlib.gzip)(raw, { level: 6 }))
+    .then((buf) => {
+      const cur = gzCache.get(file);
+      if (cur && cur.job === job) {
+        if (gzBytes + buf.length < 400e6) { gzCache.set(file, { key, buf }); gzBytes += buf.length; }
+        else gzCache.delete(file);
+      }
+      return buf;
+    }, (e) => { gzCache.delete(file); throw e; });
+  gzCache.set(file, { key, job });
+  return job;
+}
+function localPath(req) {
+  let rel;
+  try { rel = decodeURIComponent(req.path); } catch (e) { return null; }
+  const file = path.join(ROOT, rel);
+  if (!file.startsWith(ROOT + path.sep) || /[\/]\./.test(rel)) return null;   // (nothing outside the repo or in dot-folders)
+  return file;
+}
+app.use(async (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const file = localPath(req);
+  if (!file) return next();
+  const ext = path.extname(file).toLowerCase();
+  // the map's textures: the baked WebP copy, when there is a current one and the browser takes WebP
+  if ((ext === '.jpg' || ext === '.jpeg' || ext === '.png') && /image\/webp|\*\/\*/.test(req.headers.accept || '')) {
+    const webp = path.join(WEBTEX_DIR, path.relative(ROOT, file) + '.webp');
+    try {
+      const [s, w] = await Promise.all([fs.promises.stat(file), fs.promises.stat(webp)]);
+      if (w.mtimeMs >= s.mtimeMs) {
+        res.set({ 'Content-Type': 'image/webp', Vary: 'Accept', 'Cache-Control': 'public, max-age=86400', ETag: etagOf(w), 'Last-Modified': w.mtime.toUTCString() });
+        if (req.fresh) return res.status(304).end();
+        return res.sendFile(webp, { dotfiles: 'allow', etag: false, lastModified: false, cacheControl: false });
+      }
+    } catch (e) { /* no copy: the original below */ }
+    return next();
+  }
+  if (!GZ_TYPES.test(ext) || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+  let st;
+  try { st = await fs.promises.stat(file); } catch (e) { return next(); }
+  if (!st.isFile() || st.size < 1024 || st.size > 64e6) return next();
+  if (!res.get('Cache-Control')) res.set('Cache-Control', 'no-cache');   // (text: always checked, a 304 when it hasn't changed)
+  res.set({ ETag: etagOf(st), 'Last-Modified': st.mtime.toUTCString(), Vary: 'Accept-Encoding' });
+  res.type(ext);
+  if (req.fresh) return res.status(304).end();
+  try {
+    const buf = await gzOf(file, st);
+    res.set({ 'Content-Encoding': 'gzip', 'Content-Length': buf.length });
+    return req.method === 'HEAD' ? res.end() : res.end(buf);
+  } catch (e) { return next(); }
 });
 
 app.use(express.static(path.join(__dirname), staticOptions));
@@ -317,6 +408,94 @@ app.post('/api/vlog-save', express.raw({ type: () => true, limit: '1gb' }), (req
       res.json({ file: `recordings/${name}`, path: path.join(RECORDINGS_DIR, name), bytes: req.body.length });
     });
   });
+});
+
+// The car radio's real stations (js/game/radioTuner.js; list baked by tools/buildRadioStations.mjs): each station's live
+// stream passed through from here, so it's same-origin and the tuner's Web Audio graph can take it (static, fading,
+// crosstalk). The stream's ICY titles are taken out of it and kept: /api/radio-now says what each one is playing (RDS).
+const RADIO_FILE = path.join(__dirname, 'js', 'game', 'data', 'radioStations.json');
+const radio = { mtime: 0, byId: new Map(), now: new Map() };
+function radioStation(id) {
+  try {
+    const st = fs.statSync(RADIO_FILE);
+    if (st.mtimeMs !== radio.mtime) {
+      radio.mtime = st.mtimeMs;
+      radio.byId = new Map(JSON.parse(fs.readFileSync(RADIO_FILE, 'utf8')).stations.map((s) => [s.id, s]));
+    }
+  } catch (e) { return null; }
+  return radio.byId.get(id) || null;
+}
+app.get('/api/radio/:id', async (req, res) => {
+  const st = radioStation(String(req.params.id));
+  if (!st) return res.status(404).json({ error: 'No such station' });
+  const ac = new AbortController();
+  req.on('close', () => ac.abort());
+  let upstream;
+  try {
+    upstream = await fetch(st.stream, { headers: { 'User-Agent': 'Mozilla/5.0', 'Icy-MetaData': '1' }, signal: ac.signal, redirect: 'follow' });
+  } catch (e) {
+    return res.headersSent ? res.end() : res.status(502).json({ error: 'Station off the air' });
+  }
+  if (!upstream.ok || !upstream.body) return res.status(502).json({ error: 'Station off the air' });
+  const type = upstream.headers.get('content-type') || 'audio/mpeg';
+  const metaint = parseInt(upstream.headers.get('icy-metaint') || '0', 10) || 0;
+  res.setHeader('Content-Type', /audio|ogg|aac/.test(type) ? type : 'audio/mpeg');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.flushHeaders();
+  // ICY metadata: after every `metaint` bytes of audio, one length byte (x16) and that much "StreamTitle='...';"
+  let left = metaint, metaLen = -1, meta = [];
+  const strip = (chunk) => {
+    if (!metaint) return chunk;
+    const out = [];
+    let i = 0;
+    while (i < chunk.length) {
+      if (metaLen < 0 && left > 0) {
+        const n = Math.min(left, chunk.length - i);
+        out.push(chunk.subarray(i, i + n));
+        left -= n; i += n;
+      } else if (metaLen < 0) {
+        metaLen = chunk[i++] * 16; meta = [];
+        if (!metaLen) { metaLen = -1; left = metaint; }
+      } else {
+        const n = Math.min(metaLen, chunk.length - i);
+        meta.push(chunk.subarray(i, i + n));
+        metaLen -= n; i += n;
+        if (!metaLen) {
+          const m = /StreamTitle='(.*?)';/s.exec(Buffer.concat(meta).toString('utf8'));
+          if (m) {
+            // iHeart's: `Artist - text="Title" song_spot="M" ...` (M: a song; T and the rest: talk, ads, traffic)
+            let t = m[1].trim();
+            const ih = /^(.*?)\s*-\s*text="([^"]*)"(?:.*?song_spot="(\w)")?/s.exec(t);
+            if (ih) t = ih[3] && ih[3] !== 'M' ? '' : ih[1].trim() && ih[1].trim() !== ih[2].trim() ? `${ih[1].trim()} - ${ih[2].trim()}` : ih[2].trim();
+            radio.now.set(st.id, { title: t.slice(0, 160), at: Date.now() });
+          }
+          metaLen = -1; left = metaint;
+        }
+      }
+    }
+    return out.length === 1 ? out[0] : Buffer.concat(out);
+  };
+  try {
+    const reader = upstream.body.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done || res.destroyed) break;
+      const audio = strip(Buffer.from(value));
+      if (audio.length && !res.write(audio)) await new Promise((r) => res.once('drain', r));
+    }
+  } catch (e) { /* listener tuned away, or the station dropped */ }
+  ac.abort();
+  res.end();
+});
+app.get('/api/radio-now', (req, res) => {
+  const out = {};
+  for (const id of String(req.query.ids || '').split(',').slice(0, 8)) {
+    const n = radio.now.get(id);
+    if (n && Date.now() - n.at < 30 * 60 * 1000) out[id] = n.title;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(out);
 });
 
 // People's lines in the game, for browsers with no voices of their own (js/game/npcVoice.js), kept a while so a line's only fetched once
@@ -635,5 +814,10 @@ server.listen(PORT, HOST, () => {
     // and the phones' coarser-ground version (game.html TERRAIN_PL, Super low graphics)
     for (const n of bins) { await baked(n, [32, 128]); await new Promise((r) => setImmediate(r)); }
     console.log('Map parts baked in .cache/mapfinal-bin2-pl32-128 (phones)');
+    // then Toledo's (streamed in near the player, so only the normal ground grid is baked ahead)
+    let toledo = [];
+    try { toledo = fs.readdirSync(TOLEDO_DIR).filter((n) => n.endsWith('.obj')); } catch (e) { return; }
+    for (const n of toledo) { await baked(n.replace(/\.obj$/, '.bin'), null, 'mapohio'); await new Promise((r) => setImmediate(r)); }
+    console.log('Toledo map parts baked in .cache/mapohio-bin');
   })();
 });

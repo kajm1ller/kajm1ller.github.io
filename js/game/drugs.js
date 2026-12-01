@@ -140,8 +140,8 @@ export const DRUGS = {
     dmt: {
         name: 'DMT', method: 'bulb', doses: 3, color: 0xffb74d,
         desc: 'One hit. The world speckles, smears, bursts, and you are somewhere else entirely for a few minutes.',
-        // A fixed timeline (DMT_TRIP), taken from media/dmt.mp4: the visuals are dmtChannels below and
-        // drugFx.js, the sound media/dmt-trip.mp3 (game.html). The curve is only for the HUD.
+        // A fixed timeline (DMT_TRIP): the visuals are dmtChannels below, drugFx.js and dmtHyperspace.js,
+        // the sound dmtSound.js. The curve is only for the HUD.
         onset: 27, peak: 127, fade: 50, dmt: true,
         fx: { label: 'Breakthrough' }
     },
@@ -428,6 +428,12 @@ export const ALCOHOL = Object.freeze({
     TIPSY: 1, DRUNK: 2.5, HAMMERED: 4.5, VOMIT: 6.5, PASS_OUT: 7.5,
     HANGOVER: 150        // seconds of hangover after you come round
 });
+/** Which kind of high each drug is, for DrugEffects.buzz (tobacco, food and drinks: none). */
+export const BUZZ_KIND = Object.freeze({
+    joint: 'weed', bong: 'weed', dabpen: 'weed', cocaine: 'stim', crack: 'stim', meth: 'meth',
+    heroin: 'opioid', fentanyl: 'opioid', lean: 'opioid', ketamine: 'ketamine',
+    lsd: 'psych', psilocybin: 'psych', dmt: 'psych', salvia: 'psych'
+});
 const SCALED = ['moveScale', 'mouseScale', 'damageScale', 'musicRate']; // 1 + sum
 
 /**
@@ -459,10 +465,10 @@ function shroomChannels(s, k) {
 }
 
 /**
- * A DMT hit, second by second (t: seconds since the hit), after media/dmt.mp4 and its soundtrack
- * media/dmt-trip.mp3 (which starts at the hit): speckles creep into the world (to SPECKLE), the
- * colours wash out and it all rushes inwards (SMEAR), a green-white BURST, hyperspace until OUT
- * (`dmtT` drives its scenes in drugFx.js), dark, BACK to the world still sparkling, over at END.
+ * A DMT hit, second by second (t: seconds since the hit): speckles creep into the world, which starts to
+ * crawl, breathe, grow patterns and fold into a kaleidoscope (to SPECKLE), the colours wash out and it all
+ * rushes inwards (SMEAR), the BURST, hyperspace until OUT (`dmtT` drives dmtHyperspace.js's stages), dark,
+ * BACK to the world still sparkling, over at END. The sound is dmtSound.js, on the same clock.
  */
 export const DMT_TRIP = Object.freeze({ SPECKLE: 20, SMEAR: 25, BURST: 27, OUT: 154, BACK: 158, END: 204 });
 function dmtChannels(s, t) {
@@ -473,10 +479,16 @@ function dmtChannels(s, t) {
     s.sat += 0.6 * comeUp;
     s.edges += 0.4 * comeUp;
     s.chroma += 0.4 * comeUp;
+    s.drift += 0.9 * comeUp;
+    s.breathe += 1.4 * comeUp;
+    s.glow += 0.6 * comeUp;
+    s.tracer += 0.45 * comeUp;
+    s.pattern += 0.8 * r(8, T.SPECKLE) * comeUp;
+    s.wave += 0.7 * r(12, T.BURST) * comeUp;
+    s.kaleido += r(15, T.SMEAR) * (1 - r(T.BURST, T.BURST + 1));
     s.dmtSmear += r(T.SPECKLE, T.BURST) * (1 - r(T.BURST, T.BURST + 1.5));
     s.dmtFlash += Math.sin(Math.PI * r(T.SMEAR, T.BURST + 1.5));
     s.dmt += r(T.BURST - 0.5, T.BURST + 1.5) * (1 - r(T.OUT - 3, T.OUT));
-    s.trail += 0.35 * r(T.BURST, T.BURST + 3) * (1 - r(T.OUT - 3, T.OUT));   // melting: it smears as it moves
     s.dmtT = Math.max(s.dmtT, t - T.BURST);
     // Out: black, then the world fading back in, still sparkling for a while
     s.dark += 0.92 * r(T.OUT - 3, T.OUT) * (1 - r(T.OUT + 1, T.BACK + 2));
@@ -487,8 +499,7 @@ function dmtChannels(s, t) {
     s.snow += 0.4 * after;
     s.sat += 0.35 * after;
     // Coming up, the world's own sound (the music, the street) rings out and starts to throb, faster
-    // and faster, a buzz rising under it, the pitch sagging; it all cuts out at the burst (the
-    // trip's soundtrack takes over: game.html)
+    // and faster, the pitch sagging, under dmtSound.js's rising whine; it all cuts out at the burst
     const cut = 1 - r(T.BURST - 0.3, T.BURST + 0.3);
     s.reverb += r(1, 16) * cut + 0.35 * after;
     s.echo += 0.85 * r(6, 22) * cut;
@@ -808,6 +819,24 @@ export class DrugEffects {
         }
         const drunk = Math.min(1, Math.max(0, this.bac / ALCOHOL.HAMMERED));
         return { drunk, high: Math.min(1, high), od: this.state.overdose || 0 };
+    }
+
+    /**
+     * What you're most on, for what people (and you, vlogging) say about it: { kind, tier, level } or null when sober.
+     * kind: weed / stim / meth / opioid / ketamine / psych / drunk; tier 1 = feeling it, 2 = gone (level 0.6 and up).
+     */
+    buzz() {
+        let kind = null, level = 0.25;
+        for (const dose of this.doses) {
+            const k = BUZZ_KIND[dose.id];
+            if (!k) continue;
+            const { main, crash } = this._curve(dose);
+            const v = Math.max(main, crash * 0.6);
+            if (v > level) { level = v; kind = k; }
+        }
+        const drunk = this.bac / ALCOHOL.HAMMERED;
+        if (drunk > level) { level = Math.min(1, drunk); kind = 'drunk'; }
+        return kind ? { kind, tier: level >= 0.6 ? 2 : 1, level } : null;
     }
 
     /** What's in your system for the HUD: [{ name, label, phase, left }] */

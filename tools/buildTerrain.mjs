@@ -11,7 +11,7 @@
  * in lat / lon made the server stretch each tile and the tiles didn't meet).
  *
  * Two levels, both Uint16 centimetres above BASE:
- *   - coarse: the whole map (x -10000..6000, z -9000..7500) every COARSE m
+ *   - coarse: the whole map (x -10000..18000, z -45000..7500: Bowling Green, the I-75 corridor and Toledo) every COARSE m
  *   - fine:   the town (the district boxes plus a margin) every FINE m
  * Raw tiles are cached in .cache/dem/ (gitignored); --refetch fetches them again.
  *
@@ -36,7 +36,10 @@ const OX = -2324.73, OZ = -748.02;                  // = ANOTHERMAPO_CONFIG.MAP_
 const X0 = LON0 * D2R * R, Y0 = R * Math.log(Math.tan(Math.PI / 4 + LAT0 * D2R / 2));
 
 const SRC_CELL = 4;                                   // m: what's fetched
-const WORLD = { x0: -10000, z0: -9000, x1: 6000, z1: 7500 };
+// Bowling Green (x -10000..6000, z -9000..7500) and, north of it, Toledo and the I-75 corridor (tools/toledo/).
+// z0 moved north by whole tiles (TILE * SRC_CELL = 4 km) so BG's cached tiles keep their names (TILE_ROW_SHIFT).
+const WORLD = { x0: -10000, z0: -45000, x1: 18000, z1: 7500 };
+const TILE_ROW_SHIFT = (-9000 - WORLD.z0) / 4000;
 const COARSE = 16, FINE = 4, TOWN_MARGIN = 700;
 const TILE = 1000;
 
@@ -81,19 +84,19 @@ async function sourceGrid() {
     for (let tz = 0; tz < Math.ceil(nz / TILE); tz++) {
         for (let tx = 0; tx < Math.ceil(nx / TILE); tx++) {
             const cw = Math.min(TILE, nx - tx * TILE), ch = Math.min(TILE, nz - tz * TILE);
-            const file = path.join(CACHE, `t_${SRC_CELL}_${tx}_${tz}.tif`);
+            const file = path.join(CACHE, `t_${SRC_CELL}_${tx}_${tz - TILE_ROW_SHIFT}.tif`);
             let buf = !REFETCH && fs.existsSync(file) ? fs.readFileSync(file) : null;
             if (!buf) {
                 const wx0 = WORLD.x0 + tx * TILE * SRC_CELL, wx1 = wx0 + cw * SRC_CELL, wz0 = WORLD.z0 + tz * TILE * SRC_CELL, wz1 = wz0 + ch * SRC_CELL;
                 const minX = X0 + (wx0 - OX) / COSL, maxX = X0 + (wx1 - OX) / COSL, maxY = Y0 - (wz0 - OZ) / COSL, minY = Y0 - (wz1 - OZ) / COSL;
                 const url = `${SERVICE}?bbox=${minX},${minY},${maxX},${maxY}&bboxSR=3857&imageSR=3857&size=${cw},${ch}&format=tiff&pixelType=F32&compression=None&interpolation=RSP_BilinearInterpolation&f=image`;
-                for (let tries = 0; tries < 5 && !buf; tries++) {
+                for (let tries = 0; tries < 12 && !buf; tries++) {
                     try {
                         const r = await fetch(url);
                         const b = Buffer.from(await r.arrayBuffer());
                         if (b[0] === 0x49 || b[0] === 0x4d) buf = b;
                     } catch (e) { /* retried */ }
-                    if (!buf) await new Promise((res) => setTimeout(res, 2500));
+                    if (!buf) await new Promise((res) => setTimeout(res, 2500 * (tries + 1)));   // (the service drops requests now and then)
                 }
                 if (!buf) throw new Error(`tile ${tx},${tz} failed`);
                 fs.writeFileSync(file, buf);
@@ -148,7 +151,10 @@ for (const d of DISTRICTS) { tx0 = Math.min(tx0, d.minX); tx1 = Math.max(tx1, d.
 const snap = (v, c, up) => (up ? Math.ceil(v / c) : Math.floor(v / c)) * c;
 const coarse = level(src, WORLD.x0, WORLD.z0, WORLD.x1, WORLD.z1, COARSE);
 const fine = level(src, snap(tx0 - TOWN_MARGIN, 16), snap(tz0 - TOWN_MARGIN, 16), snap(tx1 + TOWN_MARGIN, 16, true), snap(tz1 + TOWN_MARGIN, 16, true), FINE);
-const buf = encodeTerrain([coarse, fine], { source: 'USGS 3DEP bare-earth DEM (3DEPElevation ImageServer)', fetched: new Date().toISOString().slice(0, 10) });
+// coarseBox (terrain.js): Bowling Green's own map keeps the 64 m drawn grid it was baked on; outside it (Toledo, the rest of
+// Ohio) the ground is drawn on the lidar's 16 m. Edges on 128 m lines (phones' coarse step).
+const COARSE_BOX = {"x0":-9984,"x1":6016,"z0":-9088,"z1":7552};
+const buf = encodeTerrain([coarse, fine], { source: 'USGS 3DEP bare-earth DEM (3DEPElevation ImageServer)', fetched: new Date().toISOString().slice(0, 10), coarseBox: COARSE_BOX });
 fs.writeFileSync(OUT_FILE, buf);
 console.log(`coarse ${coarse.nx} x ${coarse.nz} @ ${COARSE} m, fine ${fine.nx} x ${fine.nz} @ ${FINE} m (x ${fine.x0}..${fine.x0 + fine.nx * FINE}, z ${fine.z0}..${fine.z0 + fine.nz * FINE}), datum ${TERRAIN_DATUM} m`);
 console.log(`wrote ${path.relative(ROOT, OUT_FILE)} (${(buf.length / 1024 / 1024).toFixed(2)} MB)`);

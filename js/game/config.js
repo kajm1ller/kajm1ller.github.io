@@ -9,10 +9,19 @@
 export const CONFIG = Object.freeze({
     // World Dimensions & Boundaries
     WORLD: Object.freeze({
-        SIZE: 20000,           // Total extent covered by the world (20km x 20km)
+        SIZE: 20000,           // Bowling Green's extent (20km x 20km)
         HALF_SIZE: 10000,      // Extent in [-10000, 10000]
-        // Edge of the /mapfinal terrain in world space (x: -9974.7 .. 5925.3, z: -8968.0 .. 7472.0), inset by 5m
+        // Where you can go: the box round all of Ohio (ohiomap/index.json's state line: x -99540 .. 259752, z -107139 ..
+        // 322990), inset a little. Bowling Green's /mapfinal and Toledo's streamed /mapohio have the map; the ground is
+        // everywhere (terrain.bin, then terrain/ohio's tiles over the whole box, its corners in the states round Ohio too).
         SAFE_BOUNDS: Object.freeze({
+            MIN_X: -99500,
+            MAX_X: 259700,
+            MIN_Z: -107100,
+            MAX_Z: 322950
+        }),
+        // Bowling Green's own map, the part loaded up front (the rest streams in: mapStream.js)
+        BG_BOUNDS: Object.freeze({
             MIN_X: -9969,
             MAX_X: 5920,
             MIN_Z: -8963,
@@ -24,10 +33,13 @@ export const CONFIG = Object.freeze({
     // Spatial Hash Grid Broadphase
     GRID: Object.freeze({
         CELL_SIZE: 15,           // Cell width/depth in meters
-        WORLD_HALF_SIZE: 10000,  // Grid covers [-10000, 10000], the whole /mapfinal map
-        COLS: 1334,              // Math.ceil(20000 / 15)
-        ROWS: 1334,
-        TOTAL_CELLS: 1779556
+        WORLD_HALF_SIZE: 10000,  // (Bowling Green's half size; the grid covers BOUNDS)
+        // All of Ohio (ohiomap/index.json bounds x -99540..259752, z -107139..322990, plus a margin). The grid is sparse
+        // (spatialGrid.js): only cells holding something exist, so its size costs nothing.
+        BOUNDS: Object.freeze({ minX: -105000, maxX: 275000, minZ: -115000, maxZ: 335000 }),
+        COLS: 25334,             // Math.ceil(380000 / 15)
+        ROWS: 30000,             // Math.ceil(450000 / 15)
+        TOTAL_CELLS: 760020000
     }),
 
     // Fixed Timestep Game Loop

@@ -15,3 +15,9 @@ mapedit-backup/
 
 # the phone Camera app's videos (server.js /api/vlog-save)
 recordings/
+
+# big local bakes (rebuilt by the tools/ scripts; see CLAUDE.md)
+mapohio/
+terrain/ohio/
+ohiomap/
+references/

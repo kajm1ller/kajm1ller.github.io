@@ -462,6 +462,128 @@ export const VLOG_LINES = {
         'Guys I can\'t feel my face. This is great content.',
         'Wait, guys, are you seeing this too?'
     ],
+    // what you're on (DrugEffects.buzz): on + kind, Hard when you're gone
+    onWeed: [
+        'Guys I\'m like, a little high. Just a little. Don\'t tell my mom.',
+        'Okay chat, the weed is hitting. Everything\'s kind of funny right now.',
+        'Guys I could really go for some Taco Bell right now. Like, really.',
+        'Wait, how long have I been recording? Whatever. Vibes.',
+        'Guys my eyes are so red, I look like a vampire. A chill vampire.',
+        'Chat, real talk, has anyone ever actually looked at a tree? Like really looked?'
+    ],
+    onWeedHard: [
+        'Guys I\'m so baked right now. I forgot what this vlog is about.',
+        'Wait. Wait. What was I saying? Chat, what was I saying?',
+        'Guys I think I\'m just gonna lay down for a sec. On camera. It\'s content.',
+        'I\'ve been staring at this for like ten minutes guys. Is the camera even on?',
+        'Guys what if like, the vlog is watching us? Think about that.',
+        'I need snacks. I need every snack. Chat, where are the snacks.'
+    ],
+    onStim: [
+        'Okay guys we are ON today, I feel amazing, let\'s get it, let\'s go!',
+        'Guys I have so much energy right now, I could run to Toledo.',
+        'Chat chat chat, okay, so, okay, listen, okay.',
+        'I\'m not even tired guys. I\'m never gonna be tired again.',
+        'We\'re being so productive today guys. So productive. What are we doing?',
+        'My jaw is doing a thing guys, ignore that, ignore that.'
+    ],
+    onStimHard: [
+        'GUYS. GUYS. My heart is going so fast. Is that normal? That\'s normal. That\'s fine.',
+        'Okay okay okay I need to clean something. Anything. Chat, what should I clean?',
+        'Guys I haven\'t blinked in like six minutes, I\'m counting.',
+        'I can hear my own heartbeat guys. Like in the mic. Can you hear it?',
+        'Nobody\'s following me right? Chat, check behind me. Check behind me.',
+        'I could talk forever guys. I\'m gonna talk forever. This vlog is never ending.'
+    ],
+    onMeth: [
+        'Guys, guys, is somebody following me? Check behind me. Check behind me.',
+        'Chat, I feel like I\'m being watched. Like, more than usual.',
+        'My skin is so itchy guys. Like something\'s in there. It\'s fine.',
+        'I haven\'t slept in like three days guys and I feel amazing. AMAZING.',
+        'Did you hear that? Chat, did you hear that? Okay. Okay. Nothing.',
+        'That car\'s been behind us forever guys. Same car. I know it.'
+    ],
+    onMethHard: [
+        'They\'re coming. They\'re coming guys. They\'re coming!',
+        'There are bugs in my skin. There are BUGS in my SKIN guys! Get them out!',
+        'They\'re watching us, chat. The helicopters. The trees. Everybody.',
+        'Don\'t look at them guys. Don\'t look at them. They know.',
+        'Something\'s crawling under my arm. I can see it moving. Can you see it moving?',
+        'I hear them in the walls guys. Whispering. Whispering my name.',
+        'The shadows are following me. Turn the camera around. TURN IT AROUND.',
+        'Who\'s that? WHO\'S THAT? Oh it\'s a mailbox. They\'re still coming though.',
+        'They put a chip in me guys. In my arm. I\'m gonna dig it out. Kidding. Unless.',
+        'Everybody\'s a cop. That lady\'s a cop. That dog\'s a cop. Chat, are you cops?'
+    ],
+    onOpioid: [
+        'Guys I feel sooo warm right now. Like a blanket. Like a big blanket.',
+        'Chat I\'m just gonna... chill... for a second...',
+        'Everything\'s fine guys. Everything\'s so fine. Nothing matters.',
+        'I\'m so itchy guys. Ignore that. It\'s fine. I\'m fine.',
+        'Wow guys. Just wow. Okay. Okay. Wow.'
+    ],
+    onOpioidHard: [
+        'Guys I\'m just... gonna close my eyes... for one sec...',
+        'Chat... chat, are you still there... I\'m still here...',
+        'Guys I can\'t... feel my... what was I...',
+        'If I fall asleep, somebody... call somebody... okay...',
+        'Mmm. Guys. Mmm. This is... this is the vlog.'
+    ],
+    onKetamine: [
+        'Guys the ground is like, kind of bouncy right now.',
+        'Okay chat, I feel like I\'m walking on the moon.',
+        'My body is over there guys. I\'m over here. It\'s weird.',
+        'Guys I think I\'m lagging in real life. Is my frame rate okay?',
+        'Wait, is this a vlog or a dream? Chat?'
+    ],
+    onKetamineHard: [
+        'Guys I\'m in the K-hole. I\'m in the hole. Don\'t come in here.',
+        'I can\'t feel my legs guys, I don\'t think I have legs anymore.',
+        'Chat I\'m a cube. I\'m a cube right now. Respect the cube.',
+        'Everything is very far away guys. Including you. Especially you.',
+        'Hello? Is anyone there? Is the camera there? Am I there?'
+    ],
+    onPsych: [
+        'Guys the colors are so pretty right now. Look at the sky. LOOK at it.',
+        'Chat I think the trees are breathing. Like actually breathing.',
+        'Guys everything is so beautiful. Even that trash can. Especially that trash can.',
+        'I love you guys. I love everyone. I love Bowling Green.',
+        'My hands look so weird guys. Have I always had these?'
+    ],
+    onPsychHard: [
+        'Guys I think I just understood the universe. Hold on. It\'s gone.',
+        'The walls are melting guys. Is that a filter? Did I turn on a filter?',
+        'Chat, I can see sound right now. I can SEE it.',
+        'Guys I\'m not a person anymore. I\'m a vibe. I\'m pure vibe.',
+        'Everything is connected guys. The sidewalk. Me. You. The vlog. Everything.',
+        'Okay this is a lot. This is a lot. Breathe. We\'re okay. We\'re okay chat.'
+    ],
+    onDrunk: [
+        'Guys I\'m a little tipsy. Just a little. A smidge.',
+        'Okay chat, drunk vlog, let\'s go. Kidding. Unless?',
+        'I\'m so funny when I drink guys. Am I funny? I\'m funny.',
+        'Guys I love you. Seriously. Hic.',
+        'Don\'t worry guys, I\'m not driving. Probably.'
+    ],
+    onDrunkHard: [
+        'Guysss. Guys. I\'m so drunk right now. Where am I.',
+        'Chat I think I\'m gonna throw up. Hold on. No. False alarm.',
+        'Who\'s holding the camera? Oh it\'s me. It\'s always been me.',
+        'The ground keeps moving guys. Stop moving, ground.',
+        'I\'m not drunk you\'re drunk. You. Chat. Every single one of you.',
+        'Guys, guys, guys. I forgot the vlog. What\'s the vlog. Hi.'
+    ],
+    // walking into Walmart (game.html, on the way in)
+    enterWalmart: [
+        'Okay guys, we\'re walking into Walmart. Wish me luck.',
+        'Walmart vlog guys! Let\'s see what\'s going on in here today.',
+        'We are entering the Walmart. Everybody act natural.',
+        'Guys we\'re at Walmart. Anything can happen at Walmart.',
+        'Hi greeter! Guys say hi to the greeter. Okay he\'s not here.',
+        'Okay chat, Walmart run. In and out. We\'ll see.',
+        'Welcome to Walmart guys. This is my second home honestly.',
+        'Okay we\'re in. That AC hits different guys.'
+    ],
     food: [
         'Mukbang time guys! This {drug} is so good.',
         'Okay guys, eating on camera. Very relatable.',

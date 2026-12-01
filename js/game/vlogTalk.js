@@ -80,6 +80,35 @@ export const TALK = {
         'next we\'re gonna {plan}', 'I think we should {plan}', 'chat, should we {plan}?', 'later we\'re gonna {plan}, stay tuned',
         'the plan is to {plan}', 'what if we {plan}?'
     ],
+    // where you are, business-wise (game.html businessNear: {biz} is the place's name)
+    walmart: [
+        'we\'re in Walmart right now', 'this Walmart is so big guys, I\'m lost', 'look at all this stuff guys, they have everything',
+        'somebody\'s cart just cut me off, Walmart rules', 'I could spend all day in this Walmart, I basically have',
+        'they moved everything around again guys, I hate it here', 'Walmart at this hour is a different world',
+        'should we buy something? Chat, tell me what to buy', 'the self-checkout is my nemesis guys', 'only two lanes open, classic Walmart',
+        'there\'s a guy in pajamas over there, respect', 'Walmart vlog, the people here are unmatched'
+    ],
+    walmartLot: [
+        'we\'re in the Walmart parking lot', 'this Walmart parking lot is huge guys', 'somebody left a cart in a parking spot again, criminal',
+        'Walmart parking lot, home of the best people watching', 'I don\'t even remember where I parked'
+    ],
+    bizFood: [
+        'we\'re right by {biz}', '{biz} smells so good right now', 'should we get {biz}? Chat, vote', 'shout out {biz}, not sponsored, but could be',
+        'I\'m so hungry and we\'re right next to {biz}, this is a sign'
+    ],
+    bizGas: [
+        'we\'re at {biz}', 'gas prices at {biz} are crazy guys', 'gas station vlog, {biz}, very glamorous', 'I could go for a {biz} hot dog honestly'
+    ],
+    bizBank: [
+        'we\'re right by {biz}', 'should I go in {biz} and check my balance? No, I\'m scared', '{biz}, where my money goes to hide',
+        'not robbing {biz}, guys, relax'
+    ],
+    bizCar: [
+        'we\'re by {biz}', '{biz} should sponsor me honestly', 'I need to get my car looked at by {biz}', '{biz}, they know me by name here'
+    ],
+    bizStore: [
+        'we\'re right by {biz}', 'has anyone actually been inside {biz}?', 'shout out {biz}', '{biz} looks open, maybe', 'should we go in {biz}? Comment below'
+    ],
     story: ['{story}'],
     chatter: ['{chatter} in the chat says {comment}', 'shout out to {chatter} for the super chat', '{chatter} says {comment}, facts',
         'reading comments, {chatter} says {comment}'],
