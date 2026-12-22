@@ -39,7 +39,8 @@ export const HW_CONFIG = {
     S0: 3.0, DELTA: 4,        // IDM: jam distance, free-road exponent
     MAX_BRAKE: 8.5,
     CHANGE_RATE: 0.55,        // lanes per second while changing lane
-    CELL: 250                 // m: way lookup grid
+    CELL: 250,                // m: way lookup grid
+    POSE_NEAR: 250, POSE_MID: 700   // m: cars' models (ground, mesh) updated every frame within NEAR, every 2nd to MID, every 3rd beyond
 };
 const C = HW_CONFIG;
 /** Town streets: a nearer ring (buildings hide the pop-in), cars stopping short of the junction's middle. */
@@ -360,8 +361,8 @@ export class HighwayTraffic {
         }
     }
 
-    /** Puts the car at its place in its lane. */
-    _pose(a, dt) {
+    /** Puts the car at its place in its lane (and, if `mesh`, its model there: on the ground, wheels turning). */
+    _pose(a, dt, mesh = true) {
         const n = this.net, v = a.v;
         n.sample(a.w, a.dir, a.s, _p);
         // (a two-metre look ahead and behind for the heading: smooth over the polyline's corners)
@@ -392,7 +393,10 @@ export class HighwayTraffic {
         if (v.lastSafePosition) v.lastSafePosition.set(x, 0, z);
         v.lastSafeYaw = yaw;
         if (v._syncCollisionCircles) v._syncCollisionCircles();
-        if (v._updateMeshTransform) v._updateMeshTransform(dt);
+        if (mesh) {
+            if (v._updateMeshTransform) v._updateMeshTransform(a.meshDt !== undefined ? a.meshDt : dt);
+            a.meshDt = 0;
+        }
         a.lastX = v.position.x; a.lastZ = v.position.z;
     }
 
@@ -672,9 +676,18 @@ export class HighwayTraffic {
                 a.next = net.next(a.w, a.dir);
             }
         }
+        // (posing a car is most of this: three samples of its way and its mesh's transform. The far ones are a few
+        // pixels in the haze: posed every 2nd / 3rd frame, staggered, with the time since their last)
+        this._frame = (this._frame || 0) + 1;
         for (const a of this.agents.slice()) {
             if (a.gone) { this._remove(a); continue; }
-            if (!a.wreck) this._pose(a, dt);
+            if (a.wreck) continue;
+            a.meshDt = (a.meshDt || 0) + dt;
+            if (a._k === undefined) a._k = this._kN = (this._kN || 0) + 1;
+            const v = a.v, d2 = (v.position.x - px) ** 2 + (v.position.z - pz) ** 2;
+            const every = d2 < C.POSE_NEAR * C.POSE_NEAR ? 1 : d2 < C.POSE_MID * C.POSE_MID ? 2 : 3;
+            const mesh = every === 1 || (this._frame + a._k) % every === 0;
+            this._pose(a, dt, mesh);
         }
         let town = 0, waiting = 0;
         for (const a of this.agents) { if (!a.w.big) town++; if (a.holding) waiting++; }

@@ -22489,6 +22489,21 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let _visDist = 0;
         let _highFog = null;          // the fog's own distances while high up opens them out (restored low down)
         let _groundMapRadius;         // mapStream's own radius (doubled while flying a plane)
+        // Hidden subtrees straight under the scene (the guitar room, the kit, parked helicopters, the lock on the door...)
+        // still had every matrix in them recomputed every frame (three.js walks them visible or not: ~2,000 of the
+        // ~4,000 objects it walked a frame). Their walk is skipped while hidden and back on the frame they show. Roots the
+        // game froze itself (map, trees, signs: matrixWorldAutoUpdate off when found) are left alone.
+        const _walkOff = new WeakSet();
+        function skipHiddenWalks() {
+            const ch = scene.children;
+            for (let i = 0; i < ch.length; i++) {
+                const c = ch[i];
+                if (c.visible) { if (_walkOff.has(c)) { c.matrixWorldAutoUpdate = true; _walkOff.delete(c); } }
+                else if (c.matrixWorldAutoUpdate) { c.matrixWorldAutoUpdate = false; _walkOff.add(c); }
+            }
+        }
+        // (run by every render pass's own scene.updateMatrixWorld, so whatever was shown since is placed before it's drawn)
+        { const _sceneUMW = scene.updateMatrixWorld; scene.updateMatrixWorld = function (force) { skipHiddenWalks(); return _sceneUMW.call(this, force); }; }
         function renderFrame() {
             _vmOverlay.scene = viewmodelScene;
             _vmOverlay.camera = viewmodelCamera;
