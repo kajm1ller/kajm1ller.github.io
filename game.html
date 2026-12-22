@@ -1192,7 +1192,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { DrumSequencer, tabToDrumSong, findDrumTrack } from './js/game/drumSeq.js';
         import { DrumSeqUI } from './js/game/drumSeqUI.js';
         import { BandCrew, aimArm } from './js/game/bandCrew.js';
-        import { GuitarRig, STRAT_ID, BASS, BASS_ID, FRETS as GTR_FRETS, HOLD_BEND as GTR_HOLD_BEND, PEDALS as GTR_PEDALS } from './js/game/guitar.js';
+        import { GuitarRig, STRAT_ID, BASS, BASS_ID, FRETS as GTR_FRETS, HOLD_BEND as GTR_HOLD_BEND, PEDALS as GTR_PEDALS, AMP_PRESETS as GTR_AMP_PRESETS, CABS as GTR_CABS } from './js/game/guitar.js';
+        import { AmpDesk } from './js/game/ampDesk.js';
         import { buildDrumKit, DrumRig, DRUM_PIECES, DRUM_BY_KEY, pickHand } from './js/game/drums.js';
         import { buildStrat, buildBass, buildStand, buildAmp, buildCable, buildPedalboard, GUITAR_NECK, BASS_NECK } from './js/game/guitarModels.js';
         import { GuitarUI, AmpUI } from './js/game/guitarUI.js';
@@ -6134,7 +6135,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const _gtrLook = new THREE.Vector3();
         /** The stand or the amp you're at and looking towards (on foot): { kind, text }, else null. */
         function guitarPrompt() {
-            if (!guitar.room || !kajHouse.inside || !gameStarted || devMode || playerHealth <= 0 || playerController.getState() !== 'ON_FOOT') return null;
+            if (!guitar.room || ampDesk.active || !kajHouse.inside || !gameStarted || devMode || playerHealth <= 0 || playerController.getState() !== 'ON_FOOT') return null;
             camera.getWorldDirection(_gtrLook);
             const near = (p, reach) => {
                 const dx = p.x - myPosition.x, dz = p.z - myPosition.z, d = Math.hypot(dx, dz);
@@ -6156,8 +6157,44 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const sp = G.room && G.room.sp.amp;
             return !!sp && Math.hypot(sp.x - myPosition.x, sp.z - myPosition.z) < GUITAR.AMP_PANEL && Math.abs(myPosition.y - sp.y) < 1.2;
         }
+        // ---- The amp and pedals set by hand (ampDesk.js): E at the amp crouches you in front of it
+        const ampDesk = new AmpDesk(scene);
+        let ampDeskG = null;
+        function enterAmpDesk(G) {
+            if (!G.room) return;
+            releaseHeldKeys();
+            ampDeskG = G;
+            ampDesk.enter({
+                room: G.room, settings: () => G.rig.s, plugged: () => G.rig.plugged,
+                presets: Object.keys(GTR_AMP_PRESETS), cabs: Object.keys(GTR_CABS), pedalDefs: GTR_PEDALS,
+                act(kind, a, b) {
+                    const amp = (patch) => { G.rig.set({ amp: patch }); G.room.amp.setKnobs(G.rig.s.amp); };
+                    if (kind === 'amp') amp(a);
+                    else if (kind === 'pedal') G.rig.setPedal(a, b);
+                    else if (kind === 'power') { amp({ on: !G.rig.s.amp.on }); playItemPickupSound(); }
+                    else if (kind === 'plug') {
+                        if (G === bass && bandBass) showToast("The band's bass is plugged in", 1400);
+                        else setGuitarPlugged(!G.rig.plugged, G);
+                    } else if (kind === 'stomp') {
+                        if (a === 'looper') { if (!G.rig.looperCmd('press')) showToast('Plug in first', 1200); }
+                        else G.rig.setPedal(a, { on: !(G.rig.s.pedals[a] && G.rig.s.pedals[a].on) });
+                        playItemPickupSound();
+                    } else if (kind === 'preset' && a && GTR_AMP_PRESETS[a]) { amp(Object.assign({}, GTR_AMP_PRESETS[a])); showToast(`Preset: ${a}`, 1200); }
+                    else if (kind === 'cab' && a) amp({ cab: a });
+                }
+            });
+            showToast('Scroll or drag a knob · click: switches, the jack, a pedal · look down: the pedals · F: full panel · E: stand up', 3600);
+        }
+        function leaveAmpDesk() { ampDesk.leave(); ampDeskG = null; }
+        function updateAmpDesk(dt) {
+            ampDesk.update(dt, camera);
+            const G = ampDeskG;
+            if (G && (!guitarAmpNear(G) || playerHealth <= 0 || !kajHouse.inside || playerController.getState() !== 'ON_FOOT')) leaveAmpDesk();
+        }
+        window.__AMPDESK__ = { desk: ampDesk, enter: (b) => enterAmpDesk(b ? bass : guitar), leave: () => leaveAmpDesk() };   // debug
+
         function useGuitarSpot(spot) {
-            if (spot.kind === 'amp') spot.G.amp.open();
+            if (spot.kind === 'amp') enterAmpDesk(spot.G);
             else if (spot.G.onStand) takeGuitar(spot.G);
             else putGuitarBack(spot.G);
         }
@@ -6516,7 +6553,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (!G.onStand && inventory.find(G.id) < 0) { G.onStand = true; G.ui.close(); }
             R.strat.group.visible = G.onStand && !(G === bass && crew && crew.bassOn);
             R.strat.update(dt);
-            if (R.group.visible) R.board.setPedals(G.rig.s.pedals, G.rig.looper.mode);
+            if (R.group.visible) { R.board.setPedals(G.rig.s.pedals, G.rig.looper.mode); R.board.setKnobs(G.rig.s.pedals); }
             if (G.vm) G.vm.strat.update(dt);
             const forBand = G === bass && bandBass;
             if (forBand && !G.rig.plugged) setGuitarPlugged(true, G, true);
@@ -7988,6 +8025,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (interiors) interiors.update(dt, myPosition, dayNight.darkness || 0, nightFactor(dayNight.getTime()));
             updateDoorHands(dt);
             updatePicking(dt);
+            updateAmpDesk(dt);
             trunks.update(dt, myPosition);
             carDoors.update(dt, myPosition, playerController.getState() === 'ON_FOOT');
             updateStreetTalk(dt);
@@ -16917,6 +16955,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             // picking a lock: leaning in to it on the door (lockpick.js PickScene)
             if (pickScene.active) pickScene.view(camera);
+            if (ampDesk.blend > 0) ampDesk.view(camera);
 
             // Spray or automatic gun fire while holding mouse
             if (currentWeaponType() === 'spray') {
@@ -18116,6 +18155,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (document.pointerLockElement !== renderer.domElement) return;
             if (shovelSwing.dragging) { shovelSwing.drag(event.movementX, event.movementY); return; }
             if (picking) { picking.game.move(event.movementX); return; }
+            if (ampDesk.active) { ampDesk.mouse(event.movementX, event.movementY); return; }
             if (interiors && interiors.held) {
                 interiors.drag(event.movementX, event.movementY, Math.cos(fpCameraYaw), -Math.sin(fpCameraYaw), -Math.sin(fpCameraYaw), -Math.cos(fpCameraYaw));
                 return;
@@ -20432,6 +20472,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (e.button === 2) stopPicking(); else if (e.button === 0) picking.mouse = true;
                 return;
             }
+            if (ampDesk.active) {
+                if (e.button === 2) leaveAmpDesk(); else if (e.button === 0) ampDesk.press();
+                return;
+            }
             if (weaponWheel && weaponWheel.isOpen) {
                 weaponWheel.click();
                 return;
@@ -20568,6 +20612,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (e.button === 0) {
                 shovelSwing.end();
                 if (picking) picking.mouse = false;
+                ampDesk.release();
                 if (interiors) interiors.release();
                 carDoors.release();
                 fishing.release(0);
@@ -20602,6 +20647,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 return;
             }
             if (playerController && playerController.getState() === 'IN_VEHICLE') return;
+            if (ampDesk.active) { ampDesk.wheel(event.deltaY); return; }
             if (psy.tk) {
                 // Holding someone up: scroll brings them nearer / sends them further out
                 const [lo, hi] = PSY_CONFIG.TK_HOLD;
@@ -20828,6 +20874,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             if (event.key === 'Backspace' && !phoneOpen && walmart && walmart.subway && walmart.subway.stage) { walmart.subway.undo(); return; }   // (Subway: take the last thing off)
             if (keyLower === 'e' && !event.repeat && picking) { stopPicking(); return; }
+            if (ampDesk.active && !event.repeat && (keyLower === 'e' || event.key === 'Escape')) { leaveAmpDesk(); return; }
+            if (ampDesk.active && !event.repeat && keyLower === 'f') { const G = ampDeskG; leaveAmpDesk(); G.amp.open(); return; }
             if (keyLower === 'e' && !event.repeat && trunks.isOpen) { closeTrunk(); return; }
             if (keyLower === 'e') {
                 if (vehicleTransition || carjackState.active) return;

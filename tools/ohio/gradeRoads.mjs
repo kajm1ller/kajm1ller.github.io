@@ -209,7 +209,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         const deck = DECK_CLASSES.has(t.highway);
         const drawn = deck && bgDrawn.get(id);
         if (drawn && pts.some(([x, z]) => inBG(x, z))) { pts = drawn.pts; if (drawn.half) half = drawn.half; }
-        ways.push({ id: ways.length, deck, pts, half, len, wt, box: [x0 - half - FADE, z0 - half - FADE, x1 + half + FADE, z1 + half + FADE], prof: null });
+        ways.push({ id: ways.length, deck, link: /_link$/.test(t.highway), pts, half, len, wt, box: [x0 - half - FADE, z0 - half - FADE, x1 + half + FADE, z1 + half + FADE], prof: null });
     }
     roads.length = 0; pos.clear();
     log(ways.length, 'roads to grade');
@@ -224,8 +224,68 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
             const e = endNear(w.pts[i][0], w.pts[i][1]);
             if (e) { pins.push({ at, y: e.y, run: 15 }); pinned++; }
         }
-        return (w.prof = roadProfile(w.pts, ground, w.len, pins));
+        w.prof = roadProfile(w.pts, ground, w.len, pins);
+        if (w.deck && w.link) meetMain(w, w.prof);
+        return w.prof;
     };
+    // ---- ramps meet their motorway: graded apart, a ramp running beside the motorway before it splits off came out up
+    // to ~0.7 m off it, and where their surfaces overlap one buried the other. Over the stretch it's on (or touching) the
+    // main road's surface, the ramp takes the main road's height there, the difference eased out over MEET_EASE m beyond.
+    const MEET_EASE = 80, MAIN_CELL = 64;
+    const mainGrid = new Map();   // 64 m cell -> [{ w, i }] segments of the motorways' and trunks' profiles
+    let mainReady = false, met = 0;
+    const mainSegs = () => {
+        if (mainReady) return;
+        mainReady = true;
+        for (const m of ways) {
+            if (!m.deck || m.link) continue;
+            const P = profileOf(m);
+            m.keep = true;                                         // (held to the end: ramps anywhere may need it)
+            for (let i = 0; i + 1 < P.xs.length; i++) {
+                const cx = Math.floor((P.xs[i] + P.xs[i + 1]) / 2 / MAIN_CELL), cz = Math.floor((P.zs[i] + P.zs[i + 1]) / 2 / MAIN_CELL);
+                const k = cx * 1e6 + cz;
+                if (!mainGrid.has(k)) mainGrid.set(k, []);
+                mainGrid.get(k).push({ w: m, i });
+            }
+        }
+        log(mainGrid.size, "cells of motorway / trunk surface for the ramps to meet");
+    };
+    /** The main road surface over (x, z) within reach r of its edge: its height there, or null. */
+    const mainAt = (x, z, r) => {
+        let best = null, bestE = r;
+        const cx = Math.floor(x / MAIN_CELL), cz = Math.floor(z / MAIN_CELL);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const { w: m, i } of mainGrid.get((cx + a) * 1e6 + cz + b) || []) {
+            const P = m.prof, ax = P.xs[i], az = P.zs[i], ex = P.xs[i + 1] - ax, ez = P.zs[i + 1] - az, l2 = ex * ex + ez * ez || 1;
+            const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2));
+            const e = Math.hypot(x - ax - ex * t, z - az - ez * t) - m.half;
+            if (e < bestE) { bestE = e; best = P.h[i] + (P.h[i + 1] - P.h[i]) * t; }
+        }
+        return best;
+    };
+    function meetMain(w, P) {
+        mainSegs();
+        const n = P.h.length, ds = P.len / (n - 1 || 1);
+        const tgt = new Float64Array(n).fill(NaN);
+        let any = false;
+        for (let i = 0; i < n; i++) {
+            const y = mainAt(P.xs[i], P.zs[i], w.half + 0.5);         // its edge on or touching the main road's
+            if (y !== null && Math.abs(y - P.h[i]) < 2.5) { tgt[i] = y; any = true; }   // (not one passing over or under it)
+        }
+        if (!any) return;
+        met++;
+        // the offset to apply: on the main road the whole difference; off it, the nearest on-road sample's, fading out
+        const off = new Float64Array(n);
+        let last = -1;
+        for (let i = 0; i < n; i++) if (!Number.isNaN(tgt[i])) { off[i] = tgt[i] - P.h[i]; last = i; } else if (last >= 0) off[i] = (tgt[last] - P.h[last]) * Math.max(0, 1 - (i - last) * ds / MEET_EASE);
+        last = -1;
+        for (let i = n - 1; i >= 0; i--) {
+            if (!Number.isNaN(tgt[i])) { last = i; continue; }
+            if (last < 0) continue;
+            const o = (tgt[last] - P.h[last]) * Math.max(0, 1 - (last - i) * ds / MEET_EASE);
+            if (Math.abs(o) > Math.abs(off[i])) off[i] = o;
+        }
+        for (let i = 0; i < n; i++) P.h[i] += off[i];
+    }
     /** Grades level L's samples (heights Float32Array of game y) in place; `skip(x, z)` leaves a sample be. */
     const grade = (L, h, skip) => {
         const X1 = L.x0 + L.nx * L.cell, Z1 = L.z0 + L.nz * L.cell;
@@ -314,7 +374,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         total += n;
         log(k, n, 'samples graded');
         // (profiles of roads wholly behind us can go)
-        for (const w of ways) if (w.prof && w.box[3] < (parseInt(k.split('_')[1], 10)) * index.size - 2000) w.prof = null;
+        for (const w of ways) if (w.prof && !w.keep && w.box[3] < (parseInt(k.split('_')[1], 10)) * index.size - 2000) w.prof = null;
     }
     // the base level (Toledo, the corridor) outside BG's box; BG's own ground and fine level as they are
     {
@@ -330,5 +390,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
             log('base level:', n, 'samples graded');
         }
     }
-    log(`done: ${total} samples graded, ${pinned} road ends met to bridge decks`);
+    log(`done: ${total} samples graded, ${pinned} road ends met to bridge decks, ${met} ramps met to their motorway`);
 }

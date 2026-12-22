@@ -93,7 +93,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **DoorDash**: dasher.js; `__DASH__`; test dasher.
 - **The Camera app**, **Setting the phone down to film**: game.html CAMERA APP / VLOG, vlogRecorder.js, vlogger.js, vlogLines.js, vlogTalk.js; `__CAMERA__`, `__VLOG__`, `__PHONESET__`; test vlogger.
 - **The shovel**: shovel.js; `__SHOVEL__`; test shovel.
-- **The band**, **The Stratocaster**, **The living room's bass and drums**: band.js, bandCrew.js, drumSamples.js, drumSeq.js, drumSeqUI.js, drums.js, guitar.js, guitarUI.js, guitarModels.js, stringSamples.js, pedalWorklet.js; `__GUITAR__`, `__BASS__`, `__DRUMS__`; tests band, guitar, drums, drumSeq, drumSamples.
+- **The band**, **The Stratocaster**, **The living room's bass and drums**: band.js, bandCrew.js, ampDesk.js (the amp and pedals set by hand, `__AMPDESK__`), drumSamples.js, drumSeq.js, drumSeqUI.js, drums.js, guitar.js, guitarUI.js, guitarModels.js, stringSamples.js, pedalWorklet.js; `__GUITAR__`, `__BASS__`, `__DRUMS__`; tests band, guitar, drums, drumSeq, drumSamples.
 - **Chinese Mode**: chineseMode.js, chineseDict.js, chineseDragons.js, chineseScenery.js; `__CHINESE__`; test chineseMode.
 - **The 911 call on the line**, **Witnesses and 911 calls**: phoneCall.js, witnesses.js; `__PHONELINE__`, `__WITNESS__`; test witnesses.
 - **Money**: money.js; `__MONEY__`. **Kaj Arcade (phone app)**: arcade/; `__ARCADE__`; test arcade.

@@ -1490,7 +1490,9 @@ const out = {
         signals: [...signalNodes].sort((p, q) => p - q),
         allWayStops: [...allWayNodes].sort((p, q) => p - q),
         // [road, end] pairs: traffic on `road` approaching its end node a (0) or b (1) has a stop sign
-        stops: stopsOut
+        stops: stopsOut,
+        // roads that are part of a roundabout's ring (traffic entering gives way to them)
+        rings: roadEdges.filter((e) => e.roundabout && roadOutIndex.has(e.id)).map((e) => roadOutIndex.get(e.id)).sort((p, q) => p - q)
     }
 };
 fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });

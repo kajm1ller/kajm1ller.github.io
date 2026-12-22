@@ -146,6 +146,7 @@ export class CityNav {
         this.stopApproaches = [];
         const st = ctl.stops || [];
         for (let i = 0; i + 1 < st.length; i += 2) this.stopApproaches.push({ road: st[i], end: st[i + 1] });
+        this.ringRoads = new Set(ctl.rings || []);   // roundabouts' rings
 
         // ---- Pedestrian graph (CSR adjacency) ----
         const wx = data.walk.x, wz = data.walk.z, we = data.walk.e;
@@ -462,6 +463,7 @@ export function mergeNavData(base, add) {
     c.allWayStops = (c.allWayStops || []).concat((ac.allWayStops || []).map((n) => n + rn));
     c.stops = c.stops || [];
     for (let i = 0; i + 1 < (ac.stops || []).length; i += 2) c.stops.push(ac.stops[i] + rd, ac.stops[i + 1]);
+    c.rings = (c.rings || []).concat((ac.rings || []).map((r) => r + rd));
     return base;
 }
 

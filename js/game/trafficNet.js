@@ -395,6 +395,28 @@ export class TrafficNet {
                 if (p && p.junction === j && !p.stopSign && p.rank < maxRank - 0.5) p.yieldMinor = true;
             }
         }
+
+        // Roundabouts: traffic coming in gives way to the ring, whatever the roads' classes; the ring never stops
+        if (nav && nav.ringRoads && nav.ringRoads.size) {
+            const roadOf = (id) => { const m = /^lane_(?:fwd|rev)_(\d+)/.exec(id); return m ? +m[1] : -1; };
+            for (const j of this.junctions.values()) {
+                if (j.degree < 3 || j.control === 'signal') continue;
+                const ps = [];
+                let ring = false;
+                for (const lane of j.inLanes) {
+                    const p = lanePieceOf(lane.id);
+                    if (!p || p.junction !== j) continue;
+                    const r = nav.ringRoads.has(roadOf(lane.id));
+                    ps.push([p, r]);
+                    ring = ring || r;
+                }
+                if (!ring) continue;
+                j.roundabout = true;
+                for (const [p, r] of ps) {
+                    if (r) { p.yieldMinor = false; p.stopSign = false; } else if (!p.stopSign) p.yieldMinor = true;
+                }
+            }
+        }
     }
 
     /** Light shown to an approach in signal group `group` (0 or 1). */

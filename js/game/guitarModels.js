@@ -96,11 +96,12 @@ function mats() {
         g.font = 'bold 15px Arial, sans-serif';
         g.fillText('STRATOCASTER', 30, 78);
     }) });
-    _mats.ampPlate = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3, map: canvasTexture(512, 64, (g, w, h) => {
+    _mats.ampPlate = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3, map: canvasTexture(1024, 64, (g, w, h) => {
         g.fillStyle = '#1c1c1f'; g.fillRect(0, 0, w, h);
-        g.fillStyle = '#e8e8e8'; g.font = 'bold 22px Arial, sans-serif';
-        const labels = ['IN', 'CH', 'GAIN', 'BASS', 'MID', 'TREB', 'PRES', 'VERB', 'MSTR', ''];
-        labels.forEach((t, i) => g.fillText(t, 10 + i * (w / labels.length), 52));
+        g.fillStyle = '#e8e8e8'; g.font = 'bold 30px Arial, sans-serif'; g.textAlign = 'center';
+        // each under its knob (the panel's ten slots: the jack, eight knobs, the pilot light)
+        const labels = ['INPUT', 'CHAN', 'GAIN', 'BASS', 'MID', 'TREBLE', 'PRES', 'REVERB', 'MASTER', 'POWER'];
+        labels.forEach((t, i) => g.fillText(t, (i + 0.5) * (w / labels.length), 46, w / labels.length - 8));
     }) });
     _mats.logo = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.3, metalness: 0.6, map: canvasTexture(256, 64, (g, w, h) => {
         g.clearRect(0, 0, w, h);
@@ -337,7 +338,8 @@ export function buildAmp() {
     g.name = 'combo_amp';
     const W = 0.62, H = 0.48, D = 0.26;
     g.add(mesh(new THREE.BoxGeometry(W, H, D), M.tolex, 0, H / 2, 0));
-    g.add(mesh(new THREE.PlaneGeometry(W - 0.05, H * 0.68), M.grille, 0, H * 0.38, D / 2 + 0.002));
+    const grille = mesh(new THREE.PlaneGeometry(W - 0.05, H * 0.68), M.grille, 0, H * 0.38, D / 2 + 0.002);
+    g.add(grille);
     g.add(mesh(new THREE.BoxGeometry(W - 0.04, 0.006, 0.004), M.piping, 0, H * 0.74, D / 2 + 0.002));
     const logo = mesh(new THREE.PlaneGeometry(0.16, 0.04), M.logo, -0.17, H * 0.6, D / 2 + 0.004);
     g.add(logo);
@@ -350,7 +352,8 @@ export function buildAmp() {
     g.add(panel);
     const step = (W - 0.06) / 10, x0 = -(W - 0.06) / 2 + step / 2;
     const jack = new THREE.Vector3(x0, H * 0.87 + 0.012, D / 2 + 0.006);
-    panel.add(mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.008, 14).rotateX(Math.PI / 2), M.skirt, x0, 0.012, 0.004));
+    const jackMesh = mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.008, 14).rotateX(Math.PI / 2), M.skirt, x0, 0.012, 0.004);
+    panel.add(jackMesh);
     const knobs = {};
     ['channel', 'gain', 'bass', 'mid', 'treble', 'presence', 'reverb', 'master'].forEach((k, i) => {
         const kn = new THREE.Group();
@@ -370,6 +373,7 @@ export function buildAmp() {
     const CH = ['clean', 'crunch', 'lead', 'metal'];
     return {
         group: g, knobs, jack, pilot,
+        parts: { grille, logo, jack: jackMesh },     // (what you can point at leaning in: ampDesk.js)
         setKnobs(a) {
             for (const k in knobs) {
                 const v = k === 'channel' ? CH.indexOf(a.channel) / 3 : a[k];
@@ -396,24 +400,35 @@ export function buildPedalboard(pedals) {
     g.add(board);
     board.add(mesh(new THREE.BoxGeometry(W, 0.03, D), new THREE.MeshStandardMaterial({ color: 0x1d1e21, roughness: 0.8 })));
     const ledOff = new THREE.MeshStandardMaterial({ color: 0x3a0806, roughness: 0.5 });
-    const leds = [];
+    const leds = [], knobs = [], switches = [];
     pedals.forEach((P, i) => {
         const col = i % 5, row = Math.floor(i / 5), x = -W / 2 + 0.07 + col * 0.125, z = row ? 0.075 : -0.085;
         const body = new THREE.MeshStandardMaterial({ color: new THREE.Color(P.color), roughness: 0.38, metalness: 0.35 });
-        board.add(mesh(new THREE.BoxGeometry(0.075, 0.032, 0.12), body, x, 0.031, z));
-        // knobs along the back of the pedal, the footswitch near the front, the LED between
-        P.knobs.forEach((kn, k) => {
+        const box = mesh(new THREE.BoxGeometry(0.075, 0.032, 0.12), body, x, 0.031, z);
+        board.add(box);
+        // knobs along the back of the pedal (a white line on each: where it's turned to), the footswitch near the front,
+        // the LED between
+        P.knobs.forEach(([key], k) => {
             const kx = x + (k - (P.knobs.length - 1) / 2) * 0.022;
-            board.add(mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.009, 12), M.knob || M.chrome, kx, 0.051, z - 0.038));
+            const kn = mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.009, 12), M.knob || M.chrome, kx, 0.051, z - 0.038);
+            kn.add(mesh(new THREE.BoxGeometry(0.0012, 0.0012, 0.005), M.piping, 0, 0.0047, -0.0028));
+            board.add(kn);
+            knobs.push({ pedal: P.id, key, mesh: kn });
         });
-        board.add(mesh(new THREE.CylinderGeometry(0.009, 0.01, 0.012, 14), M.chrome, x, 0.053, z + 0.03));
+        const fs = mesh(new THREE.CylinderGeometry(0.009, 0.01, 0.012, 14), M.chrome, x, 0.053, z + 0.03);
+        board.add(fs);
+        switches.push({ pedal: P.id, mesh: fs, body: box });
         const led = mesh(new THREE.SphereGeometry(0.0035, 10, 8), ledOff, x, 0.049, z - 0.008);
         board.add(led);
         leds.push(led);
     });
     const ledOn = new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, emissiveIntensity: 2.2 });
     return {
-        group: g,
+        group: g, knobs, switches,
+        /** Each pedal knob turned to its setting (7 o'clock .. 5 o'clock). */
+        setKnobs(state) {
+            for (const k of knobs) { const st = state[k.pedal]; if (st && st.k && typeof st.k[k.key] === 'number') k.mesh.rotation.y = 2.4 - st.k[k.key] * 4.8; }
+        },
         setPedals(state, looperMode) {
             pedals.forEach((P, i) => {
                 const on = P.id === 'looper' ? looperMode === 'rec' || looperMode === 'dub' || looperMode === 'play' : state[P.id] && state[P.id].on;
