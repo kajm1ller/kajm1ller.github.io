@@ -49,9 +49,9 @@ export const MAP_PART_DEFAULTS = Object.freeze({
     offset: Object.freeze({ x: -2324.73, y: 0.0, z: -748.02 }),
     tileSize: 400,
     trees: true,
-    // part0704 .. part0730 are the flat TERRAIN_DEFAULT ground strips
-    terrainFirst: 704,
-    terrainLast: 730
+    // part0706 .. part0732 are the flat TERRAIN_DEFAULT ground strips
+    terrainFirst: 706,
+    terrainLast: 732
 });
 
 /** Road markings and '_1' overlays sit 12 mm up so they don't fight the asphalt (terrain and '_0' surfaces stay flush). */
@@ -573,9 +573,14 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
     // grid (which drew a ramp climbing beside the motorway as a sawtooth); everything else draped near one (the verge,
     // the ground under it) is on terrain.js drawnAt: eased to meet its edge over ROAD_VERGE m, just under it on it
     const hasRoads = !isTerrain && typeof terrain.roadDeckAt === 'function' && !!terrain._roadGrid;
+    // (the flat ground strips under all of BG's map: near a graded road a few cm under the lower of the grid and the eased
+    // ground, every road and lawn there over it; on the grid itself they tied with the road and showed through it)
+    const sinkNearDecks = isTerrain && typeof terrain.roadDeckAt === 'function' && !!terrain._roadGrid;
     const roadY = (v, o) => {
         const x = positions[v * 3], z = positions[v * 3 + 2];
-        if (ROAD_GROUPS.has(objGroup[o])) { const r = terrain.roadDeckAt(x, z, 0.6); return r ? r.y + yFlat(v) : null; }
+        if (ROAD_GROUPS.has(objGroup[o])) { const r = terrain.roadDeckAt(x, z, 0.6); if (r) return r.y + yFlat(v); }
+        // (the ground near a graded road, and the streets there, the same: a street on the plain grid under ground eased up
+        // to meet a ramp was buried where they met)
         return terrain.roadDeckAt(x, z, ROAD_VERGE) ? terrain.drawnAt(x, z) + yFlat(v) : null;
     };
     const onDeck = new Uint8Array(positions.length / 3);
@@ -593,6 +598,10 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
                 let by = drape && hasBridges ? bridgeY(v, o) : null;
                 if (by !== null) onDeck[v] = 1;
                 else if (drape && hasRoads && !waterObj[o]) by = roadY(v, o);
+                else if (sinkNearDecks) {
+                    const x = positions[v * 3], z = positions[v * 3 + 2];
+                    if (terrain.roadDeckAt(x, z, ROAD_VERGE)) by = Math.min(G(v), terrain.drawnAt(x, z)) - 0.06 + yFlat(v);
+                }
                 // (OSM2World sinks a river's channel 1 m into its flat ground; the lidar already has the river at its water
                 // level, so it would sit under the ground: water and its banks lie on the ground, which they win)
                 positions[v * 3 + 1] = by !== null ? by : drape ? (waterObj[o] ? Math.max(0, yFlat(v)) : yFlat(v)) + G(v)

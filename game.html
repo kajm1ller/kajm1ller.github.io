@@ -1170,6 +1170,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { RoadMarkings, OhioRoadMarkings } from './js/game/roadMarkings.js';
         import { Sidewalks, OhioSidewalks } from './js/game/sidewalks.js';
         import { OhioStreetFurniture } from './js/game/ohioStreetFurniture.js';
+        import { Roundabouts } from './js/game/roundabouts.js';
         import { Terrain, loadTerrain } from './js/game/terrain.js';
         import { dropOntoGround } from './js/game/groundDrop.js';
         import { Bridges, roadsAtFromStreetMap } from './js/game/bridges.js';
@@ -1543,6 +1544,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const sidewalks = new Sidewalks();
         // (and Ohio's, round the player: OhioSidewalks, mapohio/sidewalks; ground / terrain set once they exist)
         const ohioSidewalks = new OhioSidewalks({ grass: () => grassSystem });
+        let roundabouts = null;   // (roundabouts.js: islands, chevrons, yield lines; BG's and all of Ohio's)
         let ohioStreetFurniture = null;   // (ohioStreetFurniture.js, made with the Ohio props)
         const sidewalkHeight = (x, z) => (sidewalks.heightAt(x, z) || ohioSidewalks.heightAt(x, z));
         let footLift = 0;    // the player's eased height up on a kerb / sidewalk
@@ -21348,6 +21350,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 ohioStreetFurniture.init().then((o) => { if (o.have.size) bootLog(`Ohio street furniture: ${o.have.size} blocks`, 'ok'); });
             }
             window.__STREETFURN__ = ohioStreetFurniture;
+            // every roundabout's island, chevron signs and yield lines (roundabouts.js, tools/ohio/buildRoundabouts.mjs)
+            if (new URLSearchParams(location.search).get('roundabouts') !== '0') {
+                roundabouts = new Roundabouts({ ground: groundY, terrain, spatialGrid });
+                scene.add(roundabouts.root);
+                roundabouts.init().then((r) => { if (r.list.length) bootLog(`Roundabouts: ${r.list.length}`, 'ok'); });
+            }
+            window.__ROUNDABOUTS__ = roundabouts;
             // Ohio's road markings round the player (roadMarkings.js OhioRoadMarkings, tools/ohio/buildOhioRoadMarkings.mjs)
             if (!osmRoadMarks) {
                 // (on the deck the road is laid on, asked from just over the last point: a ray down caught overpasses and parapets, and the lines jumped between levels)
@@ -22693,6 +22702,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (ohioTrees && ohioTrees._state === '') ohioTrees.update(camera.position, viewDistance);
             ohioSidewalks.update(myPosition.x, myPosition.z, camera.position, viewDistance);
             if (ohioStreetFurniture) ohioStreetFurniture.update(myPosition.x, myPosition.z, camera.position, viewDistance);
+            if (roundabouts) roundabouts.update(camera.position.x, camera.position.z);
             ohioRoadMarkings.update(myPosition.x, myPosition.z, camera.position, viewDistance);
             if (ohioWater) ohioWater.update(myPosition.x, myPosition.z, camera.position, viewDistance);
             if (ohioGuardrails) ohioGuardrails.update(myPosition.x, myPosition.z, camera.position, viewDistance);   // (every frame: chunks come in as their ground does)

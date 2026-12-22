@@ -2,7 +2,8 @@
 /**
  * tools/exportBg.mjs
  *
- * Re-exports Bowling Green's map (/mapfinal) from newmap2/OSM2World-latest-bin/map.osm with US road widths
+ * Re-exports Bowling Green's map (/mapfinal) from newmap2/OSM2World-latest-bin/map.osm with US road widths (and its
+ * motorways, ramps and roundabouts curved: tools/smoothRoads.mjs)
  * (tools/usRoadWidths.mjs), as it was first made: one OSM2World export (standard.properties: its flat ground strips
  * on), split in file order into ~1 MB parts part0000.obj ..., the ground strips (SurfaceArea objects all in
  * TERRAIN_DEFAULT) last. Writes their range into mapPartParse.js (terrainFirst / terrainLast; the loader's part count
@@ -20,6 +21,7 @@ import readline from 'readline';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { widenOsmFile } from './usRoadWidths.mjs';
+import { smoothOsmFile } from './smoothRoads.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const O2W = path.join(ROOT, 'newmap2/OSM2World-latest-bin');
@@ -38,6 +40,7 @@ if (!process.argv.includes('--skip-export')) {
     const orig = path.join(WORK, 'map.orig.osm');
     if (!fs.existsSync(orig)) fs.copyFileSync(OSM, orig);
     log('widened', widenOsmFile(OSM), 'roads in map.osm');
+    { const r = smoothOsmFile(OSM); log('smoothed', r.ways, 'roads (motorways, links, roundabouts),', r.nodes, 'nodes added'); }
     // 2. OSM2World
     const res = spawnSync('java', ['-Xmx10g',
         '--add-exports', 'java.base/java.lang=ALL-UNNAMED', '--add-exports', 'java.desktop/sun.awt=ALL-UNNAMED', '--add-exports', 'java.desktop/sun.java2d=ALL-UNNAMED',

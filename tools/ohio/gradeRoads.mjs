@@ -158,6 +158,23 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     };
     log(bridgeData.length, 'bridges,', nEnds, 'ends');
 
+    // ---- BG's motorways and ramps as its map draws them (map.osm, curved by tools/smoothRoads.mjs in exportBg.mjs):
+    // their surfaces follow exactly that line and width, or the drawn road strays off its own surface ----
+    const bgDrawn = new Map();   // way id -> { pts, half }
+    {
+        const osm = fs.readFileSync(path.join(ROOT, 'newmap2/OSM2World-latest-bin/map.osm'), 'utf8');
+        const np = new Map();
+        for (const m of osm.matchAll(/<node id="(\d+)" lat="([-\d.]+)" lon="([-\d.]+)"/g)) np.set(m[1], [projX(+m[3]), projZ(+m[2])]);
+        for (const m of osm.matchAll(/<way id="(\d+)"[^>]*>([\s\S]*?)<\/way>/g)) {
+            const hw = /<tag k="highway" v="([^"]*)"/.exec(m[2]);
+            if (!hw || !DECK_CLASSES.has(hw[1])) continue;
+            const pts = [...m[2].matchAll(/<nd ref="(\d+)"/g)].map((r) => np.get(r[1])).filter(Boolean);
+            const w = /<tag k="width" v="([\d.]+)"/.exec(m[2]);
+            if (pts.length >= 2) bgDrawn.set(+m[1], { pts, half: w ? +w[1] / 2 : null });
+        }
+        log(bgDrawn.size, "of BG's motorways / ramps as drawn");
+    }
+
     // ---- roads ----
     const file = fs.readFileSync(PBF);
     const roads = [];
@@ -167,7 +184,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
             if (!(t.highway in CLASS) || t.area === 'yes') return;
             if ((t.bridge && t.bridge !== 'no') || (t.tunnel && t.tunnel !== 'no') || t.covered === 'yes') return;
             if (refs.length < 2) return;
-            roads.push({ refs, t });
+            roads.push({ id, refs, t });
             for (const r of refs) need.add(r);
         },
     });
@@ -181,15 +198,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     });
     need.clear();
     const ways = [];
-    for (const { refs, t } of roads) {
-        const pts = refs.map((r) => pos.get(r)).filter(Boolean);
+    for (const { id, refs, t } of roads) {
+        let pts = refs.map((r) => pos.get(r)).filter(Boolean);
         if (pts.length < 2) continue;
         let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
         for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
         if (nearBox && (x1 < nearBox[0] || x0 > nearBox[2] || z1 < nearBox[1] || z0 > nearBox[3])) continue;
-        const half = (parseFloat(t.width) || usRoadWidth(t) || 7) / 2;
+        let half = (parseFloat(t.width) || usRoadWidth(t) || 7) / 2;
         const [len, wt] = CLASS[t.highway];
-        ways.push({ id: ways.length, deck: DECK_CLASSES.has(t.highway), pts, half, len, wt, box: [x0 - half - FADE, z0 - half - FADE, x1 + half + FADE, z1 + half + FADE], prof: null });
+        const deck = DECK_CLASSES.has(t.highway);
+        const drawn = deck && bgDrawn.get(id);
+        if (drawn && pts.some(([x, z]) => inBG(x, z))) { pts = drawn.pts; if (drawn.half) half = drawn.half; }
+        ways.push({ id: ways.length, deck, pts, half, len, wt, box: [x0 - half - FADE, z0 - half - FADE, x1 + half + FADE, z1 + half + FADE], prof: null });
     }
     roads.length = 0; pos.clear();
     log(ways.length, 'roads to grade');
@@ -302,9 +322,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         const lv = out[0];
         if (!nearBox || !(nearBox[2] < lv.L.x0 || nearBox[0] > lv.L.x0 + lv.L.nx * lv.L.cell || nearBox[3] < lv.L.z0 || nearBox[1] > lv.L.z0 + lv.L.nz * lv.L.cell)) {
             const n = grade(lv.L, lv.h, inBG);
-            // (BG's own roads stay on its 4 m ground: only the decks that reach outside its box)
-            head.roadDecks = decksIn(lv.L.x0, lv.L.z0, lv.L.x0 + lv.L.nx * lv.L.cell, lv.L.z0 + lv.L.nz * lv.L.cell)
-                .filter((d) => { for (let i = 0; i < d.p.length; i += 2) if (!inBG(d.p[i] / 10, d.p[i + 1] / 10)) return true; return false; });
+            // (BG's ground stays as it is, but its motorways and ramps get their surface too: on its 4 / 16 m grid they rode
+            // over every kink and bump of the lidar, ~0.4% change of grade every 2 m)
+            head.roadDecks = decksIn(lv.L.x0, lv.L.z0, lv.L.x0 + lv.L.nx * lv.L.cell, lv.L.z0 + lv.L.nz * lv.L.cell);
             write(BASE, head, out);
             total += n;
             log('base level:', n, 'samples graded');
