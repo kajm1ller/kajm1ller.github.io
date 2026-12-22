@@ -17,11 +17,12 @@ Kaj's personal website (GitHub Pages style static pages: `index.html`, `music.ht
 - `node tools/buildDrumSamples.mjs` re-bakes `media/drums/` (the drum kit; see **The band**) from Virtuosity Drums. Downloads ~150 MB once into `.cache/drums`; needs ffmpeg.
 - `node tools/buildStringSamples.mjs` re-bakes `media/guitar/` and `media/bass/` (the recorded strings, `stringSamples.js`; see **The Stratocaster**) from FreePats FSBS Direct (a Fender, DI) and Karoryfer's Black And Blue Basses (CC0). Downloads ~200 MB once into `.cache/strings`; needs ffmpeg.
 - Admin console: `npm run admin` (tools/admin.js) on the server machine, e.g. after `ssh -t you@host 'cd <repo> && npm run admin'`; `npm run admin -- weather rain 0.7` runs one command. See docs/FEATURES.md **Admin console and weather**.
+- `node tools/bakeVoices.mjs` bakes people's street talk and small talk into `.cache/tts/` as MP3s in every voice (Kitten + Kokoro, ~2.5 h, resumable, needs ffmpeg; see **People's talk and voices**). Re-run after changing streetTalk.js / npcSmallTalk.js lines, and on the live server.
 - `node tools/buildLoadingSongs.mjs` lists every song under `media/loadingmusic` into its `songs.json`; the loading screen plays random ones from it and game.html's own few, one after another. Re-run after adding songs.
 - `node tools/buildOhioTerrain.mjs` fetches / bakes `terrain/ohio/` (16 km ground tiles over the box round Ohio, ~670 tiles, ~1.3 GB; ~1 h the first time, cached in `.cache/dem-ohio`; see **Terrain and bridges**). Restart the server after.
 - `node --max-old-space-size=14000 tools/buildOhioMap.mjs` re-bakes `ohiomap/` (the Maps app's tiled map of all of Ohio, ~1 min; see **Map**) from the Geofabrik Ohio .osm.pbf in `.cache/toledo/geofabrik/`.
 - Ohio's detailed buildings (see **Ohio's detailed buildings**): `node --max-old-space-size=16000 tools/ohio/exportOhioBuildingsOsm.mjs`, `python tools/ohio/fetchOverture.py` (~4 min), `python tools/ohio/buildOhioBuildingAttrs.py` (~15 min) into `mapohio/bld/`.
-- `node --max-old-space-size=12000 tools/ohio/buildOhioProps.mjs` (~3 min) bakes `mapohio/props/` (Ohio's street lamps, power lines, traffic signals; see **Ohio's lamps, power lines and signals**). Re-run after the building bake.
+- `node --max-old-space-size=12000 tools/ohio/buildOhioProps.mjs` (~3 min) bakes `mapohio/props/` (Ohio's street lamps, power lines, traffic signals, signs; and `mapohio/roads/`, the road net the statewide traffic drives; see **Ohio's lamps, power lines and signals**). Re-run after the building bake.
 - `node --max-old-space-size=10000 tools/ohio/buildOhioCover.mjs` (~6 min, downloads the Ohio CDL once) bakes `mapohio/cover/` (what grows where in Ohio: trees and the kind of grass; see **Ohio's trees and grass**). Re-run after the building bake.
 - `node tools/ohio/towns/newKnoxville.mjs` re-bakes New Knoxville (see **Modelled towns**): its looks, streets / sidewalks for traffic and people, water tower. Re-run after the Ohio map or building bakes.
 - The rest of Ohio in 3D (see **The rest of Ohio (3D)**): `node --max-old-space-size=20000 tools/ohio/extractOhio.mjs` (~10 min), then `node tools/ohio/bakeOhio.mjs` (~2 h, resumable; log `.cache/ohio/bake.log`), into `mapohio/` with Toledo's parts. Restart the server after (it pre-bakes the parts' bins in the background).
@@ -39,6 +40,7 @@ Kaj's personal website (GitHub Pages style static pages: `index.html`, `music.ht
 - `npm run build:nav`: re-bakes `js/game/data/cityNav.json` (road graph, sidewalks, furniture, hangouts, typed building doors, parking stalls, drive-through lanes) from the OSM extract via `tools/buildCityNav.mjs` (needs a big heap; script sets 8GB). `tools/buildStreetSigns.mjs` similarly produces `streetSigns.json`, and `tools/buildStreetLamps.mjs` produces `streetLamps.json` (OSM2World lamps already in /mapfinal + new lamps along every lit street). `node tools/buildPowerLines.mjs` produces `powerLines.json` (every OSM power pole and the minor_line / line spans between them).
 - Unit tests (Node built-in runner, ESM): `node --test test/unit/` or a single file `node --test test/unit/vehicle.test.js`.
 - E2E tests drive headless Edge/Chrome over raw CDP (no Selenium): `node test/run-all-tests.js [--suite=functional|benchmark] [--mock] [--browser=edge|chrome] [--target=<page>] [--frames=N] [--verbose]`. `--mock` runs against `test/mock-game.html`; `BROWSER_PATH` overrides the browser binary. Individual suites: `node test/e2e-functional.test.js`, `node test/e2e-benchmark.test.js`. See `TEST_INFRA.md` for the harness details.
+- `node tools/driveBench.js [--seconds=90] [--alloc] [--save-profile]` drives a car round town on High (headless, real GPU, own server on :3123) and reports frame times, hitches and the functions behind them (see **Drive benchmark** in docs/FEATURES.md).
 - There is no lint step or bundler in use (`vite.config.js` is vestigial; `server.js` serves the repo root statically).
 
 ## Architecture
@@ -75,18 +77,18 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Districts**, **District streaming**: districts.js, districtStreaming.js, pedestrianScenes.js, parkedCars.js, airTraffic.js; `__DISTRICTS__` (also the free camera `view`).
 - **Drugs**: drugs.js, drugModels.js, drugFx.js, dmtHyperspace.js, dmtSound.js, salvia/; `__DRUGS__`; tools/drugPreview.html, tools/dmtPreview.html; tests drugs, dmtSound.
 - **Mermaid World**: mermaid/ (LSD trip); tools/mermaidPreview.html, mermaidGallery.html; test mermaid.
-- **Aircraft**: aircraft.js, plane.js, rotorcraft.js; tools/aircraftPreview.html.
+- **Aircraft** (and **Armed aircraft**): aircraft.js, plane.js, rotorcraft.js, airWeapons.js; `__AIR__`, `__AIRWEAPONS__`; tools/aircraftPreview.html; test airWeapons.
 - **Real buildings**: realBuildings.js, signLogos.js, data/buildings.json, data/buildingLooks.json (+ tools/add*Looks.mjs); `__RB__`; test realBuildings. **Hand-built buildings**: buildingModels.js.
 - **Fist fights**: brawl.js (+ pedestrians.js downed / held); `__BRAWL__`; tests brawl, brawlPeds.
 - **Carjacks, gore, crashes**: game.html, seatbelt.js; `__CARJACK__`, `__GORE__`, `__EJECT__`.
 - **Psychic powers**: psychic.js; `__PSY__`; test psychic.
-- **Dropped things**: propPhysics.js; `__ITEMS__`.
+- **Dropped things**: propPhysics.js; `__ITEMS__`. **Loose things** (things lying about people own): looseThings.js, looseFoods.js, interiorFurnish.js `it.top`; `__THINGS__`; test looseThings.
 - **Gun handling**, **Gun models and effects**, **Gun attachments**: gunMotion.js, guns.js, gunFx.js, gunMods.js; `__GUNS__`, `__GUNFX__`; tools/gunPreview.html; tests gunMotion, gunMods.
 - **First-person arms**: vmArms.js, handEditor.js / handEditorUI.js (F8 hand editor); tools/armPreview.html.
 - **Phones and tablets**: game.html MOBILE CONTROLS.
 - **Walking**: footMotion.js, bodySounds.js; `__BODY__`; test footMotion.
 - **Snag**: snag.js; `__SNAG__`; test snag.
-- **Walmart**: walmart/ (catalog, layout, build, light, lot, carts, people, doors, radio, checkout, services, fresh, guns, subway); `__WALMART__`, `__SUBWAY__`; tests walmart*.
+- **Walmart**: walmart/ (catalog, layout, build, light, lot, carts, people, talk, doors, radio, checkout, services, fresh, guns, subway); `__WALMART__`, `__SUBWAY__`; tests walmart*.
 - **DoorDash**: dasher.js; `__DASH__`; test dasher.
 - **The Camera app**, **Setting the phone down to film**: game.html CAMERA APP / VLOG, vlogRecorder.js, vlogger.js, vlogLines.js, vlogTalk.js; `__CAMERA__`, `__VLOG__`, `__PHONESET__`; test vlogger.
 - **The shovel**: shovel.js; `__SHOVEL__`; test shovel.
@@ -98,36 +100,38 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **The spawn house's inside**: brookwoodHouse.js; `__HOUSE__`; test brookwoodHouse.
 - **Every other building's inside**, **Imogen's apartment**, **Doors and other people's homes**: interiorPlan.js, interiorFurnish.js, interiors.js, imogenApartment.js, doors.js, houseVisit.js, lockpick.js; `__INTERIORS__`, `__DOORS__`; tests interiorPlan, doors.
 - **Car doors and trunks**: carDoors.js, carTrunk.js; test carDoors.
-- **People's talk and voices**, **People noticing things**, **Little reactions**, **Things people do together**, **How people move**, **Activities**, **Chatter** (and **Fists meet guns**): npcSmallTalk.js, npcTalk.js, npcVoice.js, npcLife.js, npcLines.js, npcNotices.js, npcActs.js, pedestrians.js, pedestrianScenes.js; `__VOICES__`, `__LIFE__`; tests npcVoice, npcLife, npcActs.
+- **Street talk** (hold right click, E greet / F anger; drivers too, and in a car F flips them off): streetTalk.js, game.html STREET TALK, pedestrians.js `ai.inFace` / `driverOut` 'angry', carInterior.js `flip`; `__STREETTALK__`; test streetTalk.
+- **People's talk and voices**, **People noticing things**, **Little reactions**, **Things people do together**, **How people move**, **Activities**, **Chatter** (and **Fists meet guns**): npcSmallTalk.js, npcTalk.js, npcVoice.js, tts.js (Kitten + Kokoro voices; server: kokoroTts.js, kokoroWorker.mjs, `/api/tts`; tools/bakeVoices.mjs; test tts), npcLife.js, npcLines.js, npcNotices.js, npcActs.js, pedestrians.js, pedestrianScenes.js; `__VOICES__`, `__LIFE__`; tests npcVoice, npcLife, npcActs.
 - **Road markings**, **Kerbs and sidewalks**, **License plates**: roadMarkings.js (+ OhioRoadMarkings, tools/roadMarkingsCore.mjs, tools/ohio/buildOhioRoadMarkings.mjs; `__OHIOMARKS__`), ohioChunks.js, sidewalks.js (+ OhioSidewalks, tools/sidewalkLines.mjs, tools/ohio/buildOhioSidewalks.mjs; `__OHIOSIDEWALKS__`), licensePlates.js; `__ROADMARKS__`, `__SIDEWALKS__`, `__SIGNS__`.
 - **Poles you can hit**: poles.js, knockSigns.js, powerLines.js, streetLamps; `__POWER__`; test poles.
-- **Shot drivers**, **Shot-up cars**, **Car crashes**, **Punching cars**: carCrash.js, game.html; `__CRASH__`, `__CARFIRE__`.
+- **Shot drivers**, **Shot-up cars** (and what a bullet breaks), **Car crashes**, **Punching cars**: carCrash.js, carHits.js, carSim.js (`shot` / `leak` / `puncture` / `settle`), game.html `shootCarPart`; `__CRASH__`, `__CARFIRE__`, `__CARHITS__`; test carHits.
 - **Blood pools**: game.html `createBloodPool`.
 - **Driver's seat feel**, **Radio hotkeys, key and handbrake**: camera.js, carInterior.js, steeringHands.js, beatTracker.js; `__RADIO__`; tests steeringHands, beatTracker, rimTapping.
 - **The car radio (real Ohio stations)**: radioTuner.js, data/radioStations.json (tools/buildRadioStations.mjs), server.js `/api/radio/:id` + `/api/radio-now`; `__RADIO__` (`stats()`, `tune()`, `source()`); test radioTuner.
 - **Water**, **Fishing**: water.js, ohioWater.js (+ tools/ohio/buildOhioWater.mjs, mapohio/water/; `__OHIOWATER__`; test ohioWater), fishing.js, fishFight.js, fishingUI.js, fishSpecies.js; `__WATER__`, `__FISHING__`; tools/fishingPreview.html; tests fishFight, fishSpecies.
 - **The flying car**: flyingCar.js; `__FLYCAR__`; test flyingCar.
 - **Imogen**: imogen.js, imogenIntros.js, imogenComet.js, imogenFishing.js, imogenSwarm.js; `__IMOGEN__`.
-- **Graded roads (Ohio)**, **Guard rails on ramps**: tools/ohio/gradeRoads.mjs, guardrails.js (+ tools/ohio/buildGuardrails.mjs); `__GUARDRAILS__`; test guardrails.
-- **Highway traffic**: highwayTraffic.js (+ tools/ohio/buildHighways.mjs, mapohio/highways.json); `__HIGHWAY__`; test highwayTraffic.
+- **Graded roads (Ohio)** (and road surfaces: terrain.js `roadDeckAt` / `drawnAt`), **Guard rails on ramps**: tools/ohio/gradeRoads.mjs, terrain.js, mapPartParse.js, mapStream.js `_buildGround`, guardrails.js (+ tools/ohio/buildGuardrails.mjs); `__GUARDRAILS__`; test guardrails.
+- **Highway traffic** (and town traffic statewide): highwayTraffic.js (+ tools/ohio/buildHighways.mjs, mapohio/highways.json; mapohio/roads/ from tools/ohio/buildOhioProps.mjs); `__HIGHWAY__`; test highwayTraffic.
 - **Ambulances**: ambulance.js; `__AMBULANCE__`; test ambulance. **Traffic jams**: traffic.js; test trafficCleanup.
 - **Police**: police.js; `__POLICE__`; tests policeWaves, policeAndTireSmoke.
 - **Horns**, **Traffic engine sound**: horn.js, trafficAudio.js; `__TRAFFIC_AUDIO__`.
 - **Trains**: train.js; `__TRAINS__`. **Downtown cruiser**: downtownCruiser.js; `__CRUISER__`.
 - **Drive-throughs**, **Drive-thrus you use**: parkedCars.js, driveThru.js, driveThruMenu.js; `__DRIVETHRU__`; test driveThru.
-- **Speed blur**, **Post-processing and render cost (High)**, **Headlights**: speedBlur.js, postFx.js, headlights.js; `__POST__`, `__GFX__`.
+- **Speed blur**, **Post-processing and render cost (High)**, **Headlights**, **Drive benchmark**: speedBlur.js, postFx.js, headlights.js, tools/driveBench.js; `__POST__`, `__GFX__`.
 - **Sound effects bus**: soundFx.js.
 - **Gas stations**: gasStations.js; `__GAS__`; test gasStations.
 - **Map**, **Map data**, **Road widths (US)**, **Map loading**, **Terrain and bridges**: tools/usRoadWidths.mjs, tools/exportBg.mjs, cityMap.js, ohioMap.js (+ tools/buildOhioMap.mjs, tools/ohioMapPreview.html, test ohioMap), mapLoader.js, mapPartWorker.js, mapPartParse.js, terrain.js, bridges.js; `__TERRAIN__`, `__BRIDGES__`; tests mapPartParse, terrain, mapDrape.
 - **Far from the origin**: renderAnchor.js, spatialGrid.js (sparse), terrain.js tiles (+ tools/buildOhioTerrain.mjs, terrain/ohio/); `__ANCHOR__`; tests renderAnchor, terrainTiles, spatialGrid.
 - **The rest of Ohio (3D)**: tools/ohio/ (extractOhio, bakeOhio), mapohio/ (index in blocks); `__MAPSTREAM__`.
-- **Ohio's lamps, power lines and signals**: ohioProps.js, ohioSignals.js, streetLamps.js / powerLines.js `setData`, tools/ohio/buildOhioProps.mjs, mapohio/props/; `__OHIOPROPS__`; test ohioProps.
+- **Ohio's lamps, power lines and signals** (and stop / yield / speed / street name signs): ohioProps.js, ohioSignals.js, ohioSigns.js, streetLamps.js / powerLines.js `setData`, tools/ohio/buildOhioProps.mjs, tools/ohio/signRules.mjs, tools/signNames.mjs, mapohio/props/; `__OHIOPROPS__`; tests ohioProps, signRules.
 - **Ohio's trees and grass**: ohioNature.js, vegetation.js (`TreeSystem.setTrees`), grass.js (live tiles, `coverAt`), tools/ohio/buildOhioCover.mjs, tools/geotiff.mjs, mapohio/cover/; `__OHIONATURE__`, `__GRASS__`; test ohioNature.
 - **Modelled towns**: tools/ohio/towns/ (newKnoxville.mjs), tools/ohio/extractTown.mjs, js/game/data/towns/, townProps.js, cityNav.js `mergeNavData`, districts.js VILLAGE; `__TOWNPROPS__`; test townNav.
 - **Ohio's detailed buildings**: streamBuildings.js, realBuildings.js (SignAtlas / useSignAtlas), tools/ohio/ (exportOhioBuildingsOsm, fetchOverture.py, buildOhioBuildingAttrs.py), mapohio/bld/; `__STREAMBLD__`; test streamBuildings.
 - **Toledo**: mapStream.js, tools/toledo/ (extract, export, buildToledoParts), mapohio/; `__MAPSTREAM__`; test spatialGrid.
 - **Shared world (multiplayer)**, **Servers**, **Serving over the internet**: multiplayerServer.js (protocol at its top), netWorld.js, multiplayer.js, server.js; `__NET__`; tests sharedWorldServer, netWorld.
-- **Admin console and weather**: adminConsole.js, localConsole.js, weather.js; `__WEATHER__`; tests adminConsole, localConsole.
+- **Admin console and weather**, **The weather by itself (forecast)**, **The Weather app**: adminConsole.js, localConsole.js, weather.js, forecast.js (also run by multiplayerServer.js), game.html `updateForecastWeather` / `drawWeatherApp`; `__WEATHER__`; tests adminConsole, localConsole, forecast.
+- **Sky and clouds**: environment.js (`createSkyMaterial`, `createSkyClouds`), dayNight.js.
 - Car physics and traffic AI (in the **No build step** paragraph of FEATURES.md): vehicle.js, carHandling.js, carModels.js, carInterior.js, instancedFleet.js, traffic.js, trafficNet.js, roadNetwork.js.
 
 ## Repo notes

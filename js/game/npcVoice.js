@@ -1,17 +1,23 @@
 /**
  * js/game/npcVoice.js
  *
- * People's lines read out loud. Everyone has their own voice for good: one of the English voices this browser has (Edge has
- * dozens, Chrome and Windows a handful) picked by their seed and their sex, with its own pitch and pace, so a few voices
- * still make a crowd. With no voices at all (some phones, Linux) the server's /api/npc-voice reads it instead, in one of
- * several accents, pitched per person by playback rate. No DOM but what's passed in; test/unit/npcVoice.test.js.
+ * People's lines read out loud. Everyone has their own voice for good. Where the server makes voices (tts.js KOKORO: Kokoro,
+ * server.js /api/tts) it's one of Kokoro's, played through the game's audio from where they're standing (`update(ear)`
+ * pans it and fades it with distance), so the drug effects, the mute and a vlog's recording all have it. Otherwise (a
+ * static host, Chinese Mode, the server failing a line) the old way: one of the English voices this browser has, picked by
+ * their seed and their sex, with its own pitch and pace; with no voices at all, the server's /api/npc-voice. No DOM but
+ * what's passed in; test/unit/npcVoice.test.js.
  */
 import { maleVoiceUrl, MALE_VOICE } from './phoneCall.js';
+import { KOKORO, TtsLine, ttsVoiceFor, roleVoice, KITTEN_VOICES } from './tts.js';
 
 export const VOICE_CFG = Object.freeze({
     PITCH: [0.72, 1.32],
     RATE: [0.9, 1.14],
     MAX_LINE: 14000,
+    KOKORO_GAIN: 1.35,       // (Kokoro's lines are quieter than the browser's voices were)
+    AT_ONCE: 4,              // most Kokoro lines heard at once (the oldest is cut for a new one)
+    REMARKS_WITH: 2,         // a passing remark is dropped once this many are already talking
     ACCENTS: ['en', 'en-GB', 'en-AU', 'en-IN', 'en-CA', 'en-ZA'],
     STORAGE: 'kajsim.npcVoices'
 });
@@ -67,8 +73,12 @@ export function speakable(text) {
 }
 
 export class NpcVoices {
-    /** @param {Object} o { synth, Utterance, AudioCtor, storage, quiet() (say nothing now), now() } */
+    /** @param {Object} o { synth, Utterance, AudioCtor, storage, quiet() (say nothing now), now(), ctx() (the game's AudioContext: Kokoro's voices go into it) } */
     constructor(o = {}) {
+        this.ctxFn = o.ctx || null;
+        this.kokoro = o.kokoro || KOKORO;
+        this.lines = [];           // (the Kokoro lines being said, several at once: L.who, L.priority, L.at)
+        this.ear = null;
         this.synth = o.synth !== undefined ? o.synth : (typeof speechSynthesis !== 'undefined' ? speechSynthesis : null);
         this.Utterance = o.Utterance || (typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : null);
         this.AudioCtor = o.AudioCtor !== undefined ? o.AudioCtor : (typeof Audio !== 'undefined' ? Audio : null);
@@ -96,37 +106,150 @@ export class NpcVoices {
         if (!on) this.stop();
     }
 
-    get speaking() {
-        // (a line runs 14 s at most: a clip that never loaded or speech that never reports its end mustn't silence everyone after it)
+    /** The Kokoro lines still being said (a line runs 14 s at most: one that never loads mustn't hang about). */
+    _live() {
+        const t = this.now();
+        this.lines = this.lines.filter((L) => {
+            if (L.speaking && t - L.at <= VOICE_CFG.MAX_LINE) return true;
+            L.stop();
+            return false;
+        });
+        return this.lines;
+    }
+
+    /** The old voices (browser speech / a server clip): one at a time. */
+    get _classicSpeaking() {
         if (this.now() - this.sayAt > VOICE_CFG.MAX_LINE) return false;
         if (this.audio && !this.audio.ended && !this.audio.paused && !this.audio.error) return true;
         return !!(this.synth && (this.synth.speaking || this.synth.pending));
     }
 
-    /** Stops `who` mid-word if it's their line being said. @returns {boolean} whether it was */
+    /** Anyone talking. */
+    get speaking() { return this._live().length > 0 || this._classicSpeaking; }
+
+    /** How many are talking at once. */
+    get playing() { return this._live().length + (this._classicSpeaking ? 1 : 0); }
+
+    /** Whether `who` is still saying something. */
+    speakingAs(who) {
+        return !!who && (this._live().some((L) => L.who === who) || (this.who === who && this._classicSpeaking));
+    }
+
+    /** Stops `who` mid-word if they're saying something. @returns {boolean} whether they were */
     cut(who) {
-        if (!who || this.who !== who || !this.speaking) return false;
-        this.stop();
-        return true;
+        if (!who) return false;
+        let was = false;
+        for (const L of this._live()) if (L.who === who) { L.stop(); was = true; }
+        if (was) this.lines = this.lines.filter((L) => L.who !== who);
+        if (this.who === who && this._classicSpeaking) { this._stopClassic(); was = true; }
+        return was;
     }
 
     stop() {
+        for (const L of this.lines) L.stop();
+        this.lines = [];
+        this._stopClassic();
+    }
+
+    _stopClassic() {
         this.who = null;
         if (this.synth && this.synth.cancel) this.synth.cancel();
         if (this.audio) { try { this.audio.pause(); } catch (e) { /* */ } this.audio = null; }
     }
 
     /**
-     * Says it. @param {Object} o { seed, female, volume, priority, who (whoever cut(who) should stop) }: a line that's priority (someone talking to you) cuts off
-     * whoever was speaking; one that isn't (a passing remark) is dropped if someone is.
+     * Says it. @param {Object} o { seed, female, volume, priority, who (whoever cut(who) should stop), pos (where they are, a
+     * live {x, z}: heard from there) }. Kokoro's voices talk over each other (up to AT_ONCE; a passing remark only while
+     * fewer than REMARKS_WITH are talking); the old voices are one at a time: priority (someone talking to you) cuts off
+     * whoever was speaking, a passing remark is dropped. Someone's new line always cuts off their own last one.
+     * `text` can be a few lines one after the other (a cut-in, then what they meant to say): each is fetched as baked.
      * @returns {boolean} whether it's being said
      */
     say(text, o = {}) {
-        const line = speakable(VOICE_LANG.transform ? VOICE_LANG.transform(String(text || '')) : text);
+        const parts = (Array.isArray(text) ? text : [text]).map((t) => speakable(VOICE_LANG.transform ? VOICE_LANG.transform(String(t || '')) : t)).filter(Boolean);
+        const line = parts.join(' ');
         if (!this.enabled || !line || this.quiet()) return false;
-        if (this.speaking) { if (!o.priority) return false; this.stop(); }
         if (this.synth && this.sorted.all.length === 0) this._load();
         const seed = o.seed || 1, vol = Math.max(0, Math.min(1, (o.volume === undefined ? 1 : o.volume) * this.volume));
+        if (!VOICE_LANG.lang && this.kokoro.ok) {
+            const live = this._live();
+            if (!o.priority && live.length >= VOICE_CFG.REMARKS_WITH && !live.some((L) => L.who === o.who && o.who)) return false;
+            if (o.who) this.cut(o.who);
+            // (too many at once: the oldest remark goes first, else the oldest line)
+            while (this.lines.length >= VOICE_CFG.AT_ONCE) {
+                const old = this.lines.find((L) => !L.priority) || this.lines[0];
+                old.stop();
+                this.lines.splice(this.lines.indexOf(old), 1);
+            }
+            if (this._kokoro(line, o, seed, vol, parts)) return true;
+        }
+        if (this._classicSpeaking) { if (!o.priority) return false; this._stopClassic(); }
+        return this._classic(line, o, seed, vol);
+    }
+
+    /** Kokoro's voice for it, into the game's audio. False if it can't be (no running AudioContext yet). */
+    _kokoro(line, o, seed, vol, parts = [line]) {
+        const ctx = this.ctxFn && this.ctxFn();
+        if (!ctx || ctx.state !== 'running' || typeof fetch === 'undefined') return false;
+        // (the phone and the radio: made up on the spot, so the operator's voice or a quick Kitten one, roleVoice)
+        let V = o.role ? roleVoice(o.role === 'dispatch' ? 'op' : o.role, seed, !!o.female) : ttsVoiceFor(seed, !!o.female);
+        // (two sides of one conversation, the 911 operator and the caller, never the same voice)
+        if (o.role) {
+            this.roleKokoro = this.roleKokoro || {};
+            const clash = Object.keys(this.roleKokoro).some((r) => r !== o.role && this.roleKokoro[r] === V.voice);
+            if (clash) {
+                const list = o.female ? KITTEN_VOICES.f : KITTEN_VOICES.m;
+                V = Object.assign({}, V, { voice: list[(list.indexOf(V.voice) + 1) % list.length] });
+            }
+            this.roleKokoro[o.role] = V.voice;
+        }
+        this.last = { text: line, voice: V.voice, pitch: V.detune, rate: V.speed, engine: 'kokoro' };
+        this.spoken++;
+        const at = this.now();
+        const L = new TtsLine(ctx, parts, V, {
+            volume: vol * VOICE_CFG.KOKORO_GAIN,
+            priority: !!o.priority,
+            // (a passing remark that took too long to make is dropped: they've moved on)
+            maxWait: o.priority ? 0 : 2.5,
+            onFail: (e) => {
+                if (e && e.name === 'AbortError') return;
+                // (no model on this server: the old voices from now on; just this line failing: the old voice for it)
+                if (!e || !e.status || e.status === 501 || e.status === 404) this.kokoro.ok = false;
+                const i = this.lines.indexOf(L);
+                if (i < 0) return;
+                this.lines.splice(i, 1);
+                if (o.priority || this.now() - at < 2500) this._classic(line, o, seed, vol);
+            }
+        });
+        L.pos = o.pos || null;
+        L.base = vol * VOICE_CFG.KOKORO_GAIN;
+        L.d0 = null;
+        L.who = o.who || null;
+        L.priority = !!o.priority;
+        L.at = at;
+        this.lines.push(L);
+        this._place(L);
+        return true;
+    }
+
+    /** Where you're hearing from: { x, z, rx, rz } (rx, rz: your right). Each frame; the line being said follows its speaker. */
+    update(ear) {
+        this.ear = ear;
+        for (const L of this.lines) if (L.active && L.pos) this._place(L);
+    }
+
+    _place(L) {
+        const e = this.ear, p = L.pos;
+        if (!e || !p) return;
+        const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
+        if (L.d0 === null) L.d0 = d;
+        // (to one side as they are, never all the way; louder as you get closer than when they started, fainter as you leave)
+        const pan = d > 0.6 ? ((dx * e.rx + dz * e.rz) / d) * 0.7 : 0;
+        L.place(pan, L.base * Math.max(0.12, Math.min(1.6, (L.d0 + 3) / (d + 3))));
+    }
+
+    /** The old voices: the browser's own, else the server's Google / system voice. */
+    _classic(line, o, seed, vol) {
         let V = voiceFor(seed, !!o.female, this.sorted, !!o.strict);
         if (VOICE_LANG.lang) {
             // the browser's voices in that language (each person still their own pitch and pace), else the server's

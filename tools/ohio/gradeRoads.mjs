@@ -14,6 +14,8 @@
  * Reads the raw tiles / terrain.bin from a backup it makes the first time (.cache/terrain-raw/), so it can be run again;
  * writes terrain/ohio/<tx>_<tz>.bin and the base level of js/game/data/terrain.bin outside Bowling Green's box
  * (coarseBox: BG's own ground is left exactly as it is). After it: clear .cache/mapohio-bin* and restart the server.
+ * Motorways, trunks and their ramps also get their profile written into the header (`roadDecks`): terrain.js gives
+ * them their own smooth surface (roadDeckAt / surfaceAt) and mapPartParse.js lays the road on it.
  *
  *   node --max-old-space-size=16000 tools/ohio/gradeRoads.mjs [--near=x,z,r]   (--near: only the tiles round there)
  */
@@ -33,6 +35,10 @@ const RAW = path.join(ROOT, '.cache/terrain-raw');
 const OHIO_BOX = { minLat: 38.33, maxLat: 42.33, minLon: -84.9, maxLon: -80.45 };
 const MAP_OFFSET = { x: -2324.73, z: -748.02 };
 const STEP = 6;                 // m between profile samples
+// Roads that get their own smooth surface (terrain.js roadDeckAt): the 16 m grid can't draw a ramp a few metres wide
+// climbing beside the motorway (the ground between them is a slope the grid samples either side of), so the road itself
+// follows its profile and the ground meets it at the edges (mapPartParse.js)
+const DECK_CLASSES = new Set(['motorway', 'trunk', 'motorway_link', 'trunk_link', 'primary_link']);
 const FULL = 7, FADE = 22;      // m past the road's edge: fully graded, faded out by
 // smoothing length (m) and weight where roads meet, by class
 const CLASS = {
@@ -183,7 +189,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         if (nearBox && (x1 < nearBox[0] || x0 > nearBox[2] || z1 < nearBox[1] || z0 > nearBox[3])) continue;
         const half = (parseFloat(t.width) || usRoadWidth(t) || 7) / 2;
         const [len, wt] = CLASS[t.highway];
-        ways.push({ pts, half, len, wt, box: [x0 - half - FADE, z0 - half - FADE, x1 + half + FADE, z1 + half + FADE], prof: null });
+        ways.push({ id: ways.length, deck: DECK_CLASSES.has(t.highway), pts, half, len, wt, box: [x0 - half - FADE, z0 - half - FADE, x1 + half + FADE, z1 + half + FADE], prof: null });
     }
     roads.length = 0; pos.clear();
     log(ways.length, 'roads to grade');
@@ -252,6 +258,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         });
         return { head, out };
     };
+    /** The road surfaces over the box (x0, z0, x1, z1): { i, w (half width, dm), p ([x, z] dm along it), h (game y, cm) }. */
+    const decksIn = (x0, z0, x1, z1) => {
+        const out = [];
+        for (const w of ways) {
+            if (!w.deck) continue;
+            const b = w.box;
+            if (b[2] < x0 || b[0] > x1 || b[3] < z0 || b[1] > z1) continue;
+            const P = profileOf(w), p = [], h = [];
+            for (let i = 0; i < P.xs.length; i++) { p.push(Math.round(P.xs[i] * 10), Math.round(P.zs[i] * 10)); h.push(Math.round(P.h[i] * 100)); }
+            out.push({ i: w.id, w: Math.round(w.half * 10), p, h });
+        }
+        return out;
+    };
     const write = (file, head, levels) => {
         const { levels: _drop, ...meta } = head;
         const b = head.base - head.datum;
@@ -270,6 +289,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         const { head, out } = toLevels(new Uint8Array(fs.readFileSync(path.join(RAW, 'ohio', k + '.bin'))));
         let n = 0;
         for (const lv of out) n += grade(lv.L, lv.h, inBG);
+        { const [tx, tz] = k.split('_').map(Number), S = index.size; head.roadDecks = decksIn(tx * S, tz * S, (tx + 1) * S, (tz + 1) * S); }
         write(path.join(TILES, k + '.bin'), head, out);
         total += n;
         log(k, n, 'samples graded');
@@ -282,6 +302,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
         const lv = out[0];
         if (!nearBox || !(nearBox[2] < lv.L.x0 || nearBox[0] > lv.L.x0 + lv.L.nx * lv.L.cell || nearBox[3] < lv.L.z0 || nearBox[1] > lv.L.z0 + lv.L.nz * lv.L.cell)) {
             const n = grade(lv.L, lv.h, inBG);
+            // (BG's own roads stay on its 4 m ground: only the decks that reach outside its box)
+            head.roadDecks = decksIn(lv.L.x0, lv.L.z0, lv.L.x0 + lv.L.nx * lv.L.cell, lv.L.z0 + lv.L.nz * lv.L.cell)
+                .filter((d) => { for (let i = 0; i < d.p.length; i += 2) if (!inBG(d.p[i] / 10, d.p[i + 1] / 10)) return true; return false; });
             write(BASE, head, out);
             total += n;
             log('base level:', n, 'samples graded');

@@ -824,6 +824,7 @@ export class Interiors {
         }
         this.group.visible = true;
         this._populate(plan, base);
+        this._emitTops(plan, base, key);
         return A;
     }
 
@@ -856,6 +857,7 @@ export class Interiors {
         A.unit = { portal: o, plan, key, state };
         this._addPlan(plan, A.base, null, (L) => { const d = new SwingDoor({ ...L, onEvent: this._evDoor }); d.col = '#c6c0b5'; return d; });
         this._populate(plan, A.base);
+        this._emitTops(plan, A.base, key);
         return A.unit;
     }
 
@@ -863,6 +865,7 @@ export class Interiors {
         const A = this.active, U = A.unit;
         if (!U) return;
         this._dropPeople(U.plan);
+        if (this.hooks.topsGone) this.hooks.topsGone(U.plan);
         const g = U.plan._group;
         this.group.remove(g);
         g.traverse((m) => { if (m.isMesh) m.geometry.dispose(); });
@@ -987,6 +990,7 @@ export class Interiors {
         if (this.talk) this._closeTalk(false);
         this.knocking = null;
         this._dropPeople();
+        if (this.hooks.topsGone) this.hooks.topsGone(null);
         this._clearMeshes();
         if (this.active) {
             setShellCut(null);
@@ -1063,6 +1067,16 @@ export class Interiors {
             normal: new THREE.Vector3(f.ux * n[0] + f.vx * n[2], n[1], f.uz * n[0] + f.vz * n[2]),
             object: this.group
         };
+    }
+
+    /** What the furniture's tops are (desks, tables, counters...) for looseThings.js to put things on: hooks.tops(list, plan, key). */
+    _emitTops(plan, base, key) {
+        if (!this.hooks.tops || !plan.tops || !plan.tops.length) return;
+        const f = plan.frame;
+        this.hooks.tops(plan.tops.map((t, i) => ({
+            kind: t.kind, y: base + t.y, w: t.u1 - t.u0, d: t.v1 - t.v0, g: t.g, i,
+            at: (fu, fv) => toWorld(f, t.u0 + (t.u1 - t.u0) * fu, t.v0 + (t.v1 - t.v0) * fv)
+        })), plan, key);
     }
 
     // ---- people

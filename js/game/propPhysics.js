@@ -39,17 +39,27 @@ export class PropPhysics {
         this.bodies = [];
     }
 
-    /** Sets `object` (already placed) moving. `half` = half extents of its box in its own axes. */
-    add(object, half, vel = null, spin = null) {
+    /**
+     * Sets `object` (already placed) moving. `half` = half extents of its box in its own axes.
+     * opts: { sphere: radius (a ball: one contact under its centre, so it rolls), bounce, friction (instead of
+     * PROP_CONFIG's), asleep (lying still until something wakes it) }. A body's `hit` is the hardest impact speed
+     * (m/s, into a surface) since the caller last cleared it.
+     */
+    add(object, half, vel = null, spin = null, opts = {}) {
+        const r = opts.sphere || 0;
         const b = {
             object,
             half: half.clone(),
-            reach: half.length(),
-            invI: 4.5 / Math.max(half.lengthSq(), 1e-4),   // unit mass, a box's mean moment of inertia
+            sphere: r,
+            reach: r || half.length(),
+            invI: r ? 2.5 / (r * r) : 4.5 / Math.max(half.lengthSq(), 1e-4),   // unit mass: a solid ball's, a box's mean moment of inertia
+            bounce: opts.bounce ?? PROP_CONFIG.BOUNCE,
+            friction: opts.friction ?? PROP_CONFIG.FRICTION,
             vel: vel ? vel.clone() : new THREE.Vector3(),
             spin: spin ? spin.clone() : new THREE.Vector3(),
             rest: 0,
-            asleep: false
+            hit: 0,
+            asleep: !!opts.asleep
         };
         // Never start under the floor (it would fall forever)
         const p = object.position;
@@ -62,6 +72,14 @@ export class PropPhysics {
     remove(b) {
         const i = this.bodies.indexOf(b);
         if (i >= 0) this.bodies.splice(i, 1);
+    }
+
+    /** Sets a body moving again (a push, a kick). */
+    wake(b, vel = null, spin = null) {
+        b.asleep = false;
+        b.rest = 0;
+        if (vel) b.vel.copy(vel);
+        if (spin) b.spin.copy(spin);
     }
 
     step(dt) {
@@ -83,7 +101,10 @@ export class PropPhysics {
             const hit = this.raycast(p, _dir.copy(v).divideScalar(speed), speed * h + b.reach);
             if (hit && !hit.ground && hit.normal.y < 0.7) {
                 const vn = v.dot(hit.normal);
-                if (vn < 0) v.addScaledVector(hit.normal, -(1 + C.BOUNCE) * vn);
+                if (vn < 0) {
+                    if (-vn > b.hit) b.hit = -vn;
+                    v.addScaledVector(hit.normal, -(1 + b.bounce) * vn);
+                }
             }
         }
 
@@ -106,7 +127,13 @@ export class PropPhysics {
         // Corner contacts against that plane: impulses at each corner push it out and spin it over
         // (a few passes, so a face lying on the ground settles instead of rocking corner to corner)
         let depthMax = 0, nc = 0;
-        for (let i = 0; i < 8; i++) {
+        if (b.sphere) {
+            // a ball touches at one point, straight down the normal from its centre
+            const r = _corners[0];
+            r.copy(_n).multiplyScalar(-b.sphere);
+            const depth = _vc.copy(_p0).sub(p).sub(r).dot(_n);
+            if (depth > 0) { depthMax = depth; nc = 1; }
+        } else for (let i = 0; i < 8; i++) {
             const r = _corners[nc];
             r.set(i & 1 ? b.half.x : -b.half.x, i & 2 ? b.half.y : -b.half.y, i & 4 ? b.half.z : -b.half.z).applyQuaternion(q);
             const depth = _vc.copy(_p0).sub(p).sub(r).dot(_n);
@@ -119,8 +146,9 @@ export class PropPhysics {
             _vc.crossVectors(w, _r).add(v);
             const vn = _vc.dot(_n);
             if (vn >= 0) continue;
+            if (-vn > b.hit) b.hit = -vn;
             _rn.crossVectors(_r, _n);
-            const j = -(1 + (vn < -1.5 ? C.BOUNCE : 0)) * vn / (1 + b.invI * _rn.lengthSq());
+            const j = -(1 + (vn < -1.5 ? b.bounce : 0)) * vn / (1 + b.invI * _rn.lengthSq());
             v.addScaledVector(_n, j);
             w.addScaledVector(_rn, j * b.invI);
             // Friction against the sliding / rolling of that corner
@@ -130,7 +158,7 @@ export class PropPhysics {
             if (vt < 1e-5) continue;
             _t.copy(_vc).divideScalar(vt);
             _rt.crossVectors(_r, _t);
-            const jt = Math.min(C.FRICTION * j, vt / (1 + b.invI * _rt.lengthSq()));
+            const jt = Math.min(b.friction * j, vt / (1 + b.invI * _rt.lengthSq()));
             v.addScaledVector(_t, -jt);
             w.addScaledVector(_rt, -jt * b.invI);
         }

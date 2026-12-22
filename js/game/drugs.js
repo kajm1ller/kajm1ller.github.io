@@ -24,6 +24,7 @@ import { WM_FOODS } from './walmart/walmartCatalog.js';
 import { SUBWAY_FOODS } from './walmart/subwayMenu.js';
 import { RX_FOODS } from './walmart/pharmacyRx.js';
 import { FRESH_FOODS } from './walmart/freshFoods.js';
+import { LOOSE_FOODS } from './looseFoods.js';
 import { buildDrugModel, stripForWorld, restPose, DrugUse, idleDrugViewmodel } from './drugModels.js';
 
 // ================================================================================================
@@ -196,6 +197,8 @@ export const DRUGS = {
     ...SUBWAY_FOODS,
     ...RX_FOODS,
     ...FRESH_FOODS,
+    // food and drink left about the world, and in people's hands (looseFoods.js, placed by looseThings.js)
+    ...LOOSE_FOODS,
     // Galaxy gas: flavoured nitrous in a big canister, breathed straight from its nozzle. A floaty, dissociated rush:
     // sound goes far away and wah-wahs, tunnel vision, a slow spin, and it's over in 5 seconds
     ...Object.fromEntries([

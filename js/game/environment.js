@@ -55,7 +55,9 @@ export function createSkyMaterial(sunDirection) {
             uStars: { value: 0 },
             uMoon: { value: 0 },
             uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
-            uTime: { value: 0 }
+            uTime: { value: 0 },
+            // 0..1 how much the sun is setting / rising (dayNight.js): the warm band towards it, the pink belt opposite
+            uGolden: { value: 0 }
         },
         vertexShader: `
             varying vec3 vWorldDir;
@@ -80,6 +82,7 @@ export function createSkyMaterial(sunDirection) {
             uniform float uMoon;
             uniform vec3 uMoonDir;
             uniform float uTime;
+            uniform float uGolden;
             varying vec3 vWorldDir;
             float hash13(vec3 p) {
                 p = fract(p * 0.1031);
@@ -104,8 +107,23 @@ export function createSkyMaterial(sunDirection) {
                 // Into the fog at the horizon: the ground past the fog is drawn in its colour, so without this a pale
                 // band with a hard top edge showed between the fogged ground and the sky (badly so from up high)
                 skyCol = mix(skyCol, uFogColor, uFogBlend * (y > 0.0 ? exp(-y * 26.0) : 1.0));
-                // Mie forward scattering: warm glow around the sun, strongest near the horizon
-                float mie = pow(sunDot, 10.0) * 0.28 + pow(sunDot, 90.0) * 0.55;
+                // Sunset / sunrise: the horizon burns orange towards the sun and fades to gold and then rose round the
+                // sky, the zenith deepens, and opposite the sun a pink band (the Belt of Venus) sits over the
+                // horizon's blue-grey shadow of the earth
+                if (uGolden > 0.001) {
+                    vec2 hd = normalize(dir.xz + vec2(1e-5)), sd = normalize(sunDir.xz + vec2(1e-5));
+                    float az = dot(hd, sd) * 0.5 + 0.5;
+                    float yy = max(y, 0.0);
+                    float band = exp(-yy * 5.5);
+                    vec3 fire = mix(vec3(0.95, 0.32, 0.22), vec3(1.0, 0.55, 0.16), az);
+                    skyCol += uGolden * band * fire * (0.12 + 0.95 * pow(az, 3.0)) * (y > -0.05 ? 1.0 : 0.4);
+                    skyCol = mix(skyCol, skyCol * vec3(0.78, 0.72, 1.0), uGolden * smoothstep(0.15, 0.8, yy) * 0.5);
+                    float belt = smoothstep(0.02, 0.1, yy) * exp(-yy * 7.0) * pow(1.0 - az, 2.5);
+                    skyCol += uGolden * belt * vec3(0.55, 0.28, 0.38) * 0.7;
+                    skyCol = mix(skyCol, vec3(0.32, 0.36, 0.5) * dot(skyCol, vec3(0.4)), uGolden * pow(1.0 - az, 3.0) * exp(-yy * 30.0) * 0.5 * step(0.0, y));
+                }
+                // Mie forward scattering: warm glow around the sun, strongest near the horizon (wider as it sets)
+                float mie = pow(sunDot, mix(10.0, 4.0, uGolden)) * (0.28 + 0.3 * uGolden) + pow(sunDot, 90.0) * 0.55;
                 skyCol += uSunColor * mie;
                 // Solar disc
                 skyCol += vec3(1.0, 0.98, 0.92) * smoothstep(0.9988, 0.9997, sunDot) * 2.0 * uSunDisc;
@@ -150,7 +168,157 @@ export function buildEnvironmentMap(renderer, skyMaterial) {
 }
 
 // ---------------------------------------------------------------------------
-// CLOUDS
+// SKY CLOUDS: a layer of cumulus 1.4 km up and wisps of cirrus 6 km up, drawn on a dome round the camera
+// ---------------------------------------------------------------------------
+/**
+ * The clouds are worked out per pixel from where the view ray meets the cloud layer: a domain-warped noise field
+ * (the warp drifts at its own speed and direction, so the shapes billow and change as they go by, never the same
+ * twice), thresholded by how much of the sky they cover (`uCover`: fair-weather cumulus to a solid overcast),
+ * self-shadowed by a couple of steps towards the sun (sunlit tops, grey bases, a bright silver edge round the sun),
+ * and melting into the haze towards the horizon. Colours come from dayNight.js (`uLit` / `uShade`: white by day,
+ * gold and rose at sunset, blue-grey at night) and weather.js greys them. Transparent, drawn after the sun so the
+ * clouds pass in front of it.
+ *
+ *   const sc = createSkyClouds({ octaves, shadowSteps })   sc.mesh (add to the scene), sc.uniforms,
+ *   sc.update(dt, camera.position, windMps)                drift and follow the camera
+ */
+export function createSkyClouds(o = {}) {
+    const oct = Math.max(2, Math.min(6, o.octaves || 5));
+    const steps = Math.max(1, Math.min(3, o.shadowSteps || 2));
+    const uniforms = {
+        uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+        uLit: { value: new THREE.Color(0xffffff) },
+        uShade: { value: new THREE.Color(0xa9b6c6) },
+        uSky: { value: new THREE.Color(0xbcd4ee) },
+        uCover: { value: 0.32 },
+        uDark: { value: 0 },
+        uOpacity: { value: 1 },
+        uFlash: { value: 0 },
+        uWind: { value: new THREE.Vector2() },
+        uTime: { value: 0 }
+    };
+    const mat = new THREE.ShaderMaterial({
+        name: 'SkyCloudsShader',
+        uniforms,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        side: THREE.BackSide,
+        defines: { OCT: oct, STEPS: steps },
+        vertexShader: `
+            varying vec3 vDir;
+            void main() {
+                vec4 wp = modelMatrix * vec4(position, 1.0);
+                vDir = wp.xyz - cameraPosition;
+                gl_Position = projectionMatrix * viewMatrix * wp;
+            }`,
+        fragmentShader: `
+            uniform vec3 uSunDir, uLit, uShade, uSky;
+            uniform float uCover, uDark, uOpacity, uFlash, uTime;
+            uniform vec2 uWind;
+            varying vec3 vDir;
+            float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+            float vnoise(vec2 p) {
+                vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+                return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+            }
+            const mat2 ROT = mat2(1.6, 1.2, -1.2, 1.6);
+            float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < OCT; i++) { s += a * vnoise(p); p = ROT * p; a *= 0.5; } return s; }
+            float fbm3(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = ROT * p; a *= 0.5; } return s; }
+            // the cumulus layer at w (km): x the cloud's density, y the noise under it (texture for an overcast);
+            // billowing: the warp drifts against the wind at its own pace, so the shapes change as they go
+            vec2 cumulus(vec2 w) {
+                vec2 q = w * 1.7 + uWind;
+                vec2 warp = vec2(fbm3(q * 0.3 + vec2(uTime * 0.008, 1.7)), fbm3(q * 0.3 + vec2(4.3, -uTime * 0.007)));
+                float n = fbm(q + (warp - 0.5) * 1.1);
+                // big patches: some of the sky stays open even on a cloudy day, some is socked in
+                float big = vnoise(w * 0.12 + uWind * 0.1 + 13.0);
+                float th = mix(0.7, 0.18, uCover) + (big - 0.5) * 0.18 * (1.0 - uCover);
+                float dd = smoothstep(th, th + 0.13, n);
+                return vec2(sqrt(dd), n);    // (sqrt: full, rounded puffs with a quick soft edge)
+            }
+            void main() {
+                vec3 d = normalize(vDir);
+                if (d.y < 0.012) discard;
+                float camY = cameraPosition.y;
+                vec2 sd = normalize(uSunDir.xz + vec2(1e-4));
+                float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+                vec4 acc = vec4(0.0);
+                // ---- cirrus, 6 km up: thin streaks, stretched along the wind ----
+                {
+                    float t = (6000.0 - camY) / d.y;
+                    vec2 w = (cameraPosition.xz + d.xz * t) * 0.001;
+                    vec2 q = vec2(w.x * 0.35 + w.y * 0.2, w.y * 1.4 - w.x * 0.3) + uWind * 0.35;
+                    float c = smoothstep(0.52, 0.78, fbm3(q * 0.6) * 0.6 + vnoise(q * 3.1) * 0.4) * (0.2 + 0.5 * uCover) * (1.0 - uDark);
+                    float fade = exp(-t * 0.001 * 0.012) * smoothstep(0.012, 0.15, d.y);
+                    vec3 col = mix(uShade, uLit, 0.85) + uLit * pow(sunDot, 5.0) * 0.6;
+                    acc = vec4(col, c * fade * 0.55);
+                }
+                // ---- cumulus, 1.4 km up ----
+                float base = 1400.0;
+                float below = 1.0 - smoothstep(base * 0.65, base * 0.95, camY);   // (flying up into them: they thin away)
+                if (below > 0.0) {
+                    float t = (base - camY) / d.y;
+                    vec2 w = (cameraPosition.xz + d.xz * t) * 0.001;
+                    vec2 cn = cumulus(w);
+                    float dens = cn.x;
+                    if (dens > 0.002) {
+                        // light through it: a step or two towards the sun; a low sun lights the undersides instead,
+                        // so the cloud in its way counts for less
+                        float occ = 0.0;
+                        occ += cumulus(w + sd * 0.12).x * 0.6;
+                        #if STEPS > 1
+                        occ += cumulus(w + sd * 0.3).x * 0.4;
+                        #endif
+                        #if STEPS > 2
+                        occ += cumulus(w + sd * 0.6).x * 0.25;
+                        #endif
+                        float sunHigh = smoothstep(-0.05, 0.45, uSunDir.y);
+                        float light = exp(-occ * mix(0.5, 1.1, sunHigh) * (1.0 + uDark * 2.0));
+                        // thick middles are a little greyer underneath; the thin edges glow
+                        float thick = smoothstep(0.55, 1.0, dens);
+                        vec3 col = mix(uShade, uLit, mix(0.3, 1.0, light) * (1.0 - 0.22 * thick));
+                        col = mix(col, uSky, (1.0 - dens) * 0.2);
+                        // the silver lining: forward scattering round the sun, strongest at the thin edges
+                        col += uLit * pow(sunDot, 7.0) * (1.0 - thick) * (0.4 + light) * 0.55 * (1.0 - uDark);
+                        // an overcast: one dark deck, the lumps of it showing as soft light and dark (no bright edges)
+                        vec3 deck = uShade * (0.62 + 0.75 * smoothstep(0.25, 0.75, cn.y)) + uLit * 0.08;
+                        col = mix(col, deck, smoothstep(0.2, 0.8, uDark));
+                        col += vec3(0.75, 0.8, 1.0) * uFlash * (0.5 + thick);
+                        // far off they flatten into the haze (and the layer's edge never shows)
+                        float dist = t * 0.001;
+                        float fade = exp(-dist * 0.045) * smoothstep(0.012, 0.07, d.y);
+                        float a = clamp(dens * mix(1.25, 2.5, uDark), 0.0, 1.0) * fade * below;
+                        col = mix(uSky, col, fade);
+                        acc.rgb = mix(acc.rgb, col, a / max(1e-3, a + acc.a * (1.0 - a)));
+                        acc.a = a + acc.a * (1.0 - a);
+                    }
+                }
+                if (acc.a < 0.003) discard;
+                // (written like the sky dome behind it: no tone mapping, so the two meet seamlessly)
+                gl_FragColor = vec4(acc.rgb, acc.a * uOpacity);
+            }`
+    });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(2300, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), mat);
+    mesh.name = 'sky_clouds';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -4;            // (after the sun's corona, before anything else see-through)
+    const wind = new THREE.Vector2(0.86, 0.5).normalize();
+    return {
+        mesh, uniforms,
+        update(dt, camPos, windMps = 4) {
+            uniforms.uTime.value += dt;
+            // the layer drifts with the wind (km of noise per second; 0.9 noise units per km)
+            uniforms.uWind.value.addScaledVector(wind, -windMps * dt * 0.0009);
+            mesh.position.copy(camPos);
+            mesh.updateMatrix();
+            mesh.updateMatrixWorld();
+        }
+    };
+}
+
+// ---------------------------------------------------------------------------
+// CLOUDS (the old sprite puffs: super low graphics still draws these)
 // ---------------------------------------------------------------------------
 
 /** Paint one soft, lumpy cumulus puff into a canvas texture */

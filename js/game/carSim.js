@@ -170,6 +170,7 @@ export class CarBuild {
         if (!this.canInstall(slot, inst).ok) return false;
         this.parts[slot] = { id: inst.id, cond: inst.cond === undefined ? 1 : inst.cond, bolts: 0 };
         if (SLOT[slot].kind === 'tyre' || boltsFor(slot, this.platform, PART[inst.id]) === 0) this.parts[slot].bolts = this.boltsNeeded(slot);
+        this._freshTyre(slot);
         this._changed();
         return true;
     }
@@ -184,6 +185,7 @@ export class CarBuild {
         if (SLOT[slot].kind === 'nitrous' && (!old || PART[old.id].stats.bottle !== PART[partId].stats.bottle)) this.fluids.nos = 1;
         if (SLOT[slot].kind === 'rockets') this.fluids.rocket = 1;
         if (SLOT[slot].kind === 'spaceDrive') this.fluids.drive = 1;
+        this._freshTyre(slot);
         this._changed();
         return old;
     }
@@ -346,6 +348,60 @@ export class CarBuild {
     }
     /** Drains the oil (the sump plug): for a change. */
     drainOil() { this.fluids.oil = 0; }
+
+    // ---------------------------------------------------------------- bullets (carHits.js) ----
+    /** A round through a part: takes `amount` of its life (tells once if it gives out). */
+    shot(slot, amount) { this._wear(slot, amount, 'shot'); this._changed(); }
+    /** A hole leaking `fluid` ('coolant' / 'oil' / 'brakeFluid' fraction a second, 'fuel' litres a second); holes add up. */
+    leak(fluid, rate) {
+        const L = this.state.leaks || (this.state.leaks = {});
+        L[fluid] = Math.min(fluid === 'fuel' ? 2 : 0.2, (L[fluid] || 0) + rate);
+    }
+    /** A tyre shot: it goes down at `rate` (1: flat in about 4 s). */
+    puncture(corner, rate = 1) {
+        if (!this.parts['tyre' + corner]) return;
+        const P = this.state.punct || (this.state.punct = {});
+        P[corner] = Math.min(3, (P[corner] || 0) + rate);
+    }
+    /**
+     * A car nobody is driving (shot traffic, a parked car): its holes keep leaking and its shot tyres keep going down.
+     * Returns the corners that are flat, as `out.rims` entries (vehicle.js _rimSag).
+     */
+    settle(dt) {
+        const S = this.state, F = this.fluids, flats = [];
+        if (S.leaks) for (const f in S.leaks) if (S.leaks[f] > 0 && F[f] !== undefined) F[f] = Math.max(0, F[f] - S.leaks[f] * dt);
+        if (S.punct) for (const c of CORNERS) {
+            if (!(S.punct[c] > 0) || !this.parts['tyre' + c]) continue;
+            const k = 'psi' + c;
+            this.adjust[k] = Math.max(0, this.adjust[k] - S.punct[c] * 8 * dt);
+            if (this.adjust[k] < 6) flats.push({ c, hub: false, flat: true });
+        }
+        return flats;
+    }
+    /** Why it can't go on (an essential part of the engine or drive destroyed, out of oil or fuel), or ''. */
+    disabled() {
+        for (const s of slotsFor(this.platform)) {
+            if (s.essential !== 'run' && s.essential !== 'drive') continue;
+            const i = this.parts[s.id];
+            if (i && i.cond <= 0 && !s.id.startsWith('tyre') && !s.id.startsWith('wheel')) return `the ${s.name.toLowerCase()} is shot`;
+        }
+        if (this.platform.family !== 'ev' && this.fluids.fuel <= 0.05) return 'out of fuel';
+        if (this.platform.family !== 'ev' && this.fluids.oil <= 0.02) return 'out of oil';
+        if (this.state.coolantT > 140 && this.fluids.coolant <= 0.02) return 'overheated';
+        return '';
+    }
+    /** A tyre put on: no hole in it, pumped up. */
+    _freshTyre(slot) {
+        if (SLOT[slot].kind !== 'tyre') return;
+        const c = slot.slice(4);
+        if (this.state.punct && this.state.punct[c]) { this.state.punct[c] = 0; this.adjust['psi' + c] = ADJUST['psi' + c].def; }
+    }
+    /** Every hole patched, every tyre back up (the auto shop, a repair). */
+    patchHoles() {
+        this.state.leaks = {};
+        for (const c of CORNERS) if (this.state.punct && this.state.punct[c]) this.adjust['psi' + c] = ADJUST['psi' + c].def;
+        this.state.punct = {};
+    }
 
     /** What the dipsticks and gauges say. */
     gauges() {
@@ -600,6 +656,8 @@ export class CarBuild {
         if (this.parts.hoses) cleak += (1 - this.parts.hoses.cond) * 0.0004;
         if (S.gasketBlown && on) cleak += 0.002;
         F.coolant = Math.max(0, F.coolant - cleak * dt);
+        // bullet holes (leak()): coolant, oil, brake fluid, fuel run out of them
+        if (S.leaks) for (const f in S.leaks) if (S.leaks[f] > 0 && F[f] !== undefined) F[f] = Math.max(0, F[f] - S.leaks[f] * dt);
         if (!d.ev && on) {
             if (S.coolantT > d.heatMax) this._wear('headGasket', (S.coolantT - d.heatMax) * 0.012 * dt, 'heat');
             if (S.coolantT > 150) this._wear('pistons', (S.coolantT - 150) * 0.05 * dt, 'heat');
@@ -649,6 +707,14 @@ export class CarBuild {
             // ground down as it goes
             if (!w) { gripC[c] = 0.12; lost++; o.rims.push({ c, hub: true }); continue; }
             if (!t) { gripC[c] = 0.42; o.rims.push({ c, hub: false }); this._wear('wheel' + c, km * 1.6, 'rim'); continue; }
+            // shot (puncture()): the air goes out of it; flat, it rides on the sidewall, dragging that corner
+            if (S.punct && S.punct[c] > 0 && this.adjust['psi' + c] > 0) this.adjust['psi' + c] = Math.max(0, this.adjust['psi' + c] - S.punct[c] * 8 * dt);
+            if (S.punct && S.punct[c] > 0 && this.adjust['psi' + c] < 6) {
+                gripC[c] = 0.5 * (0.6 + 0.4 * t.cond);
+                o.rims.push({ c, hub: false, flat: true });
+                this._wear('tyre' + c, km * 0.8, 'flat');
+                continue;
+            }
             const ts = PART[t.id].stats, psi = this.adjust['psi' + c];
             const camber = c[0] === 'F' ? this.adjust.camberF : this.adjust.camberR;
             const psiK = 1 - 0.0006 * (psi - 32) * (psi - 32);

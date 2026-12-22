@@ -2,7 +2,8 @@
  * js/game/phoneCall.js
  *
  * The 911 call as you hear it: a phone line. `PhoneLine` speaks each line through the server's voice
- * (/api/npc-voice: an <audio> the Web Audio graph can take, which speechSynthesis can't), into a telephone filter
+ * (Kokoro, tts.js / /api/tts: the operator always af_heart, callers and units their own; without it /api/npc-voice and
+ * /api/vlog-voice: an <audio> the Web Audio graph can take, which speechSynthesis can't), into a telephone filter
  * (band-limited to 300-3400 Hz with steep skirts, a presence bump, a little clipping, a compressor) with a faint line
  * hiss under it while the call's open, and an AnalyserNode at the end. The ringback and click tones go in at the same
  * place (`input`). `PhoneEq` draws the analyser as an equalizer on the left of the screen: bars that jump with the
@@ -11,6 +12,7 @@
  */
 
 import { releaseAudio, releaseOnEnd } from './soundFx.js';
+import { KOKORO, roleVoice, ttsUrl } from './tts.js';
 
 const VOICE_URL = '/api/npc-voice';
 // Who speaks in which voice: the operator / dispatcher is always one voice, callers and units never that one
@@ -139,12 +141,15 @@ export class PhoneLine {
         this.who = o.who;
         if (!this.serverOk || !this._build() || typeof Audio === 'undefined') return this._fallback(text, o);
         const base = this.o.lang && this.o.lang(), lang = voiceLang(o.who, base, o.seed || 1);
-        const male = !o.female && !base && MALE_VOICE.ok;
-        const a = new Audio(male ? maleVoiceUrl(line, o.who, o.seed || 1) : `${VOICE_URL}?text=${encodeURIComponent(line)}&lang=${encodeURIComponent(lang)}`);
-        if (male) a.addEventListener('error', () => { if (this.audio === a) { MALE_VOICE.ok = false; this.audio = null; this.say(text, o); } }, { once: true });
+        // Kokoro's (English): the line fails (busy, or no model after all), the old voice for it
+        const K = !base && KOKORO.ok && !o.noKokoro ? roleVoice(o.who, o.seed || 1, o.female) : null;
+        const male = !K && !o.female && !base && MALE_VOICE.ok;
+        const a = new Audio(K ? ttsUrl(line, K, true) : male ? maleVoiceUrl(line, o.who, o.seed || 1) : `${VOICE_URL}?text=${encodeURIComponent(line)}&lang=${encodeURIComponent(lang)}`);
+        if (K) a.addEventListener('error', () => { if (this.audio === a) { this.audio = null; this.say(text, Object.assign({}, o, { noKokoro: true })); } }, { once: true });
+        else if (male) a.addEventListener('error', () => { if (this.audio === a) { MALE_VOICE.ok = false; this.audio = null; this.say(text, o); } }, { once: true });
         a.crossOrigin = 'anonymous';
         a.preservesPitch = false;
-        a.playbackRate = male ? 1 : voiceRate(o.who, o.female, o.seed || 1);
+        a.playbackRate = K ? K.detune : male ? 1 : voiceRate(o.who, o.female, o.seed || 1);
         a.__fxRouted = true;            // (soundFx.js leaves it alone: it's on the phone line already)
         try {
             const src = this.ctx.createMediaElementSource(a);

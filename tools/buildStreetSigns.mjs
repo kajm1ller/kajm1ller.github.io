@@ -16,6 +16,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { signName } from './signNames.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OSM_FILE = path.join(ROOT, 'newmap2/OSM2World-latest-bin/map.osm');
@@ -39,29 +40,6 @@ function hash32(n) {
     h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Street name abbreviations, as on US street signs
-// ---------------------------------------------------------------------------------------------
-const DIRS = { North: 'N', South: 'S', East: 'E', West: 'W', Northeast: 'NE', Northwest: 'NW', Southeast: 'SE', Southwest: 'SW' };
-const SUFFIX = {
-    Street: 'St', Avenue: 'Ave', Road: 'Rd', Drive: 'Dr', Boulevard: 'Blvd', Lane: 'Ln', Court: 'Ct',
-    Place: 'Pl', Circle: 'Cir', Highway: 'Hwy', Parkway: 'Pkwy', Terrace: 'Ter', Trail: 'Trl',
-    Square: 'Sq', Way: 'Way', Pike: 'Pike', Point: 'Pt', Crossing: 'Xing', Expressway: 'Expy'
-};
-function signName(name) {
-    const words = name.trim().split(/\s+/);
-    // "East Wooster Street" -> "E Wooster St", but "South Street" stays "South St"
-    if (words.length > 2 && DIRS[words[0]]) words[0] = DIRS[words[0]];
-    const last = words.length - 1;
-    if (last > 0 && SUFFIX[words[last]]) words[last] = SUFFIX[words[last]];
-    // "Bowling Green Road East" -> "Bowling Green Rd E"
-    if (last > 1 && DIRS[words[last]] && SUFFIX[words[last - 1]]) {
-        words[last - 1] = SUFFIX[words[last - 1]];
-        words[last] = DIRS[words[last]];
-    }
-    return words.join(' ');
 }
 
 // ---------------------------------------------------------------------------------------------

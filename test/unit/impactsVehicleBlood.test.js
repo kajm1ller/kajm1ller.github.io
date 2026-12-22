@@ -22,21 +22,21 @@ function car() {
 }
 const ray = (v, ox, oy, oz) => ImpactSystem.prototype.raycastVehicles.call({}, [v], new THREE.Vector3(ox, oy, oz), new THREE.Vector3(0, 0, -1), 10);
 
-test('blood and holes land on the body, never on a wheel', () => {
+test('a shot at a wheel lands on the tyre (carHits.js: it goes flat)', () => {
     const v = car();
-    const hit = ray(v, 1.3, 0.33, 4);            // straight at the wheel: the body behind it takes it
+    const hit = ray(v, 1.3, 0.33, 4);            // straight at the wheel
     assert.ok(hit, 'hits the car');
-    assert.equal(hit.object.name, 'car_body');
+    assert.equal(hit.object.name, 'wheel_tire_fl');
     assert.ok(hit.normal.z > 0.9, 'on the face towards the shot');
 });
 
-test('nothing inside the car: through a window stops, interior parts are skipped', () => {
+test('inside the car: a whole window stops it; through a broken one the interior takes it', () => {
     const v = car();
     assert.equal(ray(v, 0, 1.4, 4), null);       // the window first: nothing painted inside
     const v2 = car();
     v2.mesh.getObjectByName('car_window_side').visible = false;   // (a broken window: open)
     const hit = ray(v2, 0, 1.4, 4);
-    assert.ok(!hit || hit.object.name !== 'interior_static', 'not on the seat');
+    assert.ok(hit && hit.object.name === 'interior_static', 'on the seat');
 });
 
 test('the inside face of a panel (seen from behind) is not painted', () => {

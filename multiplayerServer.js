@@ -40,7 +40,7 @@
  *   welcome { id, now }, players { players: [...] } (batched ~15x/s), chat, shot, event, hit, kill,
  *   full, authority { region, owner, you, peers }, clock { now }, boarded / unboarded,
  *   drop / took, plus the relays above
- *   weather { kind, intensity, seed, at, tornado? { ox, oz, tx, tz, dur } }   set from the admin console
+ *   weather { kind, intensity, seed, at, tornado? { ox, oz, tx, tz, dur } }   the forecast's (options.forecast), or set from the admin console
  *            (adminConsole.js), sent on change and to whoever joins
  *   admin   { cmd: 'spawn' | 'clear', what, n }   an admin console command for that game to carry out
  */
@@ -69,6 +69,7 @@ const MAX_MESSAGE_BYTES = MAX_WORLD_BYTES + 64000;   // nothing a client sends i
 const SLOW_BUFFER = 1.5e6;      // bytes waiting to go out to a client: past this its world / air / cops updates are skipped
 const DEAD_BUFFER = 8e6;        // ...and past this the connection is dropped (it isn't reading: a stuck tab, a dead phone)
 const HEARTBEAT_MS = 20000;     // ping every client; one that didn't answer the last ping is gone
+const WEATHER_HOLD_MS = 15 * 60 * 1000;   // weather set from the admin console holds this long, then the forecast's back
 
 function num(value, lo, hi, fallback) {
   const n = Number(value);
@@ -244,7 +245,34 @@ function attachMultiplayer(server, options = {}) {
     }
   }, HEARTBEAT_MS);
   if (typeof heartbeat.unref === 'function') heartbeat.unref();
-  wss.on('close', () => { clearInterval(ticker); clearInterval(clockTicker); clearInterval(heartbeat); });
+  // ---- The weather by itself (js/game/forecast.js, the same spells every game works out from the clock) ----
+  // options.forecast: the server sends each spell as it starts, aiming a tornado at one of the players; weather set
+  // from the admin console holds for WEATHER_HOLD_MS (or until `weather auto`).
+  let weatherHeldUntil = 0, forecastSpell = null, forecastTicker = null, Forecast = null;
+  function forecastTick() {
+    if (!Forecast || Date.now() < weatherHeldUntil) return;
+    const sp = Forecast.weatherAt(Forecast.gameHours(Date.now()));
+    if (forecastSpell && forecastSpell.id === sp.id) return;
+    forecastSpell = sp;
+    const w = Forecast.spellWeather(sp);
+    if (sp.kind === 'tornado') {
+      const list = Array.from(players.values());
+      const p = list.length ? list[Math.floor(Math.random() * list.length)] : { x: 0, z: 0 };
+      const a = Math.random() * Math.PI * 2;
+      w.at = Date.now();
+      w.tornado = { ox: Math.round(p.x + Math.cos(a) * 320), oz: Math.round(p.z + Math.sin(a) * 320), tx: Math.round(p.x), tz: Math.round(p.z), dur: Math.round(640 / 9) };
+    }
+    weather = w.kind !== 'clear' ? w : null;
+    broadcast(Object.assign({ type: 'weather' }, w));
+  }
+  if (options.forecast) {
+    import('./js/game/forecast.js').then((F) => { Forecast = F; forecastTick(); }).catch((e) => log('forecast: ' + e.message));
+    forecastTicker = setInterval(forecastTick, 2000);
+    if (typeof forecastTicker.unref === 'function') forecastTicker.unref();
+  }
+  wss.autoWeather = () => { weatherHeldUntil = 0; forecastSpell = null; forecastTick(); };
+
+  wss.on('close', () => { clearInterval(ticker); clearInterval(clockTicker); clearInterval(heartbeat); if (forecastTicker) clearInterval(forecastTicker); });
 
   wss.on('connection', (ws) => {
     const playerId = Math.random().toString(36).slice(2, 11);
@@ -500,6 +528,7 @@ function attachMultiplayer(server, options = {}) {
   // ---- The admin console (adminConsole.js) ----
   wss.getWeather = () => weather;
   wss.setWeather = (w) => {
+    weatherHeldUntil = Date.now() + WEATHER_HOLD_MS;   // (the forecast takes over again after)
     weather = w && w.kind !== 'clear' ? w : null;
     broadcast(Object.assign({ type: 'weather' }, w || { kind: 'clear', intensity: 0 }));
   };

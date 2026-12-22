@@ -16,12 +16,19 @@
  *     anyone now and then taps the brakes, which ripples back down the lane
  *   - a car the player knocks (or crashes, kills the driver of, steals) is let go: the crash system has it, it stays where
  *     it ends up as something the others go round, and goes once it's far away
+ * Out in Ohio the same cars drive every road round the player (loadBlocks: mapohio/roads, tools/ohio/buildOhioProps.mjs,
+ * streamed in 4 km blocks, the net rebuilt as the player moves): at a junction they turn (straight on most often), slow
+ * for the corner, stop at a stop sign and go when the junction's clear, give way at a yield sign, wait at a red light
+ * (ohioSignals.js's clock and phases, as drawn) and take turns through it (one car in a junction at a time). Town
+ * streets have their own, nearer spawn ring (TOWN) and a car density by how built-up they are.
  * Lanes are counted from the inside (lane 0 next to the median: lanes are added and dropped on the right), each 3.6 m,
  * placed as tools/usRoadWidths.mjs widened the asphalt (one way: 1.2 m inside shoulder; two-way: from the centre line).
  *
  *   const hw = new HighwayTraffic({ list: trafficVehicles, makeVehicle, ground, pool: 200 });  await hw.load(url);
  *   hw.update(dt, { x, z, vehicle, speed, yaw })   each step
  */
+
+import { signalLamp } from './ohioSignals.js';
 
 export const HW_CONFIG = {
     LANE: 3.6,
@@ -35,6 +42,8 @@ export const HW_CONFIG = {
     CELL: 250                 // m: way lookup grid
 };
 const C = HW_CONFIG;
+/** Town streets: a nearer ring (buildings hide the pop-in), cars stopping short of the junction's middle. */
+export const TOWN = { SPAWN_MIN: 220, SPAWN_MAX: 700, DROP: 950, STOP_BACK: 6, TURN_SPEED: 6, WAIT: 1.0, CLEAR_ETA: 3.5, HOLD_MAX: 12 };
 
 let _seed = 1;
 const rnd = () => ((_seed = (Math.imul(_seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -42,24 +51,38 @@ const between = (a, b) => a + (b - a) * rnd();
 
 /** The road network: ways with their polylines, lanes and the ways they carry on into. */
 export class HighwayNet {
+    /**
+     * @param data { version, ways: rows }: version 1 (highways.json) [flags, fwd, back, speed, width, a, b, x0, z0, ...];
+     *   version 2 (mapohio/roads) [id, flags, fwd, back, speed, width, a, b, ctl, density, x0, z0, ...], a road in
+     *   several blocks given once (by id)
+     */
     constructor(data) {
         this.ways = [];
+        this.byId = new Map();
+        this.degree = new Map();     // node -> how many way ends meet there (3+: a junction)
         const starts = new Map();   // node -> [{ w, dir }] that start there
+        const v2 = data.version === 2, H = v2 ? 10 : 7, o = v2 ? 1 : 0;
         for (const row of data.ways || []) {
-            const n = (row.length - 7) / 2;
+            const n = (row.length - H) / 2;
             if (n < 2) continue;
+            const id = v2 ? row[0] : this.ways.length;
+            if (v2 && this.byId.has(id)) continue;
             const x = new Float64Array(n), z = new Float64Array(n), cum = new Float64Array(n);
             for (let i = 0; i < n; i++) {
-                x[i] = row[7 + i * 2] / 10; z[i] = row[8 + i * 2] / 10;
+                x[i] = row[H + i * 2] / 10; z[i] = row[H + 1 + i * 2] / 10;
                 if (i) cum[i] = cum[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]);
             }
-            const w = { i: this.ways.length, oneway: !!(row[0] & 1), bridge: !!(row[0] & 2), motorway: !!(row[0] & 4), nF: row[1], nB: row[2],
-                speed: row[3] / 10, width: row[4] / 10, a: row[5], b: row[6], x, z, cum, len: cum[n - 1] };
+            const f = row[o], dens = v2 ? row[9] / 10 : 0;
+            const w = { i: this.ways.length, id, oneway: !!(f & 1), bridge: !!(f & 2), motorway: !!(f & 4), nF: row[o + 1], nB: row[o + 2],
+                speed: row[o + 3] / 10, width: row[o + 4] / 10, a: row[o + 5], b: row[o + 6], ctl: v2 ? row[8] : 0, dens,
+                big: !v2 || !!(f & 4) || dens >= 13, x, z, cum, len: cum[n - 1] };
             if (w.len < 1) continue;
             this.ways.push(w);
+            this.byId.set(id, w);
             const add = (node, dir) => { let l = starts.get(node); if (!l) starts.set(node, (l = [])); l.push({ w, dir }); };
             add(w.a, 1);
             if (!w.oneway) add(w.b, -1);
+            for (const k of [w.a, w.b]) this.degree.set(k, (this.degree.get(k) || 0) + 1);
         }
         this.starts = starts;
         // segment grid for finding ways near a point
@@ -78,6 +101,13 @@ export class HighwayNet {
     }
 
     lanes(w, dir) { return dir > 0 ? w.nF : w.nB; }
+
+    /** What a driver along w (dir) finds at its end: 0 nothing, 1 stop sign, 2 / 3 signal phase 0 / 1, 4 yield. */
+    endCtl(w, dir) { return dir > 0 ? w.ctl & 7 : (w.ctl >> 3) & 7; }
+
+    /** The node at the end of w (dir), and whether it's a junction (3+ ways). */
+    endNode(w, dir) { return dir > 0 ? w.b : w.a; }
+    isJunction(node) { return (this.degree.get(node) || 0) >= 3; }
 
     /** Point and heading at s (metres along the travel direction). */
     sample(w, dir, s, out = {}) {
@@ -111,15 +141,19 @@ export class HighwayNet {
         if (!list) return null;
         const end = this.sample(w, dir, w.len - 0.5);
         let best = null, bestScore = -Infinity;
+        // (a town street at a junction: any way on but back, straight on most often)
+        const town = !w.big && this.isJunction(node);
         for (const c of list) {
             if (c.w === w) continue;
+            if (c.w.motorway && !w.motorway) continue;   // (no ramps: a street doesn't run onto a motorway)
             const h = this.sample(c.w, c.dir, 0.5);
             const straight = h.dx * end.dx + h.dz * end.dz;
-            if (straight < 0.2) continue;
-            const score = straight + (c.w.motorway === w.motorway ? 0.3 : 0) + rnd() * 0.35;
+            if (straight < (town ? -0.6 : 0.2)) continue;
+            const score = town ? (straight > 0.75 ? 1 : 0.45) * (0.2 + rnd()) : straight + (c.w.motorway === w.motorway ? 0.3 : 0) + rnd() * 0.35;
             if (score > bestScore) { bestScore = score; best = c; }
         }
-        return best;
+        if (best) best.turn = (() => { const h = this.sample(best.w, best.dir, 0.5); return h.dx * end.dx + h.dz * end.dz; })();
+        return best ? { w: best.w, dir: best.dir, turn: best.turn } : null;
     }
 
     /** The nearest way to (x, z) within maxDist: { w, dir (by heading, if given), s, lat (m right of its centre line), d }. */
@@ -168,6 +202,7 @@ export function idm(v, v0, s, vl, T, a, b) {
 }
 
 const _p = {}, _q = {};
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class HighwayTraffic {
     /**
@@ -177,9 +212,16 @@ export class HighwayTraffic {
      * @param {(x: number, z: number, y?: number) => number} [o.ground]
      * @param {number} [o.pool]
      * @param {(v, pattern) => void} [o.onHonk]
+     * @param {(x: number, z: number) => boolean} [o.ready] whether the ground's here (terrain.groundReadyAt): no cars before
+     * @param {() => number} [o.clock] seconds, for the signals (ohioSignals.js runs on performance.now() / 1000)
      */
-    constructor({ list, makeVehicle, ground = null, pool = 200, onHonk = null }) {
-        Object.assign(this, { list, makeVehicle, ground, poolSize: pool, onHonk });
+    constructor({ list, makeVehicle, ground = null, pool = 200, onHonk = null, ready = null, clock = null }) {
+        Object.assign(this, { list, makeVehicle, ground, poolSize: pool, onHonk, ready });
+        this.clock = clock || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000);
+        this._res = new Map();     // junction node -> { a, t, w, next }: the car going through it (from w onto next)
+        this._arrive = new Map();  // junction node -> cars nearing it this step: { a, eta, free }
+        this._blocks = null;       // streamed: { url, size, have: Set, cache: Map, keys: '' }
+        this._t = 0;
         this.net = null;
         this.agents = [];
         this.free = [];         // idle vehicles
@@ -188,7 +230,67 @@ export class HighwayTraffic {
         this._lanes = new Map(); // way index * 2 + (dir > 0) -> agents (and the player) on it, by s
         this._targetT = 0;
         this.target = 0;
-        this.stats = { cars: 0, target: 0, wrecks: 0, distracted: 0, changes: 0, merges: 0 };
+        this.stats = { cars: 0, target: 0, wrecks: 0, distracted: 0, changes: 0, merges: 0, town: 0, stops: 0, waiting: 0, ways: 0, builds: 0 };
+    }
+
+    /** Streams the net from mapohio/roads (index.json: { block, blocks }) round the player, instead of one file. */
+    async loadBlocks(url) {
+        try {
+            const r = await fetch(url + 'index.json');
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const idx = await r.json();
+            this._blocks = { url, size: idx.block, have: new Set(idx.blocks), cache: new Map(), keys: '', busy: false };
+        } catch (e) {
+            console.info('[Roads] none:', e.message);
+        }
+        return this;
+    }
+
+    /** The blocks round (x, z) loaded and the net rebuilt from them when the set changes (agents moved over by way id). */
+    _stream(x, z) {
+        const B = this._blocks;
+        if (!B || B.busy) return;
+        const r = C.DROP + 400, keys = [];
+        for (let bx = Math.floor((x - r) / B.size); bx <= Math.floor((x + r) / B.size); bx++) {
+            for (let bz = Math.floor((z - r) / B.size); bz <= Math.floor((z + r) / B.size); bz++) if (B.have.has(bx + '_' + bz)) keys.push(bx + '_' + bz);
+        }
+        const key = keys.join(',');
+        if (key === B.keys) return;
+        B.busy = true;
+        const get = (k) => {
+            let p = B.cache.get(k);
+            if (!p) {
+                p = fetch(B.url + k + '.json').then((res) => (res.ok ? res.json() : null)).catch(() => null);
+                B.cache.set(k, p);
+                if (B.cache.size > 16) B.cache.delete(B.cache.keys().next().value);
+            }
+            return p;
+        };
+        Promise.all(keys.map(get)).then((bs) => {
+            const ways = [];
+            for (const b of bs) if (b) for (const w of b.ways) ways.push(w);
+            const t0 = Date.now();
+            this._setNet(new HighwayNet({ version: 2, ways }));
+            this.stats.buildMs = Date.now() - t0;
+            B.keys = key;
+        }).catch((e) => console.warn('[Roads]', e)).finally(() => { B.busy = false; });
+    }
+
+    /** A new net: every car onto its way in it (by id), or off the road. */
+    _setNet(net) {
+        this.net = net;
+        for (const a of this.agents.slice()) {
+            const w = net.byId.get(a.w.id);
+            if (!w) { this._remove(a); continue; }
+            a.w = w;
+            a.next = net.next(w, a.dir);
+        }
+        this._near = null;
+        this._targetT = 0;
+        this._lanes.clear();
+        this._res.clear();   // (its entries hold the old net's ways)
+        this.stats.ways = net.ways.length;
+        this.stats.builds++;
     }
 
     async load(url) {
@@ -270,9 +372,18 @@ export class HighwayTraffic {
         const dl = Math.hypot(dx, dz) || 1;
         dx /= dl; dz /= dl;
         const off = n.laneOffset(a.w, a.dir, a.laneF + a.drift);
-        const x = _p.x - dz * off, z = _p.z + dx * off;
+        let x = _p.x - dz * off, z = _p.z + dx * off;
         // (changing lane: the car points a little across)
-        const yaw = Math.atan2(-dx, -dz) - (a.laneVel || 0) * 0.06;
+        let yaw = Math.atan2(-dx, -dz) - (a.laneVel || 0) * 0.06;
+        // round a junction's corner: from where it was onto the new way, the difference eased out over a second or so
+        if (a.blend && Number.isFinite(a.lastX)) { a.bx = a.lastX - x; a.bz = a.lastZ - z; a.byaw = wrapPi(v.yaw - yaw); }
+        a.blend = false;
+        if (a.bx || a.bz || a.byaw) {
+            const k = Math.exp(-Math.max(dt, 0) * 3.5);
+            a.bx *= k; a.bz *= k; a.byaw *= k;
+            if (Math.abs(a.bx) + Math.abs(a.bz) + Math.abs(a.byaw) < 0.01) a.bx = a.bz = a.byaw = 0;
+            x += a.bx; z += a.bz; yaw += a.byaw;
+        }
         v.position.x = x; v.position.z = z;
         v.yaw = yaw;
         v.speed = a.speed;
@@ -338,13 +449,15 @@ export class HighwayTraffic {
         // lane position from the offset (beyond the outside lane: on the shoulder or a ramp alongside)
         const off0 = this.net.laneOffset(pr.w, pr.dir, 0);
         const lf = (pr.lat - off0) / C.LANE;
-        return { s: pr.s, w: pr.w, dir: pr.dir, laneF: Math.max(-0.5, lf), drift: 0, speed: Math.max(0, p.speed || 0), isPlayer: true, n, merging: lf > n - 0.6 };
+        return { s: pr.s, w: pr.w, dir: pr.dir, laneF: Math.max(-0.5, lf), drift: 0, speed: Math.max(0, p.speed || 0), isPlayer: true, n, merging: pr.w.big && lf > n - 0.6 };
     }
 
     update(dt, player) {
+        if (this._blocks) this._stream(player.x, player.z);
         if (!this.net || !(dt > 0)) return;
         const net = this.net;
         const px = player.x, pz = player.z;
+        this._t = this.clock();
 
         // ---- let go of cars the world has taken over ----
         for (const a of this.agents.slice()) {
@@ -363,7 +476,7 @@ export class HighwayTraffic {
                 if (pr && pr.w === a.w) { a.s = pr.dir === a.dir ? pr.s : a.w.len - pr.s; a.laneF = Math.max(-0.5, (pr.lat * (pr.dir === a.dir ? 1 : -1) - net.laneOffset(a.w, a.dir, 0)) / C.LANE); }
                 a.drift = 0;
             }
-            if (Math.hypot(v.position.x - px, v.position.z - pz) > C.DROP) this._remove(a);
+            if (Math.hypot(v.position.x - px, v.position.z - pz) > (a.w.big ? C.DROP : TOWN.DROP)) this._remove(a);
         }
 
         // ---- who is where, by way and direction (the player as one more car) ----
@@ -372,28 +485,55 @@ export class HighwayTraffic {
         for (const a of this.agents) put(a);
         const me = this._player(player);
         if (me) put(me);
+        // junctions free again: their car through and 10 m on (or gone)
+        for (const [node, e] of this._res) {
+            const a = e.a;
+            if (a.wreck || !this.agents.includes(a) || (a.w !== e.w && (a.w !== e.next || a.s > 10))) this._res.delete(node);
+        }
+        // who's nearing which junction (for giving way)
+        for (const l of this._arrive.values()) l.length = 0;
+        for (const a of this.agents) {
+            if (a.wreck || a.w.big) continue;
+            const toEnd = a.w.len - a.s, node = net.endNode(a.w, a.dir);
+            if (toEnd > 60 || !net.isJunction(node)) continue;
+            const c = net.endCtl(a.w, a.dir);
+            const free = c === 0 || ((c === 2 || c === 3) && signalLamp(c - 2, this._t) === 2);
+            let l = this._arrive.get(node);
+            if (!l) this._arrive.set(node, (l = []));
+            l.push({ a, eta: toEnd / Math.max(0.5, a.speed), free: free && a.speed > 2 });
+        }
 
         // ---- how many cars round here ----
         this._targetT -= dt;
         if (this._targetT <= 0) {
             this._targetT = 2;
-            this._near = net.waysNear(px, pz, C.SPAWN_MAX);
-            let laneKm = 0;
-            for (const w of this._near) laneKm += (w.len / 1000) * (w.nF + (w.oneway ? 0 : w.nB));
+            this._near = net.waysNear(px, pz, C.SPAWN_MAX).filter((w) => w.big || (net.sample(w, 1, w.len / 2, _p), Math.hypot(_p.x - px, _p.z - pz) < TOWN.SPAWN_MAX + w.len / 2));
+            let laneKm = 0, cars = 0;
+            for (const w of this._near) {
+                const lanes = w.nF + (w.oneway ? 0 : w.nB);
+                if (w.big) { laneKm += (Math.min(w.len, 2 * C.SPAWN_MAX) / 1000) * lanes; continue; }
+                // (a street: only its stretch inside the ring)
+                let inside = 0;
+                for (let i = 0; i + 1 < w.x.length; i++) if (Math.hypot((w.x[i] + w.x[i + 1]) / 2 - px, (w.z[i] + w.z[i + 1]) / 2 - pz) < TOWN.SPAWN_MAX) inside += w.cum[i + 1] - w.cum[i];
+                cars += (inside / 1000) * lanes * w.dens;
+            }
             // (only the stretch within the circle counts, roughly: a way's length is capped at the circle's width)
-            this.target = Math.min(this.poolSize, Math.round(Math.min(laneKm, (2 * C.SPAWN_MAX / 1000) * 8) * C.PER_LANE_KM));
+            this.target = Math.min(this.poolSize, Math.round(Math.min(laneKm, (2 * C.SPAWN_MAX / 1000) * 8) * C.PER_LANE_KM + cars));
         }
         // ---- new cars out of sight, in the ring round the player ----
         const first = this.agents.length < this.target * 0.3;
         for (let tries = 0; tries < (first ? 30 : 4) && this.agents.length < this.target && this._near && this._near.length; tries++) {
             const w = this._near[Math.floor(rnd() * this._near.length)];
+            if (!w.big && rnd() * 5 > w.dens) continue;   // (quiet streets picked less)
             const dir = w.oneway || rnd() < 0.5 ? 1 : -1;
             const n = net.lanes(w, dir);
             if (!n) continue;
             const s = rnd() * w.len;
             net.sample(w, dir, s, _p);
             const d = Math.hypot(_p.x - px, _p.z - pz);
-            if (d > C.SPAWN_MAX || d < (first ? 140 : C.SPAWN_MIN)) continue;
+            const R = w.big ? C : TOWN;
+            if (d > R.SPAWN_MAX || d < (first ? 140 : R.SPAWN_MIN)) continue;
+            if (this.ready && !this.ready(_p.x, _p.z)) continue;
             const j = Math.floor(rnd() * n);
             // room in that lane
             let ok = true;
@@ -450,8 +590,14 @@ export class HighwayTraffic {
                 else { gap = a.seenGap; vl = a.seenVl; }   // (driving on what they last saw)
             } else { a.seenGap = gap; a.seenVl = vl; }
 
+            // a town junction ahead: stop sign, signal, giving way, the corner
+            if (!a.w.big) {
+                const hold = this._junction(a, dt);
+                if (hold !== null && hold < gap) { gap = hold; vl = 0; }
+            }
             // wish speed: the limit as this driver takes it, less while distracted or tapping the brakes
             let v0 = Math.min(a.v0, a.w.speed * 1.3);
+            if (a.next && a.next.turn < 0.8 && !a.w.big) v0 = Math.min(v0, Math.sqrt(TOWN.TURN_SPEED ** 2 + 2 * 2.0 * Math.max(0, a.w.len - a.s - 4)));
             if (a.distracted > 0) v0 *= 0.9;
             if (a.tap > 0) v0 *= 0.72;
 
@@ -506,8 +652,19 @@ export class HighwayTraffic {
             // ---- along, and on into the next way ----
             a.s += a.speed * dt;
             while (a.s >= a.w.len) {
-                if (!a.next) { a.gone = true; break; }
+                if (!a.next) {
+                    // a dead end (or the edge of what's loaded): near the player a two-way street turns round, else the car goes
+                    const v = a.v;
+                    if (!a.w.big && !a.w.oneway && Math.hypot(v.position.x - px, v.position.z - pz) < 400) {
+                        a.dir = -a.dir; a.s = 0; a.lane = a.target = a.laneF = 0; a.blend = true; a.next = net.next(a.w, a.dir);
+                        a.stopDone = false; a.stopWait = 0;
+                        continue;
+                    }
+                    a.gone = true; break;
+                }
                 a.s -= a.w.len;
+                a.blend = true;
+                a.stopDone = false; a.stopWait = 0;
                 a.w = a.next.w; a.dir = a.next.dir;
                 const nn = net.lanes(a.w, a.dir);
                 if (a.lane > nn - 1) { a.lane = a.target = nn - 1; a.laneF = Math.min(a.laneF, nn - 1); }
@@ -519,7 +676,46 @@ export class HighwayTraffic {
             if (a.gone) { this._remove(a); continue; }
             if (!a.wreck) this._pose(a, dt);
         }
-        Object.assign(this.stats, { cars: this.agents.length, target: this.target, distracted });
+        let town = 0, waiting = 0;
+        for (const a of this.agents) { if (!a.w.big) town++; if (a.holding) waiting++; }
+        Object.assign(this.stats, { cars: this.agents.length, target: this.target, distracted, town, waiting });
+    }
+
+    /**
+     * The gap to where car a has to stop for the junction ahead (its stop line), or null to go on: a red (or a yellow it
+     * can stop for), a stop sign until it has stood a moment there, giving way (at a stop or yield sign) to cars coming
+     * through freely, and anyone else in the junction. Going in, it takes the junction till it's through.
+     */
+    _junction(a, dt) {
+        const net = this.net, w = a.w, toEnd = w.len - a.s;
+        a.holding = false;
+        if (toEnd > 70) return null;
+        const node = net.endNode(w, a.dir);
+        if (!net.isJunction(node) || this._res.get(node)?.a === a) return null;
+        const ctl = net.endCtl(w, a.dir), line = toEnd - TOWN.STOP_BACK;   // (centre to stop line)
+        const gapAt = Math.max(0.1, line + C.S0 - C.LEN / 2);
+        let hold = false;
+        if (ctl === 2 || ctl === 3) {
+            const lamp = signalLamp(ctl - 2, this._t);
+            if (lamp === 0 || (lamp === 1 && line > (a.speed * a.speed) / (2 * 3.5))) hold = true;   // red; yellow if it can stop
+            else return null;   // (green: the lights keep the crossing traffic apart, every lane goes)
+        } else if (ctl === 1 && !a.stopDone) {
+            if (a.speed < 0.05 && line < 4) { a.stopWait = (a.stopWait || 0) + dt; if (a.stopWait > TOWN.WAIT) { a.stopDone = true; this.stats.stops++; } }
+            hold = !a.stopDone;
+        }
+        // (at the line: brake to a standstill, not the car-following model's creep)
+        if (hold && line < 4 && a.speed < 2) a.speed = Math.max(0, a.speed - 4 * dt);
+        if (!hold && line < Math.max(5, a.speed * 1.6)) {
+            const r = this._res.get(node);
+            // (a holder stuck short of its line for long is passed over: a deadlock broken; one already in, never)
+            if (r && (this._t - r.t < TOWN.HOLD_MAX || r.a.w !== r.w || r.w.len - r.a.s < TOWN.STOP_BACK + 0.5)) hold = true;
+            else if (ctl === 1 || ctl === 4) {
+                for (const o of this._arrive.get(node) || []) if (o.a !== a && o.free && o.eta < TOWN.CLEAR_ETA) { hold = true; break; }
+            }
+            if (!hold) { this._res.set(node, { a, t: this._t, w, next: a.next && a.next.w }); return null; }
+        }
+        a.holding = hold;
+        return hold ? gapAt : null;
     }
 
     /** Every car off the road (and out of the shared list). */

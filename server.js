@@ -498,6 +498,32 @@ app.get('/api/radio-now', (req, res) => {
   res.json(out);
 });
 
+// Everyone's voices (js/game/tts.js): Kitten TTS and Kokoro made here, or baked ahead (tools/bakeVoices.mjs) (kokoroTts.js, in a worker thread), a WAV per line, kept.
+// voice: one of /api/tts/voices; speed: 0.8..1.25 in steps of 0.05 (few steps: more lines found already made);
+// p=1: someone talking to you (made before passing remarks). A line whose asker hung up before it was started is skipped.
+const kokoro = require('./kokoroTts');
+kokoro.start();
+app.get('/api/tts/voices', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(kokoro.status());
+});
+app.get('/api/tts', async (req, res) => {
+  const text = kokoro.normText(req.query.text);
+  const voice = String(req.query.voice || '');
+  const speed = kokoro.normSpeed(req.query.speed);
+  if (!text || !/^[A-Za-z_]{2,16}$/.test(voice)) return res.status(400).json({ error: 'text and voice required' });
+  const st = kokoro.status();
+  if (st.failed) return res.status(501).json({ error: 'No speech model here' });
+  let gone = false;
+  res.on('close', () => { gone = true; });
+  const clip = await kokoro.speak(text, voice, speed, { priority: req.query.p === '1', isGone: () => gone });
+  if (gone) return;
+  if (!clip) return res.status(503).json({ error: 'Not said' });
+  res.setHeader('Content-Type', clip.type);
+  res.setHeader('Cache-Control', 'public, max-age=604800');
+  res.send(clip.data);
+});
+
 // People's lines in the game, for browsers with no voices of their own (js/game/npcVoice.js), kept a while so a line's only fetched once
 const NPC_VOICE_LANGS = new Set(['en', 'en-GB', 'en-AU', 'en-IN', 'en-CA', 'en-ZA', 'zh-CN', 'zh-TW']);   // (zh-CN / zh-TW: Chinese Mode, two different voices)
 const npcVoiceCache = new Map();
@@ -785,7 +811,7 @@ function createServer() {
 }
 
 const server = createServer();
-const wss = attachMultiplayer(server, { log: (...a) => console.log(...a) });   // (late-bound: the admin console wraps console.log)
+const wss = attachMultiplayer(server, { log: (...a) => console.log(...a), forecast: true });   // (forecast: the weather by itself, js/game/forecast.js)   // (late-bound: the admin console wraps console.log)
 // Admin console on 127.0.0.1:ADMIN_PORT (ssh in, then npm run admin); ADMIN_PORT=0 turns it off
 if (process.env.ADMIN_PORT !== '0') require('./adminConsole').attachAdmin(wss);
 server.on('error', (e) => console.error('[server] error:', e.message));

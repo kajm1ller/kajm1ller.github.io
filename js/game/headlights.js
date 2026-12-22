@@ -44,7 +44,9 @@ export class Headlights {
             const reach = (v.length || 4.5) / 2 + C.NOSE;
             l.position.set(v.position.x + fx * reach, (v.position.y || 0) + C.HEIGHT, v.position.z + fz * reach);
             l.target.position.set(l.position.x + fx * 10, (v.position.y || 0) + 0.2, l.position.z + fz * 10);
-            l.intensity = C.INTENSITY * night;
+            // a lamp shot out (game.html breakCarLight) takes its half of the beam; a dead battery takes both
+            const B = v.brokenLights, dead = v.mech && v.mech.parts.battery && v.mech.parts.battery.cond <= 0;
+            l.intensity = dead ? 0 : C.INTENSITY * night * (B ? ((B.headL ? 0 : 0.5) + (B.headR ? 0 : 0.5)) : 1);
         };
         if (on) {
             if (player && !player.isPlane) place(player);

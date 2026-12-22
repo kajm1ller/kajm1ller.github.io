@@ -19,6 +19,7 @@
  */
 import * as THREE from 'three';
 import { parseMapPart, terrainKey } from './mapPartParse.js';
+import { ROAD_VERGE as VERGE } from './terrain.js';
 
 export const STREAM_DEFAULTS = Object.freeze({
     baseUrl: '/mapohio/',
@@ -348,17 +349,33 @@ export class MapStreamer {
         if (F) add(F.s, inFine);
         if (OB) add(OB.s, outer);
         if (!quads.length) return null;
+        // Near a graded road (terrain.js roadDeckAt: motorways, trunks, ramps on their own smooth surface) the grid's 16 m
+        // can't meet the road's edge: those quads are drawn as 4 m ones on drawnAt (eased into the road's embankment or
+        // cut). Only quads whose centre is within the verge + half a quad's diagonal: their outer edges are past the
+        // verge, where drawnAt is the grid itself, so they meet the 16 m quads round them with no crack.
+        const roads = !!t._roadGrid && typeof t.drawnAt === 'function';
+        if (roads) {
+            const fine = [];
+            for (let i = quads.length - 1; i >= 0; i--) {
+                const [qx0, qz0, qx1, qz1] = quads[i], st = qx1 - qx0;
+                if (st < 8 || !t.roadDeckAt((qx0 + qx1) / 2, (qz0 + qz1) / 2, VERGE + st * 0.71)) continue;
+                const k = Math.max(1, Math.round(st / 4)), f = st / k;
+                for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) fine.push([qx0 + a * f, qz0 + b * f, qx0 + (a + 1) * f, qz0 + (b + 1) * f, 1]);
+                quads.splice(i, 1);
+            }
+            for (const q of fine) quads.push(q);
+        }
         const n = quads.length, info = g.info;
         const pos = new Float32Array(n * 12), nrm = new Int16Array(n * 12), uv = new Float32Array(n * 8), col = new Uint16Array(n * 12);
         const index = new Uint32Array(n * 6);
         const off = this.loader.offset;
         const ax = x0 + s / 2, az = z0 + s / 2;   // the sheet's vertices round the cell's centre (precise far out)
         const su = Math.round(ax - off.x), sv = Math.round(-(az - off.z));   // (and its texture coordinates near 0: whole repeats)
-        quads.forEach(([qx0, qz0, qx1, qz1], q) => {
+        quads.forEach(([qx0, qz0, qx1, qz1, nearRoad], q) => {
             const cs = [[qx0, qz0], [qx0, qz1], [qx1, qz1], [qx1, qz0]];
             for (let i = 0; i < 4; i++) {
                 const [x, z] = cs[i], k = q * 4 + i;
-                pos[k * 3] = x - ax; pos[k * 3 + 1] = t.heightAt(x, z); pos[k * 3 + 2] = z - az;
+                pos[k * 3] = x - ax; pos[k * 3 + 1] = nearRoad ? t.drawnAt(x, z) : t.heightAt(x, z); pos[k * 3 + 2] = z - az;
                 nrm[k * 3 + 1] = 32767;
                 uv[k * 2] = x - off.x - su; uv[k * 2 + 1] = -(z - off.z) - sv;
                 col[k * 3] = info.r; col[k * 3 + 1] = info.g; col[k * 3 + 2] = info.b;

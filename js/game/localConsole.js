@@ -15,7 +15,7 @@ export const CLEAR_KINDS = ['cars', 'bodies', 'wanted', 'police', 'weather', 'al
 const HELP = [
     'status                    where you are, the weather, what is loaded',
     'tail [n]                  the last n lines of the game log (default 20)',
-    `weather <kind> [0-1]      ${WEATHER_KINDS.join(' | ')}`,
+    `weather <kind> [0-1]      ${WEATHER_KINDS.join(' | ')} (auto: back to the forecast)`,
     `spawn <what> [n]          ${SPAWN_KINDS.join(' | ')} (n up to 10)`,
     `clear <what>              ${CLEAR_KINDS.join(' | ')}`,
     'cls                       clear this console',
@@ -33,7 +33,8 @@ export function createLocalConsole(actions) {
         },
         weather(args) {
             const kind = (args[0] || '').toLowerCase();
-            if (!WEATHER_KINDS.includes(kind)) return `weather: ${WEATHER_KINDS.join(' | ')}`;
+            if (kind === 'auto') { actions.weather('auto', 1); return 'weather: back to the forecast'; }
+            if (!WEATHER_KINDS.includes(kind)) return `weather: ${WEATHER_KINDS.join(' | ')} | auto`;
             const k = args[1] !== undefined && Number.isFinite(Number(args[1])) ? Math.max(0, Math.min(1, Number(args[1]))) : 1;
             actions.weather(kind, k);
             return kind === 'clear' ? 'weather: clear' : `weather: ${kind} ${k}`;

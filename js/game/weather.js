@@ -275,11 +275,44 @@ class WeatherAudio {
         this.t = 0;
     }
 
-    update(dt, c, inside, tornadoNear) {
+    /**
+     * The outdoor warning siren (a tornado warning): a far-off wail that winds up and down as its horn turns, two
+     * detuned saws through a low-pass, the town's echo a little behind. Built the first time it's needed.
+     */
+    _sirenNodes() {
+        if (this.sir) return this.sir;
+        const ctx = this.ctx, g = ctx.createGain(), lp = ctx.createBiquadFilter(), oscs = [];
+        g.gain.value = 0;
+        lp.type = 'lowpass'; lp.frequency.value = 1500; lp.Q.value = 0.5;
+        for (const [type, mul, amp] of [['sawtooth', 1, 0.5], ['sawtooth', 1.5, 0.25], ['triangle', 1, 0.6]]) {
+            const o = ctx.createOscillator(), og = ctx.createGain();
+            o.type = type; o.frequency.value = 300 * mul; og.gain.value = amp;
+            o.connect(og).connect(lp);
+            o.start();
+            oscs.push({ o, mul });
+        }
+        const echo = ctx.createDelay(1.5), eg = ctx.createGain();
+        echo.delayTime.value = 0.7; eg.gain.value = 0.35;
+        lp.connect(g); lp.connect(echo).connect(eg).connect(g);
+        g.connect(this.out);
+        this.sir = { g, lp, oscs, t: 0 };
+        return this.sir;
+    }
+
+    update(dt, c, inside, tornadoNear, siren = 0) {
         const t = this.ctx.currentTime;
         this.t += dt;
         const muffle = inside ? 0.3 : 1;
-        const silent = c.rain < 0.01 && c.wind < 0.2 && tornadoNear < 0.01;
+        if (siren > 0 || this.sir) {
+            const S = this._sirenNodes();
+            S.t += dt;
+            // winds up over ~6 s, holds, sags; the turning horn swells it every ~9 s
+            const cyc = (S.t % 24) / 24, wind = cyc < 0.25 ? cyc / 0.25 : cyc < 0.8 ? 1 : 1 - (cyc - 0.8) / 0.2;
+            const f = 220 + 360 * Math.sqrt(wind), swell = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(S.t * 0.7), 2);
+            for (const { o, mul } of S.oscs) o.frequency.setTargetAtTime(f * mul, t, 0.25);
+            S.g.gain.setTargetAtTime(siren * 0.05 * swell * (0.3 + 0.7 * wind) * (inside ? 0.5 : 1), t, 0.3);
+        }
+        const silent = c.rain < 0.01 && c.wind < 0.2 && tornadoNear < 0.01 && !(siren > 0);
         // nothing to hear: off the speakers, so it isn't rendered at all (as engineAudio.js does)
         if (silent && this.on) { this.out.disconnect(); this.on = false; }
         else if (!silent && !this.on) { this.out.connect(this.ctx.destination); this.on = true; }
@@ -317,6 +350,7 @@ export class WeatherSystem {
         this.funnelMats = f.mats;
         scene.add(this.funnel);
         this.audio = null;
+        this.siren = 0;              // 0..1: the town's tornado siren (game.html, while a tornado warning is on)
     }
 
     /** The server's weather message (or a local one): blends over to it. */
@@ -332,7 +366,7 @@ export class WeatherSystem {
     /**
      * @param {number} dt
      * @param {object} c { camera, now (server-clock ms), fogBase { near, far }, sky (sky dome uniforms), sunLight, hemiLight, ambientLight, fillLight,
-     *   cloudLayer, sunGroup, daylight, inside, inCar, groundAt(x, z), audioCtx, pixelScale, onLightning({ x, z, ground, dist }) }
+     *   cloudLayer, skyClouds, cloudBase, sunGroup, daylight, inside, inCar, groundAt(x, z), audioCtx, pixelScale, onLightning({ x, z, ground, dist }) }
      */
     update(dt, c) {
         const k = Math.min(1, dt / BLEND_TIME * 3);
@@ -381,6 +415,20 @@ export class WeatherSystem {
             cu.uShadeColor.value.multiplyScalar(1 - 0.5 * o + fl);
             cu.uLitColor.value.lerp(cu.uShadeColor.value, o * 0.8);
             c.cloudLayer.windSpeed = 4 + w.wind * 26;
+        }
+        if (c.skyClouds) {
+            // the sky's clouds: fair-weather cumulus (c.cloudBase of the sky) closing up to a low, dark overcast, the
+            // colours greyed; lightning lights them from inside; they race with the wind
+            const su = c.skyClouds.uniforms, base = c.cloudBase !== undefined ? c.cloudBase : 0.3;
+            su.uCover.value = base + (1 - base) * Math.min(1, o * 1.08);
+            su.uDark.value = Math.min(1, o * o * 1.1);
+            if (o > 0.001) {
+                toGrey(su.uLit.value, 0.85, w.white);
+                toGrey(su.uShade.value, 0.6, w.white);
+                su.uSky.value.lerp(this.scene.fog ? this.scene.fog.color : su.uSky.value, o);
+            }
+            su.uFlash.value = fl;
+            this.cloudWind = 4 + w.wind * 26;
         }
 
         // ---- Rain and snow ----
@@ -436,7 +484,7 @@ export class WeatherSystem {
         }
 
         if (c.audioCtx && !this.audio) this.audio = new WeatherAudio(c.audioCtx);
-        if (this.audio && this.audio.ctx.state === 'running') this.audio.update(dt, w, !!c.inside || !!c.inCar, near);
+        if (this.audio && this.audio.ctx.state === 'running') this.audio.update(dt, w, !!c.inside || !!c.inCar, near, this.siren);
     }
 
     /** For debugging. */

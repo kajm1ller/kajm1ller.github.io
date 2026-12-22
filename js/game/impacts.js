@@ -705,8 +705,9 @@ export class ImpactSystem {
                 if (!o.visible || !h.face || o.userData.isImpactDecal) continue;
                 // through a window: whatever's behind it is the inside of the car, so nothing's painted on this car
                 if (isGlass(o)) break;
-                // not on the wheels (marks there spin round with them), the cabin's insides, or anyone sitting in it
-                if (isDriverPart(o) || isWheelOrCabin(o)) continue;
+                // not on anyone sitting in it (the window / gore code has them); the wheels (the hole turns with the tyre)
+                // and the cabin's insides (through a broken window) take holes like the body (carHits.js says what broke)
+                if (isDriverPart(o) || isRider(o)) continue;
                 // only a face turned towards the shot: a face seen from behind is the inside of a panel
                 const normal = h.face.normal.clone().transformDirection(o.matrixWorld);
                 if (normal.dot(dir) > 0) continue;
@@ -984,12 +985,12 @@ export class ImpactSystem {
     }
 }
 
-/** A car's wheel (tyre, hubcap, roller) or something inside its cabin (the driver's-view interior, seats, belt, controls, riders). */
-const WHEEL_OR_CABIN = /^(wheel_|civic_interior|cabin_|interior_static|seatbelt|steering_wheel|column_shifter|handbrake|ignition|infotainment|glass_shards|vehicle_(driver|passenger|rider))/;
-function isWheelOrCabin(o) {
+/** Someone in the car: a rider's / driver's rig, the seatbelt across them. */
+const RIDER = /^(seatbelt|glass_shards|vehicle_(driver|passenger|rider))/;
+function isRider(o) {
     for (let p = o; p; p = p.parent) {
         if (p.userData && p.userData.isVehicleRoot) return false;
-        if (WHEEL_OR_CABIN.test(p.name || '') || (p.userData && (p.userData.rig || p.userData.isRider))) return true;
+        if (RIDER.test(p.name || '') || (p.userData && (p.userData.rig || p.userData.isRider))) return true;
     }
     return false;
 }

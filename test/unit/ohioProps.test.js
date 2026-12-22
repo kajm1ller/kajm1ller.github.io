@@ -32,3 +32,13 @@ test('the two signal phases are never green together', () => {
     assert.equal(signalLamp(0, 1), 2);
     assert.equal(signalLamp(1, 1), 0);
 });
+
+test('gatherProps keeps the signs in range and re-indexes the street names across blocks', () => {
+    const a = { mapLamps: [], lamps: [], poles: [], spans: [], signals: [], signs: [10, 10, 0, 0, 90000, 0, 0, 35],
+        names: ['Main St', 'Far Rd'], nameSigns: [20, 20, 2, 0, 0, 1, 1571, 90000, 0, 1, 1, 0] };
+    const b = { mapLamps: [], lamps: [], poles: [], spans: [], signals: [], signs: [], names: ['Elm St', 'Main St'], nameSigns: [30, 30, 2, 1, 0, 0, 1571] };
+    const g = gatherProps([a, b], 0, 0, 1000);
+    assert.deepEqual(g.signs, [10, 10, 0, 0]);
+    assert.deepEqual(g.names, ['Main St', 'Far Rd', 'Elm St']);
+    assert.deepEqual(g.nameSigns, [20, 20, 2, 0, 0, 1, 1571, 30, 30, 2, 0, 0, 2, 1571]);
+});

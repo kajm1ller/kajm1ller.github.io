@@ -852,7 +852,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
     </div>
     <div id="hud-center" class="hud-stack">
         <div id="car-indicator"><span class="key-hint">(E) </span>Enter Car</div>
-        <div id="ped-talk-indicator"><span class="key-hint">(E) </span>Talk</div>
+        <div id="ped-talk-indicator"><span class="key-hint">(E) </span><span id="ped-talk-text">Talk</span></div>
         <div id="action-prompt"><span class="key-hint">(E) </span><span id="action-prompt-text"></span></div>
         <div id="robbery-bar"><div id="robbery-fill"></div></div>
     </div>
@@ -954,7 +954,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         <label><input type="checkbox" id="dev-infinite-ammo"> Infinite ammo</label>
         <label><input type="checkbox" id="dev-godmode"> God mode</label>
         <label><input type="checkbox" id="dev-disable-police"> Disable police</label>
-        <label>Weather <select id="dev-weather"><option value="clear">Clear</option><option value="clouds">Clouds</option><option value="rain">Rain</option><option value="thunderstorm">Thunderstorm</option><option value="blizzard">Blizzard</option><option value="tornado">Tornado</option></select></label>
+        <label>Weather <select id="dev-weather"><option value="auto">Auto (forecast)</option><option value="clear">Clear</option><option value="clouds">Clouds</option><option value="rain">Rain</option><option value="thunderstorm">Thunderstorm</option><option value="blizzard">Blizzard</option><option value="tornado">Tornado</option></select></label>
         <button class="dev-action" id="dev-clear-spawned" type="button">Remove spawned vehicles</button>
         <button class="dev-action" id="dev-fly-cam" type="button">Toggle fly camera (F12)</button>
         <button class="dev-action" id="dev-map-editor" type="button">Map editor</button>
@@ -1044,7 +1044,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { MapStreamer } from './js/game/mapStream.js';
         import { StreamBuildings } from './js/game/streamBuildings.js';
         import { updateAnchor, RENDER_ANCHOR, anchoredMeshes, anchorInstances } from './js/game/renderAnchor.js';
-        import { CloudLayer, createSkyMaterial, SKY_COLORS } from './js/game/environment.js';
+        import { CloudLayer, createSkyMaterial, createSkyClouds, SKY_COLORS } from './js/game/environment.js';
         import { WeatherSystem, WEATHER_KINDS, TORNADO } from './js/game/weather.js';
         import { createLocalConsole } from './js/game/localConsole.js';
         // The game's own log, for the local console's tail (from here on)
@@ -1061,6 +1061,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         import { TreeSystem, loadVegetation } from './js/game/vegetation.js';
         import { DayNightCycle } from './js/game/dayNight.js';
+        import * as Forecast from './js/game/forecast.js';
         import { loadStreetLamps, StreetLamps } from './js/game/streetLamps.js';
         import { loadPowerLines, PowerLines } from './js/game/powerLines.js';
         import { OhioProps } from './js/game/ohioProps.js';
@@ -1068,6 +1069,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { HighwayTraffic } from './js/game/highwayTraffic.js';
         import { OhioGuardrails } from './js/game/guardrails.js';
         import { OhioSignals } from './js/game/ohioSignals.js';
+        import { OhioSigns } from './js/game/ohioSigns.js';
         import { OhioNature } from './js/game/ohioNature.js';
         import { TownProps } from './js/game/townProps.js';
         import { collidePoles } from './js/game/poles.js';
@@ -1090,7 +1092,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { Person as SalviaPerson } from './js/game/salvia/salviaKit.js';
         import { DistrictStreamer } from './js/game/districtStreaming.js';
         import { Headlights } from './js/game/headlights.js';
-        import { Brawler, PUNCH_MOVES, findWallAhead, chargedDamage, chargedKnock } from './js/game/brawl.js';
+        import { Brawler, PUNCH_MOVES, findWallAhead, blowDamage, blowKnock } from './js/game/brawl.js';
         import { FootMotion } from './js/game/footMotion.js';
         import { BodySounds } from './js/game/bodySounds.js';
         import { GunMotion, reloadPlan } from './js/game/gunMotion.js';
@@ -1114,6 +1116,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { CarTrunks } from './js/game/carTrunk.js';
         import { CarDoors } from './js/game/carDoors.js';
         import { NpcVoices, VOICE_LANG } from './js/game/npcVoice.js';
+        import { ttsProbe, KAJ_SEED } from './js/game/tts.js';
         import { ChineseDragons } from './js/game/chineseDragons.js';
         import { ChineseScenery } from './js/game/chineseScenery.js';
         import { PhoneLine, PhoneEq, RadioVoices } from './js/game/phoneCall.js';
@@ -1121,7 +1124,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { VlogRecorder, saveVlog, VlogVoice } from './js/game/vlogRecorder.js';
         import { BLOSSOM } from './js/game/vegetation.js';
         import { NpcLife } from './js/game/npcLife.js';
-        import { openingLine, chatReply, chatOptions, nameFor, snagLine, buzzLine, GUN_SCARED, GUN_DRAW, FIGHT_INSULTS } from './js/game/npcTalk.js';
+        import { openingLine, nameFor, snagLine, buzzLine, GUN_SCARED, GUN_DRAW, FIGHT_INSULTS } from './js/game/npcTalk.js';
+        import { StreetTalk, temperFor } from './js/game/streetTalk.js';
         import { SmallTalkDeck } from './js/game/npcSmallTalk.js';
         import { Bars, BAR_CONFIG } from './js/game/bars.js';
         import { SnagService, SNAG_MENU, SNAG_PRICES, SNAG_CONFIG, snagTotals, RoadRouter } from './js/game/snag.js';
@@ -1139,7 +1143,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { NetOwner, NetReplica, NetCops } from './js/game/netWorld.js';
         import { CarRiders, npcOccupants, seatWorld, seatLocal, seatRider } from './js/game/riders.js';
         import { AirTraffic } from './js/game/airTraffic.js';
+        import { AirWeapons, airLoadout } from './js/game/airWeapons.js';
+        import { WalmartTalk } from './js/game/walmart/walmartTalk.js';
         import { PropPhysics } from './js/game/propPhysics.js';
+        import { LooseThings, THINGS, interiorPlacements, keySeed, thingSound } from './js/game/looseThings.js';
         import { Seatbelt } from './js/game/seatbelt.js';
         import { DmtSound } from './js/game/dmtSound.js';
         import { DRUGS, DRUG_IDS, DMT_TRIP, DRUG_WARM_IDS, buildDrugViewmodel, buildDrugWorldModel, restPose, idleDrugViewmodel, DrugUse, DrugEffects, DrugAudio } from './js/game/drugs.js';
@@ -1147,10 +1154,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { DrugPostFX, SmokePuffs } from './js/game/drugFx.js';
         import { MermaidWorld } from './js/game/mermaid/mermaidWorld.js';
         import { SalviaWorld } from './js/game/salvia/salviaWorld.js';
-        import { CarInterior, GlassShatterSystem, SCREEN_BUTTONS } from './js/game/carInterior.js';
+        import { CarInterior, GlassShatterSystem, SCREEN_BUTTONS, playGlassShatter } from './js/game/carInterior.js';
+        import { CarBuild } from './js/game/carSim.js';
+        import { platformOf, SLOT as CAR_SLOT } from './js/game/carParts.js';
+        import { classifyCarHit, applyCarHit, describeCarHit } from './js/game/carHits.js';
         import { HandEditor } from './js/game/handEditorUI.js';
         import { handOf, applyHandTweak, applyFingerTweak, tweakVersion } from './js/game/handEditor.js';
-        import { CAR_MODELS, CAR_MODEL_IDS, pickCarModel, pickCarColor, getWindowFrames, pointInPoly } from './js/game/carModels.js';
+        import { CAR_MODELS, CAR_MODEL_IDS, pickCarModel, pickCarColor, getWindowFrames, pointInPoly, buildCarMesh } from './js/game/carModels.js';
         import { EngineSound } from './js/game/engineAudio.js';
         import { TrafficAudio } from './js/game/trafficAudio.js';
         import { DowntownCruiser } from './js/game/downtownCruiser.js';
@@ -1287,6 +1297,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             name: 'SunCoreMaterial',
             color: 0xfffbe6,
             fog: false,
+            depthWrite: false,   // (the sky's clouds, further out, are drawn over it: they pass in front of the sun)
             toneMapped: false // as bright as the sky shader's solar disc around it
         });
         const sunCoreMesh = new THREE.Mesh(sunCoreGeo, sunCoreMat);
@@ -1325,6 +1336,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         });
         const sunHaloMesh = new THREE.Mesh(sunHaloGeo, sunHaloMat);
         sunHaloMesh.name = 'sun_corona_halo';
+        sunHaloMesh.renderOrder = -6;   // (before the sky's clouds: they pass in front of it)
         sunSkyGroup.add(sunHaloMesh);
         scene.add(sunSkyGroup);
 
@@ -1373,6 +1385,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             sunDirection
         });
         scene.add(cloudLayer.mesh);
+        // The sky's clouds (environment.js createSkyClouds): billowing cumulus and high cirrus worked out per pixel,
+        // lit by the sun, colouring at sunset, closing up into an overcast with the weather. Super low graphics keeps
+        // the old sprite puffs (cloudLayer) instead.
+        const skyClouds = lowestSpec ? null : createSkyClouds({ octaves: lowSpecDevice ? 4 : 5, shadowSteps: lowSpecDevice ? 1 : 3 });
+        if (skyClouds) { scene.add(skyClouds.mesh); cloudLayer.mesh.visible = false; }
 
         // Day/night cycle: moves the sun and moon and drives sky, fog, light levels, clouds and the
         // sky reflection map for every physically based surface (car paint, glass, water, wet asphalt)
@@ -1388,6 +1405,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             ambientLight,
             fillLight,
             cloudLayer,
+            skyClouds,
             sunGroup: sunSkyGroup
         });
         // ?time=<hour> (e.g. ?time=21.5) starts the clock at that time of day instead of the shared one
@@ -1399,17 +1417,62 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const weather = new WeatherSystem({ scene, lowSpec: lowSpecDevice });
         let serverSkew = 0;                                   // server clock - ours (ms), from 'welcome' / 'clock'
         const serverNow = () => Date.now() + serverSkew;
-        /** Local weather (single player / testing): a tornado comes in from 320 m off towards where you are. */
+        /** A tornado's path: in from 320 m off, through where you are, and on (weather.js tornadoAt). */
+        function tornadoPathHere() {
+            const a = Math.random() * Math.PI * 2, R = 320;
+            return { ox: myPosition.x + Math.cos(a) * R, oz: myPosition.z + Math.sin(a) * R, tx: myPosition.x, tz: myPosition.z, dur: Math.round((R * 2) / TORNADO.SPEED) };
+        }
+        /**
+         * Local weather (single player / testing, the dev menu, the / console). It holds for WEATHER_HOLD_MS, then the
+         * forecast takes over again; 'auto' hands back to the forecast at once.
+         */
+        const WEATHER_HOLD_MS = 15 * 60 * 1000;
+        let weatherHeldUntil = 0, forecastSpell = null;
         function setLocalWeather(kind, intensity = 1) {
+            if (kind === 'auto') { weatherHeldUntil = 0; forecastSpell = null; updateForecastWeather(true); return weather.stats(); }
+            weatherHeldUntil = Date.now() + WEATHER_HOLD_MS;
             const msg = { kind, intensity: kind === 'clear' ? 0 : intensity, seed: Math.floor(Math.random() * 1e9), at: serverNow() };
-            if (kind === 'tornado') {
-                const a = Math.random() * Math.PI * 2, R = 320;
-                msg.tornado = { ox: myPosition.x + Math.cos(a) * R, oz: myPosition.z + Math.sin(a) * R, tx: myPosition.x, tz: myPosition.z, dur: Math.round((R * 2) / TORNADO.SPEED) };
-            }
+            if (kind === 'tornado') msg.tornado = tornadoPathHere();
             weather.set(msg);
             return weather.stats();
         }
-        window.__WEATHER__ = { set: setLocalWeather, stats: () => weather.stats(), sys: weather, kinds: WEATHER_KINDS };
+        /**
+         * The weather by itself (forecast.js): every game works out the same spells from the clock. In multiplayer the
+         * server runs it (and aims the tornadoes); on your own it's done here, a tornado heading for where you are.
+         * Also the alerts: a toast when a warning / watch starts, and the tornado siren while a tornado is down.
+         */
+        let _fcT = 0, _alertsShown = new Set();
+        function updateForecastWeather(force = false, dt = 0) {
+            _fcT -= dt;
+            if (_fcT > 0 && !force) return;
+            _fcT = 1;
+            const h = Forecast.gameHours(serverNow());
+            const online = !!(mp && mp.isOnline);
+            if (!online && Date.now() >= weatherHeldUntil) {
+                const sp = Forecast.weatherAt(h);
+                if (!forecastSpell || forecastSpell.id !== sp.id || force) {
+                    forecastSpell = sp;
+                    const msg = Forecast.spellWeather(sp);
+                    // (the blend in weather.js eases it over; a tornado is aimed at you now and starts now)
+                    if (sp.kind === 'tornado') { msg.tornado = tornadoPathHere(); msg.at = serverNow(); }
+                    weather.set(msg);
+                }
+            }
+            // warnings (the forecast's, or a tornado down from the admin console)
+            const list = Forecast.alerts(h);
+            if (weather.kind === 'tornado' && !list.some((a) => a.kind === 'tornado' && a.level === 'warning')) list.unshift({ level: 'warning', kind: 'tornado', title: 'TORNADO WARNING', text: 'A tornado is on the ground nearby. Take shelter now.' });
+            currentAlerts = list;
+            for (const a of list) {
+                if (_alertsShown.has(a.title)) continue;
+                _alertsShown.add(a.title);
+                showToast(`${a.level === 'warning' ? '⚠️' : '🟡'} ${a.title}: ${a.text}`, a.level === 'warning' ? 6000 : 4500);
+            }
+            for (const t of [..._alertsShown]) if (!list.some((a) => a.title === t)) _alertsShown.delete(t);
+            weather.siren = weather.tornadoNow || list.some((a) => a.kind === 'tornado' && a.level === 'warning') ? 1 : 0;
+        }
+        let currentAlerts = [];
+        window.__WEATHER__ = { set: setLocalWeather, stats: () => weather.stats(), sys: weather, kinds: WEATHER_KINDS,
+            forecast: Forecast, alerts: () => currentAlerts, held: () => Math.max(0, weatherHeldUntil - Date.now()) };
 
         // Real 3D trees replace the OSM2World billboards once the map has loaded
         let treeSystem = null;
@@ -1545,7 +1608,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // ?streaming=0 turns it off and everything spawns all around the player as before
         const districtStreamer = new DistrictStreamer({ enabled: new URLSearchParams(location.search).get('streaming') !== '0' });
         districtStreamer.update(playerStartPos.x, playerStartPos.z);
-        const HIGHWAY_POOL = lowestSpec ? 40 : lowSpecDevice ? 90 : 200;   // cars on the motorways / trunk roads round the player (highwayTraffic.js)
+        const HIGHWAY_POOL = lowestSpec ? 50 : lowSpecDevice ? 110 : 260;   // cars on Ohio's roads round the player, motorways to side streets (highwayTraffic.js)
         const trafficManager = new TrafficManager(roadNetwork, spatialGrid, { useInstancing: true, densityAt: trafficDensityAt, streamer: districtStreamer });
         const trafficVehicles = trafficManager.initFleet(lowestSpec ? 16 : lowSpecDevice ? 30 : 56, scene, {
             center: playerStartPos,
@@ -1564,18 +1627,25 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Cars in the parking lots (fuller downtown at night) and queued in drive-throughs; they
         // join the traffic vehicle list so they collide, take bullets and can be stolen like any car
         const parkedCars = new ParkedCars({ nav: cityNav, list: trafficVehicles, lowSpec: lowSpecTier });
-        // Cars on every motorway and trunk road in Ohio round the player (highwayTraffic.js, mapohio/highways.json): real
-        // Vehicles in the same list, so they crash, take bullets and can be stolen like the town's
+        // Cars on Ohio's roads round the player (highwayTraffic.js: every motorway and trunk road, and outside BG and the
+        // modelled towns every street, from mapohio/roads; stop signs and signals as drawn): real Vehicles in the same list,
+        // so they crash, take bullets and can be stolen like the town's
         let _hwPick = 0;
         const highwayTraffic = new HighwayTraffic({
             list: trafficVehicles, pool: HIGHWAY_POOL, ground: groundY,
+            ready: (x, z) => terrain.groundReadyAt(x, z), clock: () => performance.now() / 1000,   // (ohioSignals.js's clock)
             makeVehicle: (i) => {
                 const modelId = pickCarModel(((_hwPick += 0.6180339887) % 1));
                 return new Vehicle(`highway_${i}`, 0, 0, 0, pickCarColor(modelId, (_hwPick * 1.7 + 0.29) % 1), false, modelId);
             },
             onHonk: (v, pattern) => { if (_trafficAudio) _trafficAudio.honk(v, pattern); }
         });
-        if (new URLSearchParams(location.search).get('highways') !== '0') highwayTraffic.load('/mapohio/highways.json').then((h) => { if (h.net) bootLog(`Highway traffic: ${h.net.ways.length} motorway / trunk ways`, 'ok'); });
+        if (new URLSearchParams(location.search).get('highways') !== '0') {
+            highwayTraffic.loadBlocks('/mapohio/roads/').then((h) => {
+                if (h._blocks) bootLog(`Road traffic: ${h._blocks.have.size} blocks of Ohio's roads`, 'ok');
+                else h.load('/mapohio/highways.json').then((hh) => { if (hh.net) bootLog(`Highway traffic: ${hh.net.ways.length} motorway / trunk ways`, 'ok'); });
+            });
+        }
         window.__HIGHWAY__ = highwayTraffic;   // debug: .stats, .agents
         if (cityNav) bootLog(`Parking: ${cityNav.stallCount} stalls, ${cityNav.driveThrus.length} drive-throughs, ${cityNav.doorCount} building doors`, 'ok');
 
@@ -1620,6 +1690,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const ohioPower = new PowerLines(scene, { poles: [], spans: [] }, { castShadow: !lowSpecDevice, audioCtx: () => _carAudioCtx });
         for (const m of [ohioLamps.poles, ohioLamps.lenses, ohioLamps.posts, ohioLamps.lanterns, ohioLamps.glows, ohioLamps.pools, ...ohioPower.meshes]) anchorInstances(m);
         const ohioSignals = new OhioSignals(scene);
+        const ohioSigns = new OhioSigns(scene);   // stop / yield / speed limit / street name signs (ohioSigns.js)
         let ohioProps = null;
         let ohioWater = null;
         let ohioGuardrails = null;
@@ -1880,6 +1951,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     rightHandOff: !!(seatbelt && seatbelt.held) || vlogInHand(),             // pulling the seatbelt across, or filming
                     reach: carReachHeld && !aiming,
                     reachPoint: _cockpitReachPoint,
+                    flipPoint: flipPoint(),
+                    flip: !!flipPoint(),
                     honk: hornHeld,
                     radioTitle: !isEngineRunning(v) ? '' : radioUsesTuner() ? radioScreenTitle() : track ? track.title : '',
                     radioPlaying: radioState.isPlaying && !radioState.isUserPaused,
@@ -3632,6 +3705,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     }
                     // food and soft drinks (Snag): a little health back, and nobody calls the police over a burger
                     if (DRUGS[use.id].heal) { playerHealth = Math.min(100, playerHealth + DRUGS[use.id].heal); updatePlayerHealthHUD(); }
+                    looseThings.consumed(use.id, myPosition);   // (someone else's burger: they saw that)
                     if (!DRUGS[use.id].food) reportDrugUse(use.id);
                     if (DRUGS[use.id].trip === 'mermaid') startLsdTrip();
                     else if (DRUGS[use.id].trip === 'salvia') startSalviaTrip();
@@ -4067,7 +4141,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let rimAudio = null, _rimAcc = 0;
         function updateRimScrape(v, dt) {
             if (v) syncWheels(v.getMesh(), v.mech);
-            const rims = v && v.mech && v.mech.out.rims && !(v.flight && v.flight.on) && !v.garageHold ? v.mech.out.rims : null;
+            const rims = v && v.mech && v.mech.out.rims && !(v.flight && v.flight.on) && !v.garageHold ? v.mech.out.rims.filter((r) => !r.flat) : null;
             const sp = v ? Math.abs(v.speed || 0) : 0;
             const k = rims && rims.length ? Math.min(1, sp / 18) * Math.min(1, rims.length / 2 + 0.5) : 0;
             // sparks: trailing back from each corner's contact patch, more for a dragging hub
@@ -4182,7 +4256,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const cam = new THREE.OrthographicCamera(-EXT, EXT, EXT, -EXT, 10, 9000);
             cam.position.set(0, 5000, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true);
             const hid = [];
-            for (const o of [sunSkyGroup, cloudLayer && cloudLayer.mesh, weather && weather.rain, weather && weather.snow, weather && weather.funnel]) if (o && o.visible) { o.visible = false; hid.push(o); }
+            for (const o of [sunSkyGroup, cloudLayer && cloudLayer.mesh, skyClouds && skyClouds.mesh, weather && weather.rain, weather && weather.snow, weather && weather.funnel]) if (o && o.visible) { o.visible = false; hid.push(o); }
             const fog = scene.fog, bg = scene.background;
             scene.fog = null; scene.background = null;
             // (every tile, not just what the fog left in)
@@ -4491,6 +4565,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return true;
         };
         let lastHeldStack = inventory.selectedItem();
+        const thingVMs = new Map();     // a picked-up thing's viewmodel by id (getThingVM)
         inventory.onChange(() => {
             if (inventory.selectedItem() !== lastHeldStack) {
                 lastHeldStack = inventory.selectedItem();
@@ -4499,8 +4574,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         });
 
         let lastShotTime = 0;
-        // Fists (Hands slot): combos of jabs, crosses, hooks and uppercuts (brawl.js); right mouse blocks,
-        // G grabs (and drags) someone, F pins them to a wall, looking down at someone on the ground stomps
+        // Bare hands (Hands slot): a click slaps, the next shoves them back, clicking on punches (brawl.js; flick the
+        // mouse with a slap or hook, or walk into it, for weight); right mouse covers up, G grabs (and drags) someone, F pins them to a wall,
+        // looking down at someone on the ground stomps
         const brawler = new Brawler();
         let brawlDt = 1 / 60;
         const footMotion = new FootMotion();
@@ -4548,24 +4624,25 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let viewmodelRecoil = 0;
         let sprayParticleTime = 0;
 
-        // Two fists, low in view. The viewmodel is mirrored for the left-handed Kaj, so the jabbing
-        // fist (built on the right here) ends up as his left hand
+        // Two open hands hanging at your sides, low in the corners of the view. The viewmodel is mirrored for the
+        // left-handed Kaj, so the lead hand (built on the right here) ends up as his left
         function createHandsViewmodel() {
             const group = new THREE.Group();
             group.name = 'viewmodel_hands';
-            // Kaj's fists (vmArms.js): brawl.js poses each group; the arm in it clenches or reaches (updateViewmodel)
-            const fist = (x) => {
+            // Kaj's hands (vmArms.js): brawl.js poses each group (origin at the wrist); the hand in it hangs loose,
+            // goes flat to slap, opens to shove, makes a fist to punch, takes hold (updateViewmodel)
+            const hand = (side) => {
                 const f = new THREE.Group();
-                const arm = buildFist(Math.sign(x));
+                const arm = buildArm({ side });
+                arm.setPose(HAND_POSES.relaxed);
                 f.add(arm.root);
                 f.userData.arm = arm;
-                f.position.set(x, -0.17, -0.38);
-                f.rotation.set(0.15, 0, -Math.sign(x) * 0.15);
+                f.userData.side = side;
                 group.add(f);
                 return f;
             };
-            group.userData.lead = fist(0.17);
-            group.userData.rear = fist(-0.17);
+            group.userData.lead = hand(1);
+            group.userData.rear = hand(-1);
             // The stomping leg (only seen mid-stomp): jeans and a sneaker, sole down
             const leg = new THREE.Group();
             const jeans = new THREE.MeshLambertMaterial({ color: 0x31435e });
@@ -4882,6 +4959,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (w.type === 'guitar') return getGuitarVM(w.id === BASS_ID ? bass : guitar).group;
             if (w.type === 'shovel') return getShovelVM().group;
             if (w.type === 'lockpick') return getPickVM().group;
+            if (w.type === 'thing') return getThingVM(w.id).group;
             return getGunViewmodel(w.id);
         }
 
@@ -5032,8 +5110,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (w.type === 'spray') help = 'C colors · V spray / image · Hold Tab weapon wheel';
             if (w.type === 'rod') help = 'Hold click: cast · Click when it bites · Hold click: reel, A/D: steer the rod · R bait · J fish log';
             else if (w.type === 'guitar') help = 'Click: the fretboard (play, tune, record a sequence) · E at the amp: plug in, tone · E at the stand: put it back';
-            else if (w.type === 'hands') help = 'Click punch (keep clicking for combos; look down to stomp) · Right block · G grab/drag · F pin to wall · Tab weapon wheel';
+            else if (w.type === 'hands') help = 'Click slap, then shove · keep clicking to punch (flick the mouse with a slap or hook to put weight in) · look down to stomp · Right cover up · G grab/drag · F pin to wall · Tab weapon wheel';
             else if (w.type === 'drug') help = 'Click to use · Hold Tab weapon wheel';
+            else if (w.type === 'thing') help = 'Click: toss it · Hold click / Q: wind up a throw · Tap Q: put it down · Hold Tab weapon wheel';
             else if (w.type === 'psychic') help = (w.power === 'head' ? 'Hold click and stare at someone'
                 : w.power === 'tk' ? 'Hold click to lift someone · swing them into walls · scroll nearer / further · let go to throw'
                 : w.power === 'push' ? 'Hold click to gather · let go to blast everything in front of you away'
@@ -5055,7 +5134,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const w = currentWeapon();
             if (w && w.type === 'gun') ensureGunAudio();
             cancelDrugUse();
-            const all = [...viewmodelMeshes, ...gunViewmodels.values(), ...[...drugViewmodels.values()].map((d) => d.group), guitar.vm && guitar.vm.group, bass.vm && bass.vm.group];
+            const all = [...viewmodelMeshes, ...gunViewmodels.values(), ...[...drugViewmodels.values()].map((d) => d.group), ...[...thingVMs.values()].map((t) => t.group), guitar.vm && guitar.vm.group, bass.vm && bass.vm.group];
             const next = viewmodelRoot ? currentViewmodel() : null;
             // Put away what's in hand (gunMotion lowers it out of view), then draw the next one
             const shown = switchFrom && switchFrom.vm.visible ? switchFrom.vm : all.find((vm) => vm && vm.visible && vm !== next);
@@ -5841,20 +5920,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             talkHint.style.display = show ? 'block' : 'none';
         }
-        let barShove = null;
-        // The haymaker's charge: a little bar under the crosshair while the punch is held back
-        const chargeBar = document.createElement('div');
-        chargeBar.style.cssText = 'position:fixed;left:50%;top:calc(50% + 22px);transform:translateX(-50%);width:54px;height:4px;border-radius:2px;background:rgba(0,0,0,0.45);z-index:30;display:none;overflow:hidden;pointer-events:none';
-        chargeBar.innerHTML = '<div style="height:100%;width:0;background:#ffd23f"></div>';
-        document.body.appendChild(chargeBar);
-        function updateChargeBar() {
-            const k = brawler.chargeAmount;
-            chargeBar.style.display = k > 0 ? 'block' : 'none';
-            if (k > 0) {
-                chargeBar.firstChild.style.width = (k * 100).toFixed(0) + '%';
-                chargeBar.firstChild.style.background = k >= 0.99 ? '#ff5b4a' : '#ffd23f';
-            }
-        }   // a shove back from someone you kept barging into: { x, z, t }
+        let barShove = null;   // a shove back from someone you kept barging into: { x, z, t }
         // The drinks menu at a bar counter (E): 1-3 buys one (it goes in your hotbar, in your hand), Esc closes
         const BAR_DRINKS = [{ id: 'beer', price: 5 }, { id: 'whiskey', price: 7 }, { id: 'vodka', price: 8 }];
         let barMenuOpen = false;
@@ -6616,7 +6682,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     playerVehicle: () => (playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null),
                     cars: () => spawnedVehicles,
                     bodyDamage: (v) => ({ dents: crashes.bodyDamage(v), windows: Object.values(v.brokenWindows || {}).filter(Boolean).length, shot: v.shotDamage || 0, fire: !!v.carFire }),
-                    repairBody: (v) => { stopCarFire(v); crashes.repair(v); glassShatter.repairWindows(v); v.shotDamage = 0; const ci = getCarInterior(v); if (ci) ci.cabinExposed = false; },
+                    repairBody: (v) => { stopCarFire(v); crashes.repair(v); glassShatter.repairWindows(v); v.shotDamage = 0; repairShotParts(v); const ci = getCarInterior(v); if (ci) ci.cabinExposed = false; },
                     myPos: () => myPosition,
                     uiOpen: (open) => { if (open) releaseHeldKeys(); garageUiOpen = open; },
                     // the mod screen has the camera (renderFrame asks autoShop.placeCamera): out of the seat, the HUD away
@@ -6733,27 +6799,41 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             });
             doorTalkEl.style.display = 'block';
         }
-        /** Just your answers, for someone you're talking to in the street (what they said is in the dialog box). */
-        function showChatOptions(options) {
-            doorTalkEl.textContent = '';
-            doorTalkOpts = options;
-            doorTalkEl.style.cssText = 'position:fixed;right:18px;bottom:96px;z-index:32;width:min(330px,44vw);background:rgba(10,10,12,0.78);border:1px solid rgba(255,255,255,0.14);border-radius:12px;padding:9px 10px;color:#eee;font:14px system-ui,sans-serif';
-            options.forEach((o, i) => {
-                const row = document.createElement('div');
-                row.style.cssText = `margin-top:${i ? 5 : 0}px;padding:4px 9px;background:rgba(255,255,255,0.07);border-radius:7px;cursor:pointer;font-size:14px`;
-                const key = document.createElement('b');
-                key.style.color = '#ffd76a';
-                key.textContent = `${i + 1}  `;
-                row.append(key, o.label);
-                row.addEventListener('pointerdown', (e) => { e.preventDefault(); chooseChat(i); });
-                doorTalkEl.appendChild(row);
-            });
-            doorTalkEl.style.display = 'block';
-        }
 
         // ---- Lockpicking (lockpick.js), as in Skyrim and Fallout: the mouse moves the pick, holding click or A / D turns the lock
         const pickUI = typeof document !== 'undefined' ? new PickUI() : null;
         let picking = null, pickVM = null;
+        // ---- A thing in your hand (looseThings.js): its model in Kaj's hand, low on the right of the view; it draws back
+        // and up as you wind up a throw (throwPower)
+        // (thingVMs: up by the inventory, as onWeaponSwitched reads it)
+        function getThingVM(id) {
+            let V = thingVMs.get(id);
+            if (!V) {
+                const group = new THREE.Group(), T = THINGS[id];
+                group.name = `viewmodel_thing_${id}`;
+                const { group: model, half } = looseThings.model(id);
+                // held the way you'd hold it: a phone, a tablet, a laptop or a tool stood up in the hand; a glass upright; a ball in the palm
+                const flat = T.cat === 'tech' || T.cat === 'tool';
+                if (flat) { model.rotation.set(-Math.PI / 2 + 0.35, 0, T.cat === 'tool' ? Math.PI / 2 : 0); }
+                const big = Math.max(half.x, half.y, half.z);
+                model.position.set(0, T.cat === 'ball' ? big * 0.6 : flat ? big * 0.55 : half.y * 0.5, T.cat === 'ball' ? -big * 0.4 : -0.01);
+                model.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+                group.add(model);
+                const hand = buildHoldingHand({ side: 1, pose: T.cat === 'ball' ? 'open' : 'hold', scale: 1.15 });
+                hand.group.position.set(0, 0.02, 0);
+                group.add(hand.group);
+                V = { group, big };
+                thingVMs.set(id, V);
+            }
+            if (viewmodelRoot && V.group.parent !== viewmodelRoot) viewmodelRoot.add(V.group);
+            return V;
+        }
+        function poseThingVM(vm, bobX, bobY) {
+            const k = throwPower(), big = Math.min(0.2, (thingVMs.get(currentWeapon().id) || { big: 0.05 }).big);
+            vm.position.set(0.2 + bobX, -0.22 + bobY - big * 0.6 + k * 0.08, -0.38 - big * 0.4 + k * 0.14);
+            vm.rotation.set(-0.1 + k * 0.7, 0, 0.15 - k * 0.2);
+            vm.visible = true;
+        }
         function getPickVM() {
             if (!pickVM) pickVM = buildLockpickViewmodel();
             if (viewmodelRoot && pickVM.group.parent !== viewmodelRoot) viewmodelRoot.add(pickVM.group);
@@ -6811,7 +6891,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             lootIds: ['beer', 'frozenpizza', 'burrito', 'nuggets', LOCKPICK_ID]
         });
         // ---- People's voices (npcVoice.js) and talking back (npcTalk.js)
-        const npcVoices = new NpcVoices({ quiet: () => dmtLocked || !gameStarted });
+        // (Kokoro's voices from the server where it has them, tts.js: played into the game's audio, from where people stand)
+        ttsProbe();
+        const npcVoices = new NpcVoices({ quiet: () => dmtLocked || !gameStarted, ctx: () => _carAudioCtx || (gameStarted ? ensureCarAudioEngine() : null) });
         const pedFemale = (ped) => {
             const L = ped.mesh && ped.mesh.userData.look;
             return L ? L.hairStyle === 'long' || !!L.skirt : pedSeed(ped) % 2 === 0;
@@ -6828,7 +6910,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // ('shout': cuts in like a priority line, but it's someone across the street, not someone talking to you)
             if (priority === 'shout' && d > 35) return false;
             const volume = priority === true ? 1 : priority === 'shout' ? Math.max(0.3, 1 - d / 42) : Math.max(0.2, 1 - d / 14);
-            return npcVoices.say(text, { seed: pedSeed(ped), female: pedFemale(ped), priority: !!priority, volume, who: ped });
+            return npcVoices.say(text, { seed: pedSeed(ped), female: pedFemale(ped), priority: !!priority, volume, who: ped, pos: ped.mesh.position });
         }
 
         // ============ WITNESSES (witnesses.js): crimes get called in by whoever saw them ============
@@ -7019,7 +7101,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         function escapeHtmlText(t) { return String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]); }
         const _wMark = new THREE.Vector3();
+        const _voiceEar = { x: 0, z: 0, rx: 1, rz: 0 };
         function updateWitnesses(dt) {
+            // (where people's voices are heard from: the camera, its right hand)
+            const m = camera.matrixWorld.elements, rl = Math.hypot(m[0], m[2]) || 1;
+            _voiceEar.x = camera.position.x; _voiceEar.z = camera.position.z; _voiceEar.rx = m[0] / rl; _voiceEar.rz = m[2] / rl;
+            npcVoices.update(_voiceEar);
             witnesses.update(dt);
             policeRadioVoices.update(dt);
             if (policeSystem && !policeSystem.wantedLevel && !(policeSystem.heatZone) && policeRadioVoices.queue.length) policeRadioVoices.queue.length = 0;
@@ -7080,8 +7167,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const npcLife = new NpcLife({
             sys: pedestrianSystem,
             say: (ped, text, o) => {
-                // (one voice at a time: only someone hurt or dying talks over whoever's speaking; the rest wait or are just words)
-                if (o.shout && (o.urgent || !npcVoices.speaking)) speakPed(ped, text, 'shout');
+                // (a couple of voices at once at most: only someone hurt or dying talks over a crowd; the rest are just words)
+                if (o.shout && (o.urgent || npcVoices.playing < 2)) speakPed(ped, text, 'shout');
                 sayBubble(ped, text, o.secs);
                 const b = speechBubbles.find((x) => x.ped === ped);
                 if (b) b.dying = !!ped.isDead;
@@ -7121,7 +7208,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         pedestrianSystem.onBumped = (ped) => { if (footMotion.speed > 1.4) npcLife.bumped(ped); };
         // A driver shouting: their window's down, so they get a bubble over the car (not a real person, they only need to be heard)
         function driverVoice(v) {
-            return v._voicePed || (v._voicePed = { mesh: { position: v.position, scale: { y: 1 }, userData: {} }, isDead: false });
+            if (!v._voicePed) {
+                const o = npcOccupants(v)[0];
+                v._voicePed = { mesh: { position: v.position, scale: { y: 1 }, userData: {} }, isDead: false, car: v, style: o.style, _voice: 1 + o.seed };
+            }
+            // (the rig riders.js seats at the wheel: so a woman drawn there talks like one)
+            const e = riders && riders.map.get(`t${v.occKey || v.id}:0`);
+            if (e && e.mesh.userData.look) v._voicePed.mesh.userData.look = e.mesh.userData.look;
+            return v._voicePed;
         }
         function driverYell(v, text) {
             if (!v || v.driverGone || v.driverDead || v.isPolice) return;
@@ -7133,7 +7227,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         trafficManager.onYell = (v, n) => driverYell(v, npcLife.driverLine(n));
         window.__LIFE__ = { sys: npcLife, say: (p, k) => npcLife.bark(p, k, { force: true, anyRange: true }), yell: (v, n = 2) => driverYell(v, npcLife.driverLine(n)), stats: () => npcLife.stats() };
 
-        let npcChat = null;     // { ped, said, t } someone you're talking to in the street: number keys answer
         /** The business at (x, z), for what people (and you, vlogging) say about where you are: { kind, name } or null.
          * kind: walmart (in the store), walmartLot, food, gas, bank, car, store; named buildings within `r` m. */
         let bizSpots = null;
@@ -7171,36 +7264,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (speakerEl) speakerEl.textContent = speaker;
             if (textEl) textEl.textContent = `"${text}"`;
             if (dialogEl) dialogEl.style.display = 'block';
-        }
-        function closeNpcChat() {
-            if (!npcChat) return;
-            npcChat = null;
-            showDoorTalk(null);
-        }
-        /** Picks what you say next: option i of what's on the panel. */
-        function chooseChat(i) {
-            const C = npcChat, opt = C && doorTalkOpts[i];
-            if (!opt) return false;
-            const ped = C.ped, ctx = pedContext(ped), asked = /^st(\d+)$/.exec(opt.id);
-            // (a Snag driver says the one thing, whatever you say; a small talk answer gets its own reply, then you're back to chatting)
-            const r = ped.style === 'snag' ? { text: snagLine(), outcome: opt.id === 'bye' ? 'end' : null } : asked ? { text: C.small.answers[+asked[1]].reply, outcome: null } : chatReply(opt.id, ctx);
-            if (asked) C.small = null;
-            C.said.add(opt.id);
-            C.t = 0;
-            showDialog(pedName(ped), r.text);
-            speakPed(ped, r.text, true);
-            ped.talkTimer = activeDialogTimer;
-            if (r.outcome === 'money') { wallet.add(r.amount, 'handout'); showToast(`+$${r.amount}`, 1200); }
-            if (r.outcome === 'fight') {
-                closeNpcChat();
-                ped.ai.fighter = true; ped.ai.fightTime = 0; ped.ai.punchCd = 0.4 + Math.random() * 0.8; ped.ai.punchSlow = 1.5;
-                ped.state = 'fighting';
-                return true;
-            }
-            if (r.outcome === 'flee') { closeNpcChat(); ped.state = 'fleeing'; if (ped.barCtl && ped.barCtl.onPanic) ped.barCtl.onPanic(ped); return true; }
-            if (r.outcome === 'end') { closeNpcChat(); return true; }
-            showChatOptions(chatOptions(C.said));
-            return true;
         }
         // ---- Fists meet guns: whoever's squaring up to you sees yours and runs, or now and then has their own. Shots in the
         // street bring out the odd gun too.
@@ -7331,18 +7394,303 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const v = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null;
             return !!(v && (v.floored || v.tyreSlip > 0.6));
         }
-        function updateChat(dt) {
-            const C = npcChat;
-            if (!C) return;
-            C.t += dt;
-            const ped = C.ped;
-            if (ped.isDead || !ped.mesh || C.t > 14 || playerController.getState() !== 'ON_FOOT' || Math.hypot(ped.mesh.position.x - myPosition.x, ped.mesh.position.z - myPosition.z) > 5.5 || (ped.state !== 'talking' && ped.state !== 'bar')) {
-                closeNpcChat();
-                if (playerController.getState() !== 'ON_FOOT' && activeDialogTimer > 1) activeDialogTimer = 1;   // (you've driven off)
+        // ---- STREET TALK (streetTalk.js), GTA 6 style: hold right click with your hands free to focus on someone (the one
+        // nearest your crosshair, within TALK.RANGE m), then E greets them and F angers them. You say your line in Kaj's voice,
+        // they answer when you're done; each person keeps the conversation (ped._talk), so it goes on from what was said.
+        // Voices overlap (npcVoice.js): worked up, they cut you off mid-line (r.cutIn); and while they're still talking you
+        // can talk over them with F, or with E once it's heated (r cutOff: they take that badly).
+        // Drivers too (driverVoice(v), `ped.car`), on foot or from your own car: in a car, right click with no gun out is
+        // this (TALK.CAR_RANGE), and F flips them off as you say it (flipOff: carInterior.js `flip`; F with nobody focused
+        // just flips the bird). A driver worked up enough, stopped, with you stopped, gets out to get in your face or fight
+        // (pedestrians.js driverOut 'angry'); otherwise they shout back from the car.
+        // They stand and talk, argue, walk right up into your face (pedestrians.js ai.inFace), walk off, run or swing at you.
+        // Nobody to focus on, or someone fighting you nearby: right click is fists up, as before. Local only.
+        const TALK = Object.freeze({ RANGE: 8, CAR_RANGE: 16, CAR_SPEED: 22, CONE: 0.9, LEAVE: 7, TAUNT_AFTER: 6, DONE_AFTER: 14, FLIP: 1.7 });
+        let talkHeld = false;    // right button down with your hands free
+        let talkFocus = null;    // who you're focused on
+        let streetConv = null;   // { ped, talk, reply (theirs, waiting for you to finish), quiet, taunts }
+        const KAJ_TALK = 'kaj';  // (your lines' `who` in npcVoices, so they can be cut off)
+        let kajLineNo = 0;
+        let flipUntil = 0, flipAt = null;   // (flipping someone off from the car: till when, at whom)
+        const _flipPoint = new THREE.Vector3();
+        const isDriver = (t) => !!(t && t.car);
+        const inCarNow = () => playerController.getState() === 'IN_VEHICLE' && !getActivePlane();
+        const talkFocusEl = document.createElement('div');
+        talkFocusEl.style.cssText = 'position:fixed;z-index:31;pointer-events:none;display:none;transform:translate(-50%,-100%);font:600 13px system-ui,sans-serif;color:#fff;text-align:center;text-shadow:0 1px 3px #000;white-space:nowrap;line-height:1.5';
+        document.body.appendChild(talkFocusEl);
+        const _talkHead = new THREE.Vector3();
+        const BUSY_STATES = new Set(['fighting', 'fleeing', 'ragdoll', 'dying', 'downed', 'held', 'carjacked', 'cower']);
+
+        function canTalkTo(ped) {
+            if (isDriver(ped)) {
+                const v = ped.car;
+                return !v.isPlayer && v !== playerController.getVehicle() && vehicleHasDriver(v) && !v.driverDead && !v.wrecked && !v.burnt && !v.isPolice && !v.policeKind;
+            }
+            if (isWalmartPerson(ped)) return !ped.isDead && !ped.wmPerson.panic && !(grab && grab.ped === ped);
+            return !!(ped && ped.mesh && !ped.isDead && !ped.isPoliceOfficer && !ped.barCtl && !ped.intPerson && ped.style !== 'snag'
+                && !BUSY_STATES.has(ped.state) && !(grab && grab.ped === ped));
+        }
+        /** One of Walmart's shoppers or staff (walmartPeople.js runs them; walmartTalk.js is what's said). */
+        function isWalmartPerson(ped) {
+            return !!(ped && ped.mesh && ped.wmPerson && walmart && walmart.people && ped.barCtl === walmart.people && ped.state === 'bar');
+        }
+        function walmartTalkOf(ped) {
+            return ped._wmTalk || (ped._wmTalk = new WalmartTalk({ staff: !!ped.wmPerson.staff, temper: temperFor(ped.style, pedSeed(ped)) }));
+        }
+        function talkDist(ped) { return Math.hypot(ped.mesh.position.x - myPosition.x, ped.mesh.position.z - myPosition.z); }
+        /** Whoever's nearest the middle of the screen, in range (people, and drivers); nobody while someone's fighting you up close. */
+        function findTalkTarget() {
+            const range = inCarNow() ? TALK.CAR_RANGE : TALK.RANGE;
+            camera.getWorldDirection(_punchFwd);
+            _punchFwd.y = 0;
+            if (_punchFwd.lengthSq() < 1e-6) return null;
+            _punchFwd.normalize();
+            let best = null, bestS = Infinity;
+            for (const ped of pedestrians) {
+                if (!ped || !ped.mesh) continue;
+                const dx = ped.mesh.position.x - myPosition.x, dz = ped.mesh.position.z - myPosition.z, d = Math.hypot(dx, dz);
+                if (ped.state === 'fighting' && !ped.isDead && d < 5) return null;
+                if (d > range || d < 0.3 || !canTalkTo(ped)) continue;
+                const cos = (dx * _punchFwd.x + dz * _punchFwd.z) / d;
+                if (cos < TALK.CONE) continue;
+                const score = (1 - cos) * 40 + d * 0.2;
+                if (score < bestS) { bestS = score; best = ped; }
+            }
+            for (const v of trafficVehicles) {
+                if (!v || !v.position || v.isPlane || Math.abs(v.speed || 0) > TALK.CAR_SPEED) continue;
+                const dx = v.position.x - myPosition.x, dz = v.position.z - myPosition.z, d = Math.hypot(dx, dz);
+                if (d > range + 2 || d < 0.5) continue;
+                const cos = (dx * _punchFwd.x + dz * _punchFwd.z) / d;
+                if (cos < TALK.CONE) continue;
+                const t = driverVoice(v);
+                if (!canTalkTo(t)) continue;
+                const score = (1 - cos) * 40 + d * 0.2 + 0.5;   // (someone on foot first, at a tie)
+                if (score < bestS) { bestS = score; best = t; }
+            }
+            return best;
+        }
+        function streetTalkOf(ped) {
+            return ped._talk || (ped._talk = new StreetTalk({ temper: temperFor(ped.style, pedSeed(ped)), smallTalk, driver: isDriver(ped) }));
+        }
+        /** What they might open with instead of a plain hello: you overdosing, you high, the bars at night, the place. */
+        function talkMoment(ped) {
+            const intox = drugEffects.intoxication(), context = pedContext(ped), seed = pedSeed(ped);
+            if (intox.od > 0.05) return { moment: reactionLine(intox, seed, ped.talkCount || 0), urgent: true };
+            const atBars = nightFactor(dayNight.getTime()) >= BAR_CONFIG.OPEN_NIGHT && districtAt(ped.mesh.position.x, ped.mesh.position.z).type === 'BARS';
+            return { moment: buzzLine(context.buzz) || (atBars ? barLine(seed, ped.talkCount || 0) : null), opener: openingLine(context) };
+        }
+        /** You say something to `ped` ('greet' / 'anger'); their answer comes once you've finished. @returns the turn, or null. */
+        function streetTalkMove(kind, ped = talkFocus) {
+            if (!canTalkTo(ped) || playerHealth <= 0) return null;
+            if (streetConv && streetConv.ped === ped && streetConv.reply) return null;   // (still waiting on their answer)
+            // they're still talking: angering them, or once it's heated anything, talks over them; a nice word waits
+            const over = npcVoices.speakingAs(ped);
+            if (over && kind !== 'anger' && !(ped._talk && ped._talk.heat > 0)) return null;
+            if (over) npcVoices.cut(ped);
+            if (streetConv && streetConv.ped !== ped) endStreetConv(false);
+            const wm = isWalmartPerson(ped);
+            const talk = wm ? walmartTalkOf(ped) : streetTalkOf(ped);
+            const r = wm ? talk.move(kind) : talk.move(kind, Object.assign(talkMoment(ped), { cutOff: over }));
+            ped.talkCount = (ped.talkCount || 0) + 1;
+            if (wm) walmart.people.hold(ped, 20, myPosition.x, myPosition.z);   // (Walmart's: their store holds them still)
+            else {
+                ped.state = 'talking';   // (they stop and turn to you)
+                ped.talkTimer = 900;
+                if (ped.ai) ped.ai.talkRange = (inCarNow() ? TALK.CAR_RANGE : TALK.RANGE) + 3;
+            }
+            const now = performance.now() / 1000, yours = 0.8 + r.you.length * 0.07;
+            // (worked up, they come in partway through your line)
+            const at = r.cutIn ? now + Math.min(yours * 0.55, 0.6 + Math.random() * 0.7) : now + 0.35;
+            streetConv = { ped, talk, wm, quiet: 0, taunts: 0, reply: Object.assign({ at, until: now + yours, line: ++kajLineNo }, r) };
+            showPlayerLine(r.you);
+            npcVoices.say(r.parts.you, { seed: KAJ_SEED, female: false, priority: true, pos: myPosition, who: KAJ_TALK });
+            if (kind === 'anger' && inCarNow()) flipOff(ped);
+            return r;
+        }
+        /** The bird, from the driver's seat: at `target` (anyone with a mesh), or straight ahead. */
+        function flipOff(target) {
+            flipUntil = performance.now() / 1000 + TALK.FLIP;
+            flipAt = target || null;
+        }
+        /** Where the hand goes while flipping: towards them, up a little (cockpit view: carInterior.js). Null if it isn't. */
+        function flipPoint() {
+            if (performance.now() / 1000 >= flipUntil) return null;
+            const t = flipAt && flipAt.mesh ? flipAt.mesh.position : null;
+            if (t) _flipPoint.set(t.x, (t.y || camera.position.y) + 1.4, t.z).sub(camera.position).normalize();
+            else camera.getWorldDirection(_flipPoint);
+            _flipPoint.multiplyScalar(0.6).add(camera.position);
+            _flipPoint.y += 0.12;
+            return _flipPoint;
+        }
+        function startPedFight(ped) {
+            const ai = ped.ai;
+            ai.fighter = true; ai.fightTime = 0; ai.punchCd = 0.3 + Math.random() * 0.4; ai.punchSlow = 1.3;
+            ped.state = 'fighting';
+            npcLife.event('fight', ped.mesh.position.x, ped.mesh.position.z, { victim: ped, same: peopleWhoSee(ped.mesh.position.x, ped.mesh.position.z) });
+        }
+        /** A driver who's had enough gets out (act 'inface' or 'fight'); the conversation goes on with them on foot. */
+        function driverGetsOut(C, act) {
+            const v = C.ped.car, talk = C.ped._talk, voice = C.ped._voice;
+            if (v.mesh && !v.mesh.parent) scene.add(v.mesh);   // (the instanced fleet hides its copy)
+            getCarInterior(v);
+            const p = carDriverOut(v, 'angry');
+            if (!p) { streetConv = null; return; }
+            p._talk = talk; p._voice = voice;
+            C.ped = p;
+            C.getOut = { v, sound: false };
+            p.ai.carOut.then = (ped) => {
+                if (streetConv && streetConv.ped === ped) streetConv.getOut = null;
+                if (ped.isDead) return;
+                if (act === 'fight' && playerController.getState() === 'ON_FOOT') {
+                    if (streetConv && streetConv.ped === ped) streetConv = null;
+                    startPedFight(ped);
+                    return;
+                }
+                ped.state = 'talking';
+                ped.talkTimer = 900;
+                ped.ai.talkRange = TALK.CAR_RANGE;
+                ped.ai.inFace = true;
+            };
+        }
+        /** Their answer: said, with a gesture, and then they do what it says. */
+        function streetReply(C, r) {
+            const ped = C.ped, ai = ped.ai, drv = isDriver(ped);
+            if (ped.isDead || !ped.mesh || (!ai && !drv) || (drv && !canTalkTo(ped))) { streetConv = null; return; }
+            showDialog(pedName(ped), r.they);
+            speakPed(ped, r.parts.they, true);
+            // (they talked over you: you trail off once they're going, unless you've already said something else)
+            if (r.cutIn) setTimeout(() => { if (kajLineNo === r.line) npcVoices.cut(KAJ_TALK); }, 450);
+            C.quiet = 0;
+            const pv = inCarNow() ? playerController.getVehicle() : null, moving = !!pv && Math.abs(pv.speed || 0) > 2;
+            let act = r.act;
+            if (drv) {
+                // (a driver: the window down, an arm in the air)
+                ped.car.yellUntil = (riders ? riders.time : 0) + Math.min(3.4, 1.1 + r.they.length * 0.05);
+                const hot = act === 'fight' || act === 'inface';
+                if (hot && Math.abs(ped.car.speed || 0) < 4 && !moving) { driverGetsOut(C, act); return; }
+                if (hot || act === 'chat' || act === 'argue') return;
+                streetConv = null;   // (walking off / running: they just drive on)
                 return;
             }
-            if (ped.state === 'talking') ped.talkTimer = Math.max(ped.talkTimer || 0, 60);
+            if (C.wm) { walmartReply(C, r, act); return; }
+            // (you're in a car: they come to your window, not round it swinging; driving on, they just shout)
+            if (pv) { if (act === 'fight') act = moving ? 'argue' : 'inface'; else if (act === 'inface' && moving) act = 'argue'; }
+            pedestrianSystem.emote(ped, r.emote, 1.8);
+            ai.inFace = act === 'inface';
+            if (act === 'chat' || act === 'argue' || act === 'inface') { if (ped.state === 'talking') ped.talkTimer = 900; return; }
+            streetConv = null;
+            if (act === 'walkoff') { if (ped.state === 'talking') ped.talkTimer = 70; return; }
+            if (act === 'flee') { pedestrianSystem.scare(ped); return; }
+            startPedFight(ped);   // 'fight': they swing at you
         }
+        /** A Walmart person's answer: they stand there with a gesture, go back to what they were doing, run for the doors or swing. */
+        function walmartReply(C, r, act) {
+            const ped = C.ped, P = walmart && walmart.people;
+            if (!P || !isWalmartPerson(ped)) { streetConv = null; return; }
+            if (act === 'chat' || act === 'argue' || act === 'inface') {
+                P.hold(ped, 20, myPosition.x, myPosition.z, r.emote);
+                ped.ai.inFace = false;
+                return;
+            }
+            streetConv = null;
+            if (act === 'walkoff') { P.hold(ped, 1.6, myPosition.x, myPosition.z, r.emote); return; }
+            P.release(ped);
+            if (act === 'flee') { pedestrianSystem.scare(ped); return; }
+            // 'fight': theirs no more, an ordinary person swinging at you
+            ped.barCtl = null;
+            startPedFight(ped);
+        }
+        /** The conversation's over: you walked off (they may call something after you), or someone new. */
+        function endStreetConv(walkedOff) {
+            const C = streetConv;
+            streetConv = null;
+            if (!C || C.ped.isDead || !C.ped.mesh) return;
+            if (C.wm && walmart && walmart.people) {
+                walmart.people.release(C.ped);
+                const line = walkedOff ? C.talk.parting() : null;
+                if (line) { speakPed(C.ped, line, 'shout'); sayBubble(C.ped, line, 2.6); }
+                return;
+            }
+            if (C.ped.ai) C.ped.ai.inFace = false;
+            if (C.ped.state === 'talking') C.ped.talkTimer = Math.min(C.ped.talkTimer, 30);
+            const line = walkedOff ? C.talk.parting() : null;
+            if (line) { speakPed(C.ped, line, 'shout'); sayBubble(C.ped, line, 2.6); }
+        }
+        function drawTalkFocus() {
+            const ped = talkFocus;
+            if (!ped || !ped.mesh) { talkFocusEl.style.display = 'none'; return; }
+            if (isDriver(ped)) { driverHeadPos(ped.car, _talkHead); _talkHead.y += 0.75; _talkHead.project(camera); }
+            else _talkHead.set(ped.mesh.position.x, ped.mesh.position.y + 2.05 * (ped.mesh.scale.y || 1), ped.mesh.position.z).project(camera);
+            if (_talkHead.z > 1) { talkFocusEl.style.display = 'none'; return; }
+            const waiting = streetConv && streetConv.ped === ped && streetConv.reply;
+            const html = `<div style="font-size:12px;opacity:.8">${pedName(ped)}${isDriver(ped) ? ' (driver)' : ped.wmPerson && ped.wmPerson.staff ? ' (Walmart)' : ''}</div>` +
+                `<span style="opacity:${waiting ? 0.4 : 1}"><b style="color:#7fe08a">E</b> Greet &nbsp;&nbsp; <b style="color:#ff7b6b">F</b> ${inCarNow() ? 'Flip off' : 'Anger'}</span>`;
+            if (talkFocusEl._html !== html) talkFocusEl.innerHTML = talkFocusEl._html = html;
+            talkFocusEl.style.left = `${(_talkHead.x * 0.5 + 0.5) * innerWidth}px`;
+            talkFocusEl.style.top = `${(-_talkHead.y * 0.5 + 0.5) * innerHeight}px`;
+            talkFocusEl.style.display = 'block';
+        }
+        function updateStreetTalk(dt) {
+            const onFoot = playerController.getState() === 'ON_FOOT', inCar = inCarNow();
+            const range = inCar ? TALK.CAR_RANGE : TALK.RANGE;
+            if (talkHeld && playerHealth > 0 && ((onFoot && currentWeaponType() === 'hands') || (inCar && currentWeaponType() !== 'gun'))) {
+                const keep = talkFocus && talkFocus.mesh && !talkFocus.isDead && talkDist(talkFocus) < range + 3 && canTalkTo(talkFocus);
+                if (!keep) talkFocus = findTalkTarget();
+                if (onFoot) isBlocking = !talkFocus;   // (nobody to talk to, or someone's fighting you: fists up)
+            } else talkFocus = null;
+            drawTalkFocus();
+            const C = streetConv;
+            if (!C) return;
+            // a driver getting out: their door swings open as they push it
+            if (C.getOut) {
+                const D = C.getOut, out = C.ped.ai && C.ped.ai.carOut;
+                if (out && typeof D.v.setDoorAngle === 'function') {
+                    if (out.door > 0.02 && !D.sound) { D.sound = true; playCarDoor(ensureCarAudioEngine(), 'open', D.v); }
+                    D.v.setDoorAngle(out.door * 1.15);
+                }
+                if (C.ped.isDead) streetConv = null;
+                return;
+            }
+            const ped = C.ped;
+            if (ped.isDead || !ped.mesh || !(onFoot || inCar) || playerHealth <= 0 || (isDriver(ped) && !canTalkTo(ped))) { endStreetConv(false); return; }
+            if (C.wm) {
+                // (Walmart's people: kept facing you while it goes on; gone back to their shopping / panicking, it's over)
+                if (!isWalmartPerson(ped) || (!C.reply && !walmart.people.held(ped))) { streetConv = null; return; }
+                walmart.people.hold(ped, 0, myPosition.x, myPosition.z);
+            }
+            if (C.reply) {
+                const now = performance.now() / 1000;
+                if (ped.state === 'talking') ped.talkTimer = Math.max(ped.talkTimer, 120);
+                if (now >= C.reply.at && (C.reply.cutIn || !npcVoices.speakingAs(KAJ_TALK) || now >= C.reply.until)) { const r = C.reply; C.reply = null; streetReply(C, r); }
+                return;
+            }
+            if (!C.wm && ped.state !== 'talking') { streetConv = null; if (ped.ai) ped.ai.inFace = false; return; }
+            if (talkDist(ped) > (inCar || isDriver(ped) ? TALK.CAR_RANGE + 4 : TALK.LEAVE)) { endStreetConv(true); return; }
+            if (!C.wm) ped.talkTimer = Math.max(ped.talkTimer, 60);
+            C.quiet += dt;
+            // a silence: heated, they needle you; otherwise in the end they go on their way
+            if (C.quiet > TALK.TAUNT_AFTER && C.taunts < 2) {
+                const line = C.talk.idle();
+                if (line) {
+                    C.quiet = 0; C.taunts++; showDialog(pedName(ped), line); speakPed(ped, line, true);
+                    if (isDriver(ped)) ped.car.yellUntil = (riders ? riders.time : 0) + 2;
+                    else if (C.wm) walmart.people.hold(ped, 8, myPosition.x, myPosition.z, 'point');
+                    else pedestrianSystem.emote(ped, 'point', 1.5);
+                    return;
+                }
+            }
+            if (C.quiet > TALK.DONE_AFTER) endStreetConv(false);
+        }
+        window.__STREETTALK__ = {
+            focus: () => talkFocus && { name: pedName(talkFocus), temper: streetTalkOf(talkFocus).temper },
+            flip: (on = true) => { if (on) flipOff(talkFocus); else flipUntil = 0; return flipPoint() && flipPoint().toArray(); },
+            conv: () => streetConv && { name: pedName(streetConv.ped), driver: isDriver(streetConv.ped), gettingOut: !!streetConv.getOut, state: streetConv.ped.state, waiting: !!streetConv.reply, cutIn: !!(streetConv.reply && streetConv.reply.cutIn), last: streetConv.talk.last, heat: streetConv.talk.heat, inFace: !!(streetConv.ped.ai && streetConv.ped.ai.inFace) },
+            voices: () => npcVoices.lines.map((L) => ({ who: L.who === KAJ_TALK ? 'you' : L.who && L.who.mesh ? pedName(L.who) : null, speaking: L.speaking })),
+            hold: (on = true) => { talkHeld = on; if (!on) talkFocus = null; else talkFocus = findTalkTarget(); return !!talkFocus; },
+            greet: () => streetTalkMove('greet'),
+            anger: () => streetTalkMove('anger'),
+            to: (ped, kind = 'greet') => streetTalkMove(kind, ped)   // (debug: say something to anyone)
+        };
 
         // ---- Car doors (carDoors.js): click one on foot, and the mouse swings it
         const carCanOpen = (v) => Math.abs(v.speed || 0) < 0.6 && !v.burnt && !v.policeKind && (v === playerVehicle || spawnedVehicles.includes(v) || v.isParked || v.driverGone);
@@ -7559,7 +7907,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 money: (n) => wallet.add(n, 'handout'),
                 heldGun: () => currentWeaponType() === 'gun',
                 drunk: () => { const q = drugEffects.intoxication(); return q.drunk + q.high; },
-                nameOf: (ped) => pedName(ped)
+                nameOf: (ped) => pedName(ped),
+                // the rooms' desks, tables and counters: what's left on them (looseThings.js)
+                // ((guarded: looseThings is made further down, and a building loaded before it would throw)
+                tops: (list, plan, key) => { try { looseThings.addInside(interiorPlacements(list, plan.profile, key, keySeed(key)), plan); } catch (err) { console.warn('[Things] tops', err); } },
+                topsGone: (plan) => { try { looseThings.clearInside(plan); } catch (err) { /* (not made yet) */ } }
             } });
             impacts.extraRay = (o, d, far) => interiors.raycast(o, d, far);
             window.__INTERIORS__ = {
@@ -7617,7 +7969,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             updatePicking(dt);
             trunks.update(dt, myPosition);
             carDoors.update(dt, myPosition, playerController.getState() === 'ON_FOOT');
-            updateChat(dt);
+            updateStreetTalk(dt);
             updateGunReactions(dt);
             updateChatter(dt);
             watchFishing();
@@ -7685,6 +8037,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const onFoot = playerController.getState() === 'ON_FOOT' && playerHealth > 0;
             propPhysics.step(dt);
             updateThrown();
+            updateThingImpacts();
+            looseThings.update(dt, myPosition.x, myPosition.z);
+            if (onFoot) kickBalls();
             const got = cashDrops.update(dt, myPosition, onFoot, (id) => mpSend({ type: 'take', id }));
             if (got > 0) {
                 wallet.add(got, 'pickup');
@@ -7706,7 +8061,44 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const MAX_WORLD_ITEMS = 60;
         const _dropDir = new THREE.Vector3();
 
+        // ---- Things lying about (looseThings.js): tools, glasses, food, balls, phones and laptops on café tables, benches,
+        // yards, bar steps, park grass and sidewalks, and indoors on desks, tables, counters and workbenches (interiors.js
+        // hands over the tops). E picks one up; it's an ordinary item from then on. Whoever it belonged to (sitting at it,
+        // holding it) comes after you for it and minds what you do with it.
+        const HAND_PROP_OF = { phone: ['phone', 0x111111], lf_redcup: ['cup', 0xd32f2f], beer: ['bottle', 0x3f6b3a] };
+        const looseThings = new LooseThings({
+            scene, nav: cityNav, foods: DRUGS,
+            groundAt: (x, z) => groundY(x, z, 0),
+            buildFood: (id) => buildDrugWorldModel(id),
+            people: () => pedestrians,
+            hooks: {
+                say: (ped, text) => { speakPed(ped, text, true); sayBubble(ped, text, Math.min(3.6, 1.2 + text.length * 0.05)); },
+                emote: (ped, type, secs) => pedestrianSystem.emote(ped, type, secs),
+                confront: (ped, secs, onEnd) => pedestrianSystem.confront(ped, secs, onEnd),
+                endConfront: (ped, then) => pedestrianSystem.endConfront(ped, then),
+                fight: (ped) => pedestrianSystem.fightPlayer(ped),
+                // they've got it back: in their hand again (a phone goes back to being looked at)
+                giveBack: (ped, id) => {
+                    if (id === 'phone' && ped.ai) { ped.ai.noPhone = false; ped.ai.phone = true; return; }
+                    const h = HAND_PROP_OF[id];
+                    if (h && ped.mesh && ped.mesh.userData.rig && !ped.mesh.userData.rig.props.R) pedestrianSystem.setProp(ped, 'R', h[0], h[1]);
+                }
+            }
+        });
+        window.__THINGS__ = {
+            sys: looseThings,
+            stats: () => looseThings.stats(),
+            /** Puts one in front of you (an id from looseThings.js THINGS, or a food). */
+            spawn(id = 'basketball') {
+                camera.getWorldDirection(_dropDir);
+                const p = { key: `dbg${performance.now()}`, id, x: myPosition.x + _dropDir.x * 1.2, z: myPosition.z + _dropDir.z * 1.2, yaw: 0, spot: null };
+                return !!looseThings._put(p, groundY(p.x, p.z, myPosition.y));
+            },
+            near: () => [...looseThings.placed.values()].map((p) => ({ id: p.id, d: Math.hypot(p.x - myPosition.x, p.z - myPosition.z), inside: !!p.inside })).sort((a, b) => a.d - b.d).slice(0, 20)
+        };
+
         function buildItemWorldModel(stack) {
+            if (THINGS[stack.id] || stack.id.startsWith('lf_')) return looseThings.model(stack.id);
             const def = getItemDef(stack.id);
             const wmP = def.kind === 'goods' && WM_PRODUCT_BY_ID.get(stack.id);
             const model = def.kind === 'gun' ? buildGunModel(gunDef(stack)).group
@@ -7735,13 +8127,15 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return throwChargeAt ? Math.min(1, Math.max(0, (now - throwChargeAt - THROW_TAP) / (THROW_FULL - THROW_TAP))) : 0;
         }
 
-        function releaseThrow() {
+        let clickThrow = false;         // the throw was wound up with the mouse (a thing in hand), not Q
+        /** Lets go of a wound-up throw. `tapPower`: what a short press does (Q: 0, just drops it; a click: a toss). */
+        function releaseThrow(tapPower = 0) {
             if (!throwChargeAt) return;
             const tap = performance.now() - throwChargeAt < THROW_TAP;
             const power = throwPower();
             throwChargeAt = 0;
             throwBar.style.display = 'none';
-            if (playerController.getState() === 'ON_FOOT' && playerHealth > 0) dropHeld(tap ? 0 : 0.05 + power * 0.95);
+            if (playerController.getState() === 'ON_FOOT' && playerHealth > 0) dropHeld(tap ? tapPower : 0.05 + power * 0.95);
         }
 
         /**
@@ -7763,7 +8157,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (inventory.lock && inventory.lock()) return;
             if (currentWeaponType() === 'psychic') { showToast("You can't drop your own mind", 1200); return; }
             cancelDrugUse();
-            const stack = inventory.take(inventory.selected, 1);
+            // food goes as the whole thing (a burger, a bag of chips: all of it, however many bites are left), the rest one at a time
+            const held = inventory.selectedItem();
+            const whole = !!(held && DRUGS[held.id] && DRUGS[held.id].food);
+            const stack = inventory.take(inventory.selected, whole ? Infinity : 1);
             const { pos, vel } = throwStart(power);
             if (!stack) {
                 if (!wallet.spend(20, 'dropped')) { showToast('Nothing to drop', 1200); return; }
@@ -7771,17 +8168,51 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 npcLife.notice('dropCash');
                 return;
             }
-            npcLife.notice('littering');
             // Out of your hand at once (no lowering it out of view)
             if (switchFrom) { switchFrom.vm.visible = false; switchFrom = null; }
+            // someone's? Put down at their feet they take it back; anywhere else they've something to say about it
+            const owner = looseThings.released(stack.id, pos.x, pos.z, power, myPosition);
+            if (owner === 'given') { playItemPickupSound(); updateWeaponHUD(); return; }
+            if (!THINGS[stack.id] || power === 0) npcLife.notice('littering');
             const { group, half } = buildItemWorldModel(stack);
             group.position.copy(pos);
             group.rotation.set(Math.random() * 6, Math.random() * 6, 0);
             scene.add(group);
             const spin = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6);
-            worldItems.push({ stack, group, body: propPhysics.add(group, half, vel, spin), thrown: power > 0 });
+            worldItems.push({ stack, group, body: propPhysics.add(group, half, vel, spin, looseThings.bodyOpts(stack.id)), thrown: power > 0, owner });
             while (worldItems.length > MAX_WORLD_ITEMS) removeWorldItem(worldItems[0]);
             updateWeaponHUD();
+        }
+
+        /**
+         * Thrown or dropped things landing: glass shatters (gone, in bits), phones and laptops crack (still there, but broken),
+         * balls bounce (a thump each time). `body.hit` is the hardest impact since the last step.
+         */
+        function updateThingImpacts() {
+            for (let i = worldItems.length - 1; i >= 0; i--) {
+                const it = worldItems[i], hit = it.body.hit;
+                if (!hit) continue;
+                it.body.hit = 0;
+                const T = THINGS[it.stack.id];
+                if (!T) continue;
+                const p = it.group.position, d = Math.hypot(p.x - myPosition.x, p.z - myPosition.z), loud = Math.max(0, 1 - d / 45);
+                if (T.breaks && hit >= T.brk && !it.stack.data.broken) {
+                    const ac = ensureCarAudioEngine();
+                    if (T.breaks === 'shatter') {
+                        thingSound(ac, 'shatter', loud * Math.min(1, hit / 8));
+                        looseThings.shards(p, it.body.vel, it.stack.id === 'mug');
+                        if (it.owner && it.owner !== 'given') looseThings.damaged(it.owner, 'shatter', myPosition);
+                        npcLife.notice('littering');
+                        removeWorldItem(it);
+                    } else {
+                        thingSound(ac, 'crack', loud);
+                        it.stack.data.broken = true;
+                        if (it.owner && it.owner !== 'given') looseThings.damaged(it.owner, 'broke', myPosition);
+                    }
+                } else if (hit > 1.2 && loud > 0) {
+                    thingSound(ensureCarAudioEngine(), T.ball ? 'bounce' : 'knock', loud * Math.min(1, hit / 6) * (T.ball ? 0.8 : 0.5));
+                }
+            }
         }
 
         /**
@@ -7806,7 +8237,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (!ped) continue;
                 it.thrown = false;
                 const h = Math.hypot(v.x, v.z) || 1, dirX = v.x / h, dirZ = v.z / h;
-                const result = pedestrianSystem.punchPed(ped, { dirX, dirZ, damage: 0.3 * speed * speed, knock: 1, move: 'cross', x: p.x, y: p.y, z: p.z });
+                // (a tennis ball stings, a hammer or a laptop does real damage)
+                const T = THINGS[it.stack.id], heft = T ? T.hit : 1;
+                const result = pedestrianSystem.punchPed(ped, { dirX, dirZ, damage: 0.3 * speed * speed * heft, knock: heft < 0.5 ? 0.25 : 1, move: 'cross', x: p.x, y: p.y, z: p.z });
+                if (it.owner && it.owner !== 'given' && it.owner.ped === ped) looseThings.damaged(it.owner, 'hit', myPosition);
                 v.set(-v.x * 0.2, Math.max(v.y, 1), -v.z * 0.2);   // it bounces back off them
                 playPunchSound(true);
                 barSystem.trouble(ped.mesh.position.x, ped.mesh.position.z, myPosition.y, result.knockedOut ? 'ko' : 'punch', ped);
@@ -7824,7 +8258,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             worldItems.splice(worldItems.indexOf(it), 1);
         }
 
-        /** The dropped thing on foot within reach (nearest), or null. */
+        const _lookEye = new THREE.Vector3(), _lookDir = new THREE.Vector3();
+        /**
+         * What E would pick up: a dropped thing within reach (nearest), else a thing lying about that you're looking at
+         * ({ placed }), else what the person in front of you is holding ({ hand }). Null if nothing.
+         */
         function itemPrompt() {
             if (!gameStarted || playerHealth <= 0 || playerController.getState() !== 'ON_FOOT') return null;
             let best = null, bestD = 2.0;
@@ -7833,16 +8271,85 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const d = Math.hypot(p.x - myPosition.x, p.z - myPosition.z);
                 if (d < bestD && Math.abs(p.y - myPosition.y) < 2) { bestD = d; best = it; }
             }
-            return best;
+            if (best) return best;
+            camera.getWorldPosition(_lookEye);
+            camera.getWorldDirection(_lookDir);
+            const placed = looseThings.lookAt(_lookEye, _lookDir);
+            if (placed) return { placed };
+            const hand = looseThings.handAt(_lookEye, _lookDir);
+            return hand ? { hand } : null;
+        }
+
+        /** The words for itemPrompt's answer. */
+        function itemPromptText(s) {
+            if (s.hand) return `Take their ${looseThings.short(s.hand.id)}`;
+            if (s.placed) return looseThings.ownerOf(s.placed) ? `Take their ${looseThings.short(s.placed.id)}` : `Pick up ${looseThings.name(s.placed.id)}`;
+            const n = s.stack.count, def = getItemDef(s.stack.id);
+            return `Pick up ${s.stack.data && s.stack.data.broken ? 'Broken ' : ''}${def.name}${n > 1 ? ` x${n}` : ''}`;
+        }
+
+        /** Something you've just picked up goes in your hand if your hands were empty. */
+        /** What you just picked up goes straight into your hands (its slot, or the stack it was topped up into). */
+        function holdPicked(stack) {
+            let i = inventory.slots.indexOf(stack);
+            if (i < 0) i = inventory.find(stack.id);
+            if (i >= 0) inventory.select(i);
+        }
+
+        /** A new stack of something lying about: food half eaten as often as not. */
+        function looseStack(id, seed = Math.random()) {
+            const D = DRUGS[id];
+            return createItem(id, D ? Math.max(1, Math.round(D.doses * (0.35 + 0.65 * seed))) : 1);
         }
 
         function pickUpItem(it) {
+            if (it.placed) {
+                const p = it.placed, stack = looseStack(p.id, (p.yaw / 6.283) % 1);
+                if (inventory.add(stack) >= stack.count) { showToast('No room to carry that', 1200); return; }
+                const owner = looseThings.ownerOf(p);
+                looseThings.take(p);
+                playItemPickupSound();
+                if (owner) looseThings.stolen(owner, p.id, p.home && owner.intPerson && owner.intPerson.role === 'resident' ? 'home' : 'table');
+                holdPicked(stack);
+                updateWeaponHUD();
+                return;
+            }
+            if (it.hand) {
+                const h = it.hand, stack = looseStack(h.id, 0.7);
+                if (inventory.add(stack) >= stack.count) { showToast('No room to carry that', 1200); return; }
+                pedestrianSystem.takeHandProp(h.ped, h.slot);
+                playItemPickupSound();
+                looseThings.stolen(h.ped, h.id, 'hand');
+                holdPicked(stack);
+                updateWeaponHUD();
+                return;
+            }
             const left = inventory.add(it.stack);
             if (left >= it.stack.count) { showToast('No room to carry that', 1200); return; }
             playItemPickupSound();
             if (left > 0) it.stack.count = left;
             else removeWorldItem(it);
+            holdPicked(it.stack);
             updateWeaponHUD();
+        }
+
+        /** Walking into a ball lying on the ground kicks it (it's a dropped thing from then on). */
+        const _kickV = new THREE.Vector3();
+        function kickBalls() {
+            if (playerController.getState() !== 'ON_FOOT' || footMotion.speed < 1) return;
+            const p = looseThings.ballAt(myPosition.x, myPosition.y + 0.15, myPosition.z, 0.42);
+            if (!p) return;
+            const T = THINGS[p.id], at = p.group.position.clone();
+            looseThings.take(p);
+            const stack = createItem(p.id);
+            const { group, half } = buildItemWorldModel(stack);
+            group.position.copy(at);
+            scene.add(group);
+            const h = Math.hypot(footMotion.vx, footMotion.vz) || 1, s = footMotion.speed * (1.3 + Math.random() * 0.5);
+            _kickV.set((footMotion.vx / h) * s, 0.6 + footMotion.speed * 0.25, (footMotion.vz / h) * s);
+            worldItems.push({ stack, group, body: propPhysics.add(group, half, _kickV, new THREE.Vector3(_kickV.z, 0, -_kickV.x).multiplyScalar(1 / T.ball.r), looseThings.bodyOpts(p.id)), thrown: false });
+            while (worldItems.length > MAX_WORLD_ITEMS) removeWorldItem(worldItems[0]);
+            thingSound(ensureCarAudioEngine(), 'bounce', 0.6);
         }
 
         window.__ITEMS__ = {
@@ -8119,7 +8626,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             for (const ped of pedestrians) {
                 if (ped.isDead || !ped.mesh) continue;
                 const d = Math.hypot(ped.mesh.position.x - x, ped.mesh.position.z - z);
-                if (d > R) continue;
+                if (d > R || Math.abs(ped.mesh.position.y + 1 - y) > R + 1) continue;   // (a blast up in the air)
                 const dx = (ped.mesh.position.x - x) / (d || 1), dz = (ped.mesh.position.z - z) / (d || 1);
                 damageTarget(ped, 160 * (1 - 0.6 * d / R), { x, y: ped.mesh.position.y + 1.0, z, dirX: dx, dirY: 0.6, dirZ: dz, explosive: true });
             }
@@ -8181,16 +8688,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return pedestrianSystem.createPedestrianMesh(idx * 7919 + 13);
         }
 
-        const PEDESTRIAN_DIALOG_LINES = [
-            "Beautiful day in the neighborhood, isn't it?",
-            "Watch out for those Honda Civics racing down Brookwood Drive!",
-            "Hey there! Have you seen Kaj's black Civic parked by the house?",
-            "Just out for a walk along the sidewalk. Stay safe!",
-            "People drive way too fast around South Mercer Road these days.",
-            "Nice spray can! Just don't tag my fence, alright?",
-            "Hey neighbor! Good to see you walking around town.",
-            "I heard someone was testing out some loud toys near Burrwood Drive!"
-        ];
         const PEDESTRIAN_NAMES = [
             'Neighbor Dave', 'Sarah', 'Old Man Jenkins', 'Marcus',
             'Elena', 'Officer Miller', 'jogger Kyle', 'Mrs. Robinson'
@@ -8367,7 +8864,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const occ = npcOccupants(v);
             const driver = pedestrianSystem.driverOut(v, seatLocal(model, 0), v.isPolice ? 'cop' : occ[0].style, occ[0].seed, how, myPosition);
             for (let i = 1; i < occ.length; i++) {
-                pedestrianSystem.driverOut(v, seatLocal(model, occ[i].seat), occ[i].style, occ[i].seed, 'hands', myPosition);
+                pedestrianSystem.driverOut(v, seatLocal(model, occ[i].seat), occ[i].style, occ[i].seed, how === 'angry' ? 'angry' : 'hands', myPosition);   // (angry: they get out too, then go)
             }
             v.driverGone = true;          // traffic.js lets go of it; riders.js stops drawing them seated
             syncRiders();
@@ -8599,60 +9096,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return closest;
         }
 
+        /** Greets whoever's nearest (the __GAME__ API's talkToNearbyPedestrian; in play it's right click and E, STREET TALK). */
         function talkToNearbyPedestrian() {
             if (playerController && playerController.getState() !== 'ON_FOOT') return null;
             const ped = getNearbyPedestrian(4.0);
-            if (!ped) return null;
-
-            const isSnag = ped.style === 'snag';
-            // (a Snag driver's on the clock: the service keeps riding them, and they answer without stopping)
-            if (!isSnag) {
-                ped.state = 'talking';
-                ped.talkTimer = 240; // 4 seconds at 60Hz
-            }
-            // Rotate pedestrian to face player
-            const dx = myPosition.x - ped.mesh.position.x;
-            const dz = myPosition.z - ped.mesh.position.z;
-            ped.mesh.rotation.y = Math.atan2(dx, dz);
-
-            const lineIdx = ((ped.talkCount || 0) + ped.index) % PEDESTRIAN_DIALOG_LINES.length;
-            const speaker = pedName(ped);
-            // Out at the bars at night (in one, or on the street downtown) people have a lot more to say (barTalk.js)
-            const atBars = nightFactor(dayNight.getTime()) >= BAR_CONFIG.OPEN_NIGHT &&
-                (!!ped.barPerson || districtAt(ped.mesh.position.x, ped.mesh.position.z).type === 'BARS');
-            // ...unless you're the one in a state: then it's about you (are you okay? water?)
-            const seed = (ped.index || 0) * 7919 + speaker.length;
-            const context = pedContext(ped), intox = drugEffects.intoxication();
-            const react = intox.od > 0.05 ? reactionLine(intox, seed, ped.talkCount || 0) : buzzLine(context.buzz);
-            // Mostly a little conversation (npcSmallTalk.js) if nothing's up; otherwise a remark that suits the moment
-            const calm = !react && !atBars && !isSnag && !context.armed && !context.wanted && !context.hurt;
-            const small = calm && Math.random() < 0.6 ? smallTalk.next() : null;
-            const text = isSnag ? snagLine() : small ? small.open : react || (atBars && !context.armed ? barLine(seed, ped.talkCount || 0) : Math.random() < 0.12 && !context.armed && !context.wanted ? PEDESTRIAN_DIALOG_LINES[lineIdx] : openingLine(context));
-            ped.talkCount = (ped.talkCount || 0) + 1;
-
-            activeDialog = {
-                pedestrianId: ped.id,
-                speaker,
-                text
-            };
-            // Long enough to read (60 Hz frames)
-            activeDialogTimer = Math.max(240, Math.min(600, text.length * 5));
-            ped.talkTimer = activeDialogTimer;
-
-            const dialogEl = document.getElementById('ped-dialog');
-            const speakerEl = document.getElementById('ped-dialog-speaker');
-            const textEl = document.getElementById('ped-dialog-text');
-            if (speakerEl) speakerEl.textContent = speaker;
-            if (textEl) textEl.textContent = `"${text}"`;
-            if (dialogEl) dialogEl.style.display = 'block';
-            speakPed(ped, text, true);
-            // and you can answer them
-            activeDialogTimer = Math.max(activeDialogTimer, 360);
-            ped.talkTimer = activeDialogTimer;
-            npcChat = { ped, said: new Set(), t: 0, small };
-            showChatOptions(small ? [...small.answers.map((a, i) => ({ id: `st${i}`, label: `"${a.say}"` })), { id: 'bye', label: '"See you."' }] : chatOptions(npcChat.said));
-
-            return activeDialog;
+            if (!canTalkTo(ped)) return null;
+            const r = streetTalkMove('greet', ped);
+            return r && { pedestrianId: ped.id, speaker: pedName(ped), text: r.you, they: r.they };
         }
 
         /** Talking to Imogen (E): one of her small-talk lines, her name over the dialog box while she says it. */
@@ -8740,6 +9190,126 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
         }
 
+        /** How hard a landed move jolts you (brawler.impact): a full-weight punch hangs longest. */
+        function blowImpact(act) {
+            const p = act.power || 0;
+            if (act.move === 'stomp') return 2;
+            if (act.move === 'shove') return 0.8 + p * 0.8;
+            return 1.2 + p * 1.6;
+        }
+
+        /**
+         * A move's sound: `on` is what it met ('face', 'body', 'car') or null for a miss. A slap on skin is a sharp,
+         * bright crack (open palm on a cheek) with a wet smack under it; a punch is playPunchSound's;
+         * a shove is hands thumping a chest and clothes; a miss is the swish of the arm (heavier with more weight behind it).
+         */
+        function playBlowSound(act, on) {
+            if (act.move === 'stomp') { playPunchSound(!!on); return; }
+            const ctx = ensureCarAudioEngine();
+            if (!ctx) return;
+            const p = act.power || 0;
+            try {
+                if (ctx.state === 'suspended') ctx.resume();
+                const t0 = ctx.currentTime, sr = ctx.sampleRate;
+                const noise = (sec, shape) => {
+                    const len = Math.max(1, Math.floor(sr * sec));
+                    const buf = ctx.createBuffer(1, len, sr);
+                    const d = buf.getChannelData(0);
+                    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * shape(i / len);
+                    const src = ctx.createBufferSource();
+                    src.buffer = buf;
+                    return src;
+                };
+                const out = (node, gain) => {
+                    const g = ctx.createGain();
+                    g.gain.value = gain;
+                    node.connect(g).connect(ctx.destination);
+                };
+                const thump = (f0, f1, sec, gain) => {
+                    const o = ctx.createOscillator();
+                    o.frequency.setValueAtTime(f0, t0);
+                    o.frequency.exponentialRampToValueAtTime(f1, t0 + sec * 0.8);
+                    const g = ctx.createGain();
+                    g.gain.setValueAtTime(gain, t0);
+                    g.gain.exponentialRampToValueAtTime(0.001, t0 + sec);
+                    o.connect(g).connect(ctx.destination);
+                    o.start(t0);
+                    o.stop(t0 + sec + 0.01);
+                };
+                if (!on) {
+                    // the arm cutting the air: a band of noise sweeping down
+                    const src = noise(0.22 + p * 0.08, (u) => Math.sin(Math.PI * Math.min(1, u * 1.6)) * (1 - u));
+                    const f = ctx.createBiquadFilter();
+                    f.type = 'bandpass';
+                    f.Q.value = 1.2;
+                    f.frequency.setValueAtTime(act.move === 'shove' ? 700 : 1500 + p * 600, t0);
+                    f.frequency.exponentialRampToValueAtTime(450, t0 + 0.22);
+                    out(src.connect(f), 0.18 + p * 0.2);
+                    src.start(t0);
+                    return;
+                }
+                if (act.move === 'shove') {
+                    // palms slapping into a chest through a shirt, the body taking it
+                    const src = noise(0.14, (u) => Math.pow(1 - u, 3));
+                    const f = ctx.createBiquadFilter();
+                    f.type = 'bandpass';
+                    f.frequency.value = 900;
+                    f.Q.value = 0.8;
+                    out(src.connect(f), 0.5 + p * 0.3);
+                    src.start(t0);
+                    thump(110, 48, 0.14, 0.55 + p * 0.3);
+                    bodySounds.grunt(0.35 + p * 0.4);   // (your own effort)
+                    return;
+                }
+                if (on === 'car') {
+                    const src = noise(0.08, (u) => Math.pow(1 - u, 5));
+                    const f = ctx.createBiquadFilter();
+                    f.type = 'highpass';
+                    f.frequency.value = 900;
+                    out(src.connect(f), 0.55);
+                    src.start(t0);
+                    return;
+                }
+                if (act.move !== 'slap') { playPunchSound(true); return; }   // (a fist on someone)
+                const k = 0.75 + 0.45 * p;
+                // the crack: a very short, bright burst (open palm, flat on skin) ...
+                const crack = noise(0.05 + p * 0.02, (u) => Math.exp(-u * 9));
+                const hp = ctx.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.value = 1100;
+                const pk = ctx.createBiquadFilter();
+                pk.type = 'peaking';
+                pk.frequency.value = 2600 + Math.random() * 900;
+                pk.Q.value = 1.1;
+                pk.gain.value = 10;
+                out(crack.connect(hp).connect(pk), (on === 'face' ? 1.0 : 0.6) * k);
+                crack.start(t0);
+                // ... the wet smack of the cheek under it ...
+                const smack = noise(0.09, (u) => Math.pow(1 - u, 4));
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'lowpass';
+                lp.frequency.value = 1300;
+                out(smack.connect(lp), 0.55 * k);
+                smack.start(t0 + 0.003);
+                // ... and a little of the head taking it
+                thump(160, 70, 0.08, 0.3 * k);
+                // a full swing rings off the walls round you
+                if (p > 0.35) {
+                    const tail = noise(0.25, (u) => Math.exp(-u * 6));
+                    const bp = ctx.createBiquadFilter();
+                    bp.type = 'bandpass';
+                    bp.frequency.value = 2200;
+                    bp.Q.value = 0.7;
+                    const dl = ctx.createDelay(0.2);
+                    dl.delayTime.value = 0.045;
+                    out(tail.connect(bp).connect(dl), 0.12 * (p - 0.35) / 0.65);
+                    tail.start(t0);
+                }
+            } catch (e) {
+                // Audio is optional
+            }
+        }
+
         /** Who's in front of you within reach (alive), or null. `downedOnly`: only people on the ground. */
         function brawlTarget(reach, minDot = 0.6, downedOnly = false) {
             camera.getWorldDirection(_punchFwd);
@@ -8772,22 +9342,25 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return best;
         }
 
-        /** A click with the fists: the next move of the combo, or a stomp on someone lying at your feet. */
+        /** A click with bare hands: a slap, a shove, then punches (clicking on), or a stomp on someone lying at your feet. */
         function throwPunch() {
             if (isBlocking || playerController.getState() !== 'ON_FOOT') return null;
             if (tackle || (grab && grab.mode === 'drag' && grab.ped.ai.held && grab.ped.ai.held.lying) || (pvp && pvp.mode === 'drag')) return null;
             const stomp = !grab && !pvp && !victim && fpCameraPitch < -0.5 && !!brawlTarget(1.9, 0.3, true);
             const hold = grab || pvp;
             const pinned = !!(hold && (hold.mode === 'pin' || hold.mode === 'mount'));
-            const opts = { stomp, pinned, rearBusy: !!hold };   // (on top of them the rear fist keeps hold of their collar)
-            const move = brawler.charge ? brawler.releaseCharge(opts) : brawler.request(opts);
+            // walking or running into it puts your weight behind it (your speed the way you're looking)
+            const momentum = footMotion.vx * -Math.sin(fpCameraYaw) + footMotion.vz * -Math.cos(fpCameraYaw);
+            const opts = { stomp, pinned, rearBusy: !!hold, momentum };   // (on top of them the other hand keeps hold of their collar)
+            const move = brawler.request(opts);
             return move ? { move } : null;
         }
 
-        // Punching cars: how hard each move is on a panel (dent depth, m) and on a side window (a window goes at 1)
+        // Hitting cars: how hard each move is on a panel (dent depth, m) and on a side window (a window goes at 1);
+        // a full-weight swing does up to twice that
         const CAR_PUNCH = {
-            jab: { dent: 0.025, glass: 0.3 }, cross: { dent: 0.04, glass: 0.45 },
-            hook: { dent: 0.05, glass: 0.55 }, uppercut: { dent: 0.045, glass: 0.4 }, haymaker: { dent: 0.075, glass: 0.8 }
+            slap: { dent: 0.008, glass: 0.18 }, jab: { dent: 0.008, glass: 0.18 }, cross: { dent: 0.012, glass: 0.26 }, hook: { dent: 0.012, glass: 0.24 },
+            uppercut: { dent: 0.01, glass: 0.2 }, shove: { dent: 0.012, glass: 0 }
         };
         const _carFist = new THREE.Vector3();
         /**
@@ -8830,7 +9403,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 scene.add(v.mesh);
                 if (typeof v._updateMeshTransform === 'function') v._updateMeshTransform(0);
             }
-            const hitY = (v.position.y || 0) + (act.move === 'uppercut' ? 1.05 : 1.2);
+            const hitY = (v.position.y || 0) + (act.move === 'shove' ? 1.05 : 1.2);
             _carFist.set(myPosition.x + _punchFwd.x * bestT, hitY, myPosition.z + _punchFwd.z * bestT);
             const ctx = ensureCarAudioEngine();
             // the side glass, between the pillars
@@ -8838,7 +9411,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             let broke = false;
             if (which && !glassShatter.isBroken(v, which) && getWindowFrames(v.model || 'civic')[which]) {
                 v.glassHits = v.glassHits || {};
-                v.glassHits[which] = (v.glassHits[which] || 0) + P.glass * (0.85 + Math.random() * 0.3);
+                v.glassHits[which] = (v.glassHits[which] || 0) + P.glass * (1 + (act.power || 0)) * (0.85 + Math.random() * 0.3);
                 if (v.glassHits[which] >= 1) {
                     broke = glassShatter.breakWindow(v, which, ctx, false);
                     if (broke) {
@@ -8850,10 +9423,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (!broke && ctx) { crashes.audio.setContext(ctx); crashes.audio.bodyHit(0.08, 1); }
             } else {
                 // a panel: a fist-sized dent, deeper with every blow on the same spot
-                crashes.dentAt(v, _carFist.x, best.face === 'end' ? (v.position.y || 0) + 0.8 : hitY - 0.3, _carFist.z, _punchFwd.x, _punchFwd.z, 0.3, P.dent);
+                crashes.dentAt(v, _carFist.x, best.face === 'end' ? (v.position.y || 0) + 0.8 : hitY - 0.3, _carFist.z, _punchFwd.x, _punchFwd.z, 0.3, P.dent * (1 + (act.power || 0)));
                 if (ctx) { crashes.audio.setContext(ctx); crashes.audio.impact(0.02, 4); }
             }
-            playPunchSound(true);
+            playBlowSound(act, 'car');
             brawler.impact(broke ? 1.5 : 1.2);
             // whoever is at the wheel is not having it
             if (vehicleHasDriver(v) && !v.driverDead && _trafficAudio && (!v._lastHonkAt || performance.now() - v._lastHonkAt > 3000)) {
@@ -8880,50 +9453,60 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // Another player in the way (nearer than any person): they take it
             const rp = act.move !== 'stomp' && !grab ? remoteTarget(M.reach + 0.3, 0.6) : null;
             if (rp && (!best || rp.d < Math.hypot(best.mesh.position.x - myPosition.x, best.mesh.position.z - myPosition.z))) {
-                const dmg = M.dmg[0] + Math.random() * (M.dmg[1] - M.dmg[0]);
+                const dmg = blowDamage(M, act);
                 mpSend({ type: 'shoot', targetId: rp.e.id, weapon: 'Fists', damage: Math.max(1, Math.round(dmg * 0.4)) });
                 rp.e.flinch = 1;
                 rp.e.flinchSide = act.sx > 0 ? 1 : -1;
-                playPunchSound(true);
-                brawler.impact(act.move === 'uppercut' || act.move === 'hook' ? 1.4 : 1);
+                playBlowSound(act, 'body');
+                brawler.impact(blowImpact(act));
                 return { landed: true, move: act.move, player: rp.e.id };
             }
             // Imogen in reach (and nearer than anyone else): she takes it
             const imD = imogen && act.move !== 'stomp' && !grab ? imogen.inReach(myPosition, _punchFwd, M.reach + 0.5) : null;
             if (imD !== null && (!best || imD < Math.hypot(best.mesh.position.x - myPosition.x, best.mesh.position.z - myPosition.z))) {
                 imogen.hurt(null, _punchFwd, 'punch');
-                playPunchSound(true);
-                brawler.impact(act.move === 'uppercut' || act.move === 'hook' ? 1.4 : 1);
+                playBlowSound(act, 'body');
+                brawler.impact(blowImpact(act));
                 return { landed: true, move: act.move, imogen: true };
             }
             if (!best) {
                 const car = act.move !== 'stomp' && !grab ? punchCar(act, M) : null;
                 if (car) return car;
-                playPunchSound(false);
+                playBlowSound(act, null);
                 brawler.whiff();
                 npcLife.notice('whiff');
                 return { landed: false, move: act.move };
             }
-            const dmg = (M.dmg[0] + Math.random() * (M.dmg[1] - M.dmg[0])) * (act.pinned ? 1.25 : 1) * chargedDamage(act.power);   // (a held haymaker hits harder)
+            const dmg = blowDamage(M, act);   // (more with your weight behind it)
             const lying = best.state === 'downed' || (best.state === 'held' && best.ai && best.ai.held && best.ai.held.lying);
-            const hitY = best.mesh.position.y + (lying ? 0.25 : (act.move === 'uppercut' ? 1.55 : Math.random() < 0.6 ? 1.6 : 1.25) * (best.mesh.scale.y || 1));
+            const hitY = best.mesh.position.y + (lying ? 0.25 : (act.move === 'shove' ? 1.3 : 1.62) * (best.mesh.scale.y || 1));
             const stateBefore = best.state;
+            // A slap or a hook knocks them along the hand's path: across the view (the way it swings) and a little away
+            let bx = _punchFwd.x, bz = _punchFwd.z;
+            if (act.move === 'slap' || act.move === 'hook') {
+                const s = act.sx > 0 ? 1 : -1;
+                bx = -_punchFwd.z * s * 0.85 + _punchFwd.x * 0.4;
+                bz = _punchFwd.x * s * 0.85 + _punchFwd.z * 0.4;
+                const l = Math.hypot(bx, bz);
+                bx /= l; bz /= l;
+            }
             const result = pedestrianSystem.punchPed(best, {
-                dirX: _punchFwd.x, dirZ: _punchFwd.z,
+                dirX: bx, dirZ: bz,
                 damage: dmg,
-                knock: grab ? 0 : chargedKnock(M.knock, act.power),
+                knock: grab ? 0 : blowKnock(M, act),
                 side: act.sx > 0 ? 1 : -1,
                 move: act.move,
+                power: act.power || 0,
                 x: best.mesh.position.x - _punchFwd.x * 0.2, y: hitY, z: best.mesh.position.z - _punchFwd.z * 0.2
             });
-            playPunchSound(true);
+            playBlowSound(act, lying ? 'body' : 'face');
             if (!best.isPoliceOfficer) npcLife.event('fight', best.mesh.position.x, best.mesh.position.z, { victim: best, same: peopleWhoSee(best.mesh.position.x, best.mesh.position.z) });
             // Imogen watching: they've squared up to you, or they've legged it
             if (imogen && imogen.sees(myPosition.x, myPosition.z) && !best.isPoliceOfficer) {
                 if (best.state === 'fighting' && stateBefore !== 'fighting') imogen.react('fight');
                 else if (best.state === 'fleeing' && stateBefore !== 'fleeing') imogen.react('runaway');
             }
-            brawler.impact(act.move === 'stomp' ? 2 : act.move === 'haymaker' ? 1.6 + act.power * 1.2 : act.move === 'uppercut' || act.move === 'hook' ? 1.4 : 1);
+            brawler.impact(blowImpact(act));
             if (act.pinned) {
                 playWallThud();
                 pinnedBlood(best);
@@ -9253,11 +9836,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         /** A blow landing on the player I hold (their game takes the damage and the bruise). */
         function landBlowPvp(act, M) {
             const e = remotePlayers.players.get(pvp.id);
-            const dmg = (M.dmg[0] + Math.random() * (M.dmg[1] - M.dmg[0])) * (act.pinned ? 1.25 : 1) * chargedDamage(act.power);   // (a held haymaker hits harder)
+            const dmg = blowDamage(M, act);
             mpSend({ type: 'shoot', targetId: pvp.id, weapon: 'Fists', damage: Math.max(1, Math.round(dmg * 0.35)) });
             if (e) { e.flinch = 1; e.flinchSide = act.sx > 0 ? 1 : -1; }
-            playPunchSound(true);
-            brawler.impact(act.move === 'uppercut' || act.move === 'hook' ? 1.4 : 1);
+            playBlowSound(act, 'face');
+            brawler.impact(blowImpact(act));
             if (act.pinned) playWallThud();
             if (e && (e.face || 0) >= 1.5) {
                 const head = pvpHead(new THREE.Vector3());
@@ -9272,13 +9855,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         /** Held by another player, punching back: each one that lands loosens their grip. */
         function landBlowBack(act, M) {
-            const dmg = (M.dmg[0] + Math.random() * (M.dmg[1] - M.dmg[0]));
+            const dmg = blowDamage(M, Object.assign({}, act, { pinned: false }));
             mpSend({ type: 'shoot', targetId: victim.by, weapon: 'Fists', damage: Math.max(1, Math.round(dmg * 0.4)) });
             const ge = remotePlayers.players.get(victim.by);
             if (ge) { ge.flinch = 1; ge.flinchSide = act.sx > 0 ? 1 : -1; }
-            playPunchSound(true);
-            brawler.impact(1);
-            victim.escape += victim.lying ? 0.1 : 0.15;
+            playBlowSound(act, act.move === 'shove' ? 'body' : 'face');
+            brawler.impact(blowImpact(act));
+            // a shove breaks a hold better than a punch does
+            victim.escape += (victim.lying ? 0.1 : 0.15) * (act.move === 'shove' ? 1.7 : 1) * (1 + (act.power || 0) * 0.6);
             if (victim.escape >= 1) {
                 mpSend({ type: 'direct', to: victim.by, kind: 'broke' });
                 clearVictimOverride();
@@ -10751,12 +11335,41 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return true;
         }
 
+        // People bucketed by 8 m cell once a frame, so each car only looks at the ones round it (was every car x every person)
+        const PED_CELL = 8, _pedGrid = new Map(), _nearPeds = [];
+        const pedCellKey = (i, j) => i * 73856093 ^ j * 19349663;   // (a collision only adds candidates: the exact tests follow)
+        function gridPeds(allPeds) {
+            if (_pedGrid.size > 4096) _pedGrid.clear();
+            for (const a of _pedGrid.values()) a.length = 0;
+            for (let p = 0; p < allPeds.length; p++) {
+                const ped = allPeds[p];
+                if (!ped || !ped.mesh) continue;
+                const k = pedCellKey(Math.floor(ped.mesh.position.x / PED_CELL), Math.floor(ped.mesh.position.z / PED_CELL));
+                let a = _pedGrid.get(k);
+                if (!a) _pedGrid.set(k, (a = []));
+                a.push(ped);
+            }
+        }
+        /** The people within about `r` of (x, z) (and some a little further), into _nearPeds. */
+        function pedsNear(x, z, r) {
+            _nearPeds.length = 0;
+            const i1 = Math.floor((x + r) / PED_CELL), j0 = Math.floor((z - r) / PED_CELL), j1 = Math.floor((z + r) / PED_CELL);
+            for (let i = Math.floor((x - r) / PED_CELL); i <= i1; i++) {
+                for (let j = j0; j <= j1; j++) {
+                    const a = _pedGrid.get(pedCellKey(i, j));
+                    if (a) for (let k = 0; k < a.length; k++) if (!_nearPeds.includes(a[k])) _nearPeds.push(a[k]);
+                }
+            }
+            return _nearPeds;
+        }
+
         function checkVehiclePedestrianImpacts() {
             const allCars = [playerVehicle, ...trafficVehicles, ...spawnedVehicles];
             const hitRadius = 1.75;
             const allPeds = (policeSystem && policeSystem.officers.length > 0)
                 ? [...pedestrians, ...policeSystem.officers]
                 : pedestrians;
+            gridPeds(allPeds);
 
             for (let c = 0, cLen = allCars.length; c < cLen; c++) {
                 const car = allCars[c];
@@ -10773,8 +11386,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const surf = car.isPlane ? null : carSurface(car);
                 const reach = surf ? Math.hypot(surf.halfL, surf.halfW) + 0.5 : hitRadius;
 
-                for (let p = 0, pLen = allPeds.length; p < pLen; p++) {
-                    const ped = allPeds[p];
+                const near = pedsNear(cx, cz, reach);
+                for (let p = 0, pLen = near.length; p < pLen; p++) {
+                    const ped = near[p];
                     if (!ped || ped.isDead || ped.state === 'ragdoll' || ped.state === 'carjacked') continue;
 
                     const dx = ped.mesh.position.x - cx;
@@ -10810,8 +11424,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const ax = carAxles(car);
                 const reach = surf.halfL + 1;
                 const step = Math.abs(spd) / 60 + 0.18;
-                for (let p = 0; p < allPeds.length; p++) {
-                    const ped = allPeds[p];
+                // (a body's centre of mass can be a little off its mesh's position: a wider look)
+                const near = pedsNear(car.position.x, car.position.z, reach + 2);
+                for (let p = 0; p < near.length; p++) {
+                    const ped = near[p];
                     if (!ped || !ped.mesh || !(ped.isDead || ped.state === 'ragdoll') || ped.ragdollContact) continue;
                     // Only bodies lying low enough to go under the car
                     const com = ped.state === 'ragdoll' && ped.ragdollCom ? ped.ragdollCom : null;
@@ -11226,7 +11842,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 document.getElementById('action-prompt-text').textContent = houseSpot.text;
                 document.getElementById('action-prompt').style.display = 'block';
             }
-            { const ci = document.getElementById('car-indicator'); if (ci) ci.style.visibility = trunks.isOpen || trunkSpot || carDoorSpot || npcChat || interiors && interiors.talk || garage && (garage.hover || garage.held) ? 'hidden' : ''; }
+            { const ci = document.getElementById('car-indicator'); if (ci) ci.style.visibility = trunks.isOpen || trunkSpot || carDoorSpot || streetConv || interiors && interiors.talk || garage && (garage.hover || garage.held) ? 'hidden' : ''; }
             if (gtrSpot || houseSpot) {
                 // (above)
             } else if (carDoorSpot) {
@@ -11237,8 +11853,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 document.getElementById('action-prompt-text').textContent = trunkSpot.mesh.getObjectByName('car_trunk') ? 'Trunk' : 'Open the trunk';
                 document.getElementById('action-prompt').style.display = 'block';
             } else if (itemSpot) {
-                const n = itemSpot.stack.count;
-                document.getElementById('action-prompt-text').textContent = `Pick up ${getItemDef(itemSpot.stack.id).name}${n > 1 ? ` x${n}` : ''}`;
+                document.getElementById('action-prompt-text').textContent = itemPromptText(itemSpot);
                 document.getElementById('action-prompt').style.display = 'block';
             } else if (barSpot) {
                 document.getElementById('action-prompt-text').textContent = barSpot.text;
@@ -11262,10 +11877,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             if (!(playerController.getState() === 'IN_VEHICLE') && !houseSpot && !carDoorSpot) document.getElementById('action-prompt').firstChild.textContent = '(E) ';
             if (playerController && playerController.getState() === 'ON_FOOT') {
-                const nearPed = grab ? null : getNearbyPedestrian(4.0);   // (no chatting to someone you're holding)
+                const nearPed = grab || currentWeaponType() !== 'hands' ? null : getNearbyPedestrian(4.0);   // (no chatting to someone you're holding)
                 const nearImogen = !grab && imogen && imogen.talkDistance(myPosition.x, myPosition.z) < Infinity;
                 if (talkIndicatorEl) {
-                    talkIndicatorEl.style.display = (nearPed || nearImogen) && !npcChat && !rideSpot && !gasSpot && !barSpot && !itemSpot && !houseSpot && !(gtrSpot && gtrSpot.act) ? 'block' : 'none';
+                    const talkable = !nearImogen && canTalkTo(nearPed);
+                    talkIndicatorEl.style.display = (talkable || nearImogen) && !talkFocus && !streetConv && !rideSpot && !gasSpot && !barSpot && !itemSpot && !houseSpot && !(gtrSpot && gtrSpot.act) ? 'block' : 'none';
+                    talkIndicatorEl.firstChild.textContent = nearImogen ? '(E) ' : '(Hold right click) ';
                 }
             } else if (talkIndicatorEl) {
                 talkIndicatorEl.style.display = 'none';
@@ -11917,7 +12534,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     impacts.bleed(pedHit.point, dir, { amount: Math.min(3, pedHit.damage / 35) / Math.sqrt(pellets), vehicles: carTargets });
                 } else if (!glassFirst && bodyHit) {
                     impacts.addBulletHole(bodyHit, dir);
-                    shootCarBody(bodyHit.vehicle, weapon.damage / Math.max(1, pellets));
+                    shootCarBody(bodyHit.vehicle, weapon.damage / Math.max(1, pellets), bodyHit);
                     pelletHitDist = bodyHit.distance;
                 } else if (!glassFirst && wallHit) {
                     const ws = waterSystem && Math.abs(wallHit.point.y - (waterSystem.surfaceAt(wallHit.point.x, wallHit.point.z) ?? 1e9)) < 0.35;
@@ -13556,7 +14173,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             for (const ped of targets) {
                 if (ped.isDead) continue;
                 const d = Math.hypot(ped.mesh.position.x - x, ped.mesh.position.z - z);
-                if (d > R) continue;
+                if (d > R || Math.abs(ped.mesh.position.y + 1 - y) > R + 1) continue;   // (a blast up in the air)
                 const dx = (ped.mesh.position.x - x) / (d || 1), dz = (ped.mesh.position.z - z) / (d || 1);
                 const chest = new THREE.Vector3(ped.mesh.position.x, ped.mesh.position.y + 1.1, ped.mesh.position.z);
                 damageTarget(ped, proj.damage * (1 - 0.6 * d / R), { x, y: ped.mesh.position.y + 1.0, z, dirX: dx, dirY: 0.6, dirZ: dz, explosive: true });
@@ -13565,7 +14182,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             for (const v of shootableVehicles(playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null)) {
                 if (!v.mesh || v.isPlane || v.burnt) continue;
                 const d = Math.hypot(v.position.x - x, v.position.z - z);
-                if (d > R * 0.8) continue;
+                if (d > R * 0.8 || Math.abs(v.position.y - y) > R + 2) continue;
                 // (a tank takes a few)
                 if (v.blastHp > 1) { v.blastHp--; v.damage = Math.max(v.damage || 0, 0.6); continue; }
                 // Caught in the blast: the car goes up and burns out
@@ -13574,11 +14191,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (policeSystem) policeSystem.blastAt(x, y, z, R, proj.damage || 200);
             if (mp && mp.isOnline) {
                 for (const t of remotePlayers.getHitTargets()) {
-                    if (Math.hypot(t.x - x, t.z - z) <= R) mpSend({ type: 'shoot', targetId: t.id, weapon: proj.weaponName || 'RPG', damage: 75 });
+                    if (Math.hypot(t.x - x, t.z - z) <= R && Math.abs(t.y - y) <= R + 2) mpSend({ type: 'shoot', targetId: t.id, weapon: proj.weaponName || 'RPG', damage: 75 });
                 }
             }
             const pd = Math.hypot(myPosition.x - x, myPosition.z - z);
-            if (pd < R && playerController.getState() === 'ON_FOOT') damagePlayer(Math.round(70 * (1 - pd / R)));
+            if (pd < R && Math.abs(myPosition.y - y) < R + 1 && playerController.getState() === 'ON_FOOT') damagePlayer(Math.round(70 * (1 - pd / R)));
             makeNearbyPedestriansFlee({ x, y, z });
             if (policeSystem) policeSystem.triggerCrime('shooting', new THREE.Vector3(x, y, z));
         }
@@ -13634,9 +14251,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // (wreckVehicle). Pistol rounds do ~100, so it's two or three magazines.
         const CAR_FIRE = { SMOKE_AT: 900, FIRE_AT: 2400, BLOW_AT: 4200, BURN_TIME: 9 };
         const burningCars = [];
-        function shootCarBody(v, damage) {
+        function shootCarBody(v, damage, hit = null) {
             if (!v || v.burnt || v.isPlane || !(damage > 0)) return;
             if (v.armor !== undefined) damage *= v.armor;     // police.js: SWAT trucks, army trucks, tanks
+            if (hit) shootCarPart(v, hit, damage);
             v.shotDamage = (v.shotDamage || 0) + damage;
             const d = v.shotDamage;
             if (d >= CAR_FIRE.SMOKE_AT) {
@@ -13698,9 +14316,129 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
         }
 
+        // ---- What a bullet breaks inside a car (carHits.js) ----
+        // Where it went in (in the car's own space) says what it hit: the tyre goes down, a lamp shatters, the dash's
+        // gauges / screen die, and under the bonnet a part of the engine takes the round (carSim.js: the radiator leaks
+        // and it overheats, the battery dies, the ignition / pistons / head and it misfires or stops). Any car that's
+        // been shot gets a build (`v.mech`) so it carries what was done to it: steal it after and it drives that way.
+        // A traffic car that can't go on stops, and whoever's in it gets out and runs.
+        const shotCars = new Set();
+        const _hitLocal = new THREE.Vector3();
+        let brokenLensMat = null;
+        function carModelId(v) { return v.modelId || (v.model && v.model.id) || 'civic'; }
+        function carBuildFor(v) {
+            if (v.mech) return v.mech;
+            if (v.isPlane || v.isTank || (v.model && v.model.flies)) return null;
+            try {
+                v.mech = new CarBuild(carModelId(v), { seed: (Math.random() * 1e9) | 0 });
+                v.mech.state.running = v.engineOn !== false;
+            } catch (e) { v.mech = null; }
+            return v.mech;
+        }
+        function mountCarMesh(v) {
+            // (traffic is drawn by the instanced fleet: a car showing damage needs its own mesh, as broken windows do)
+            if (v.mesh && !v.mesh.parent) {
+                scene.add(v.mesh);
+                if (typeof v._updateMeshTransform === 'function') v._updateMeshTransform(0);
+            }
+        }
+        function drivingThis(v) { return playerController.getState() === 'IN_VEHICLE' && playerController.getVehicle() === v; }
+        function shootCarPart(v, hit, damage) {
+            if (!hit || !hit.object || !v.mesh) return;
+            const P = platformOf(carModelId(v));
+            v.mesh.updateMatrixWorld(true);
+            _hitLocal.copy(hit.point);
+            v.mesh.worldToLocal(_hitLocal);
+            const h = classifyCarHit(_hitLocal, P, hit.object.name || '');
+            const power = damage / 100, mine = drivingThis(v);
+            if (h.zone === 'light') { breakCarLight(v, h.light, hit.object, hit.point); return; }
+            if (h.zone === 'dash') shootDash(v, power, mine);
+            if (h.zone !== 'tyre' && h.zone !== 'wheel' && !(h.slots && h.slots.length)) return;
+            const build = carBuildFor(v);
+            if (!build) return;
+            const res = applyCarHit(build, h, power);
+            if (!res) return;
+            shotCars.add(v);
+            if (!mine) mountCarMesh(v);
+            if (h.zone === 'tyre') {
+                // the tyre lets go: a puff of rubber dust
+                for (let i = 0; i < 10; i++) impacts.debris.emit(hit.point.x, hit.point.y, hit.point.z, (Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3, 0.03, 0.5, 1, TYRE_DUST);
+            }
+            if (mine) {
+                const msg = describeCarHit(res, CAR_SLOT[res.slot] ? CAR_SLOT[res.slot].name : 'Something');
+                if (msg) showToast('🔧 ' + msg, 3200);
+            }
+        }
+        const TYRE_DUST = new THREE.Color(0x2a2a2a), LENS_RED = new THREE.Color(0xcc2222), LENS_CLEAR = new THREE.Color(0xdde6ee);
+        /** A head / tail lamp shot out: the lens goes dark and the beam on that side with it (headlights.js). */
+        function breakCarLight(v, which, mesh, point) {
+            v.brokenLights = v.brokenLights || {};
+            if (v.brokenLights[which]) return;
+            v.brokenLights[which] = true;
+            if (!brokenLensMat) brokenLensMat = new THREE.MeshStandardMaterial({ name: 'BrokenLens', color: 0x1a1a1c, roughness: 0.55, metalness: 0.6 });
+            mesh.material = brokenLensMat;
+            if (!drivingThis(v)) mountCarMesh(v);
+            for (let i = 0; i < 14; i++) impacts.debris.emit(point.x, point.y, point.z, (Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3, 0.02, 0.6, 1, which.startsWith('tail') ? LENS_RED : LENS_CLEAR);
+            const ctx = ensureCarAudioEngine();
+            if (ctx) playGlassShatter(ctx);
+            if (drivingThis(v) && which.startsWith('head')) showToast(`💡 ${which.endsWith('L') ? 'Left' : 'Right'} headlight shot out`, 2200);
+        }
+        /** The dashboard: rounds through the windscreen base kill the gauges, then the screen (carInterior.js draws it). */
+        function shootDash(v, power, mine) {
+            const D = v.dashBroken || (v.dashBroken = { cluster: false, screen: false, hits: 0 });
+            D.hits += power;
+            const first = !D.cluster && !D.screen;
+            if (Math.random() < 0.55) D.cluster = true; else D.screen = true;
+            if (D.hits > 2.2) D.cluster = D.screen = true;
+            if (mine && first) showToast('💥 The dash is shot up', 2200);
+        }
+        /** Every frame: shot cars nobody's driving keep leaking and their tyres keep going down; a disabled traffic car stops. */
+        function repairShotParts(v) {
+            if (v.mech) v.mech.patchHoles();
+            v.dashBroken = null;
+            if (v.brokenLights && v.mesh) {
+                const fresh = buildCarMesh(carModelId(v));
+                for (const k of Object.keys(v.brokenLights)) {
+                    const name = (k.startsWith('head') ? 'headlight_' : 'taillight_') + (k.endsWith('L') ? 'left' : 'right');
+                    const a = v.mesh.getObjectByName(name), b = fresh.getObjectByName(name);
+                    if (a && b) a.material = b.material;
+                }
+            }
+            v.brokenLights = null;
+        }
+        function updateShotCars(dt) {
+            for (const v of shotCars) {
+                if (!v.mech || v.burnt || !v.mesh) { shotCars.delete(v); continue; }
+                if (drivingThis(v)) continue;     // (vehicle.js _stepMech runs it)
+                const flats = v.mech.settle(dt);
+                if (typeof v._rimSag === 'function') v._rimSag({ rims: flats });
+                const stop = !!v.mech.disabled() || flats.length > 0;
+                if (stop && vehicleHasDriver(v) && !v.driverDead && !v.driverGone && !v.isPlayer && v !== playerVehicle) carDriverOut(v, 'hands');
+                if (stop && (v.driverGone || v.driverDead) && Math.abs(v.speed || 0) > 0.05) {
+                    const k = Math.exp(-(flats.length ? 2.2 : 1.2) * dt);
+                    v.speed = (v.speed || 0) * k;
+                    if (v.velocity) { v.velocity.x *= k; v.velocity.y *= k; }
+                }
+                if (typeof v._updateMeshTransform === 'function' && v.mesh.parent) v._updateMeshTransform(0);
+            }
+        }
+        window.__CARHITS__ = {   // debug
+            spawn: (o) => spawnVehicle('car', o || {}),
+            shot: () => [...shotCars].map((v) => ({ id: v.id, model: carModelId(v), leaks: v.mech.state.leaks || {}, punct: v.mech.state.punct || {}, disabled: v.mech.disabled(), lights: v.brokenLights || {}, dash: v.dashBroken || null })),
+            classify: (v, x, y, z, name) => classifyCarHit({ x, y, z }, platformOf(carModelId(v)), name || ''),
+            /** Shoots `v` at a point in its own space (nose -z), through the mesh named `name` (default the body). */
+            hit: (v, x, y, z, name, dmg = 100) => {
+                v.mesh.updateMatrixWorld(true);
+                const point = v.mesh.localToWorld(new THREE.Vector3(x, y, z));
+                const object = (name && v.mesh.getObjectByName(name)) || v.mesh.getObjectByName('sedan_body');
+                shootCarBody(v, dmg, { vehicle: v, point, normal: new THREE.Vector3(0, 1, 0), distance: 1, object });
+                return v.mech ? { leaks: v.mech.state.leaks, punct: v.mech.state.punct, disabled: v.mech.disabled() } : null;
+            }
+        };
         window.__CARFIRE__ = { shoot: (v, dmg) => shootCarBody(v, dmg), burning: () => burningCars.map((v) => ({ id: v.id, t: v.carFire.t })), CAR_FIRE };   // debug
         function updateCarBlasts(dt) {
             updateCarFires(dt);
+            updateShotCars(dt);
             for (let i = pendingCarBlasts.length - 1; i >= 0; i--) {
                 const b = pendingCarBlasts[i];
                 b.t -= dt;
@@ -13849,32 +14587,37 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 f.vm.visible = true;
                 activeVM.visible = false;
             } else if (currentWeaponType() === 'hands') {
-                // A boxer's guard that breathes and sways, trails the mouse and bobs with the steps; the
-                // moves (brawl.js) wind up and snap out; right mouse brings both fists up to the face.
+                // Open hands hanging at your sides, swinging with the stride and trailing the mouse; the moves
+                // (brawl.js) wind up and whip through; right mouse brings both hands up in front of the face.
                 // (The viewmodel is mirrored, so `lead`, built on +X, shows as Kaj's left hand.)
                 blockAmount += ((isBlocking ? 1 : 0) - blockAmount) * 0.3;
                 const b = blockAmount;
                 const P = brawler.pose({ moving: Math.min(1, footMotion.speed / 4), walkPhase: viewmodelBobTime, blocking: b, grip: tackle ? (tackle.hit ? 'collar' : 'reach') : (grab || pvp) ? (grab || pvp).mode : 'none', dt: brawlDt });
                 const lead = activeVM.userData.lead, rear = activeVM.userData.rear, leg = activeVM.userData.leg;
-                {
-                    const gm = tackle ? (tackle.hit ? 'collar' : 'reach') : (grab || pvp) ? (grab || pvp).mode : 'none';
-                    if (gm !== activeVM.userData.gripMode) {
-                        activeVM.userData.gripMode = gm;
-                        const pose = gm === 'none' ? HAND_POSES.fist : gm === 'reach' ? HAND_POSES.grab : HAND_POSES.hold;
-                        for (const f of [lead, rear]) if (f && f.userData.arm) f.userData.arm.setPose(pose);
-                    }
-                }
                 activeVM.position.set(bobX, bobY, 0);
                 activeVM.rotation.set(0, P.twist, 0);
-                if (lead) {
-                    const o = P.lead;
-                    lead.position.set(0.16 - b * 0.08 + o[0], -0.15 + b * 0.1 + o[1], -0.40 + b * 0.09 + o[2]);
-                    lead.rotation.set(0.25 + b * 1.0 + o[3], o[4], -0.2 - b * 0.35 + o[5]);
-                }
-                if (rear) {
-                    const o = P.rear;
-                    rear.position.set(-0.15 + b * 0.08 + o[0], -0.16 + b * 0.09 + o[1], -0.33 + b * 0.07 + o[2]);
-                    rear.rotation.set(0.25 + b * 1.0 + o[3], o[4], 0.2 + b * 0.35 + o[5]);
+                for (const key of ['lead', 'rear']) {
+                    const g = activeVM.userData[key];
+                    if (!g) continue;
+                    const o = P[key], arm = g.userData.arm;
+                    g.position.set(o[0], o[1], o[2]);
+                    g.rotation.set(o[3], o[4], o[5]);
+                    if (!arm) continue;
+                    // holding someone: that hand is posed in the old fist frame (brawl.js GRIPS)
+                    const legacy = !!P.legacy[key];
+                    if (legacy !== g.userData.legacy) {
+                        g.userData.legacy = legacy;
+                        const sd = g.userData.side || 1;
+                        arm.root.position.set(0, 0, legacy ? 0.052 : 0);
+                        arm.root.rotation.set(legacy ? 0.12 : 0, 0, legacy ? -sd * 0.75 : 0);
+                    }
+                    const [a, bb, k] = P.shape[key];
+                    const kq = Math.round(Math.max(0, Math.min(1, k)) * 16);
+                    const sig = a + '|' + bb + '|' + kq;
+                    if (sig !== g.userData.shapeSig) {
+                        g.userData.shapeSig = sig;
+                        arm.setPose(kq === 0 ? HAND_POSES[a] : kq === 16 ? HAND_POSES[bb] : lerpPose(HAND_POSES[a], HAND_POSES[bb], kq / 16));
+                    }
                 }
                 if (leg) {
                     leg.visible = !!P.leg;
@@ -13892,6 +14635,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             } else if (currentWeaponType() === 'lockpick') {
                 activeVM.position.set(-0.16 + bobX, -0.2 + bobY, -0.36);
                 activeVM.rotation.set(0.15, 0.25, 0);
+            } else if (currentWeaponType() === 'thing') {
+                poseThingVM(activeVM, bobX, bobY);
             } else if (currentWeaponType() === 'drug') {
                 updateDrugViewmodel(bobX, bobY, Math.max(-20, Math.min(20, yawRate)), Math.max(-20, Math.min(20, pitchRate)));
             } else if (currentWeaponType() === 'psychic') {
@@ -13998,7 +14743,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 activeVM.position.y -= 0.3 * P.sw;     // (only y: the branches above set it every frame)
             }
             // (a drug's own code moves its hands, not its group: the group is what's brought up)
-            if (currentWeaponType() === 'drug' && !lowering) activeVM.position.set(0, -0.3 * Math.max(0, P.sw || 0), 0);
+            if (currentWeaponType() === 'drug' && !lowering) {
+                activeVM.position.set(0, -0.3 * Math.max(0, P.sw || 0), 0);
+                activeVM.rotation.set(0, 0, 0);   // (putting it away tips the group forward: without this it came back tipped out of view)
+            }
 
             // Update spray particles
             for (let i = vmSprayParticles.length - 1; i >= 0; i--) {
@@ -14139,7 +14887,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const planeHudEl = document.getElementById('plane-hud');
         const planeHudLineEl = document.getElementById('plane-hud-line');
         const planeHudHintEl = document.getElementById('plane-hud-hint');
-        let _planeHudHeli = false;
+        let _planeHudHeli = '';
         let _planeHudText = '';
         function updatePlaneHUD(plane) {
             if (!planeHudEl) return;
@@ -14153,12 +14901,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 `THR ${Math.round(plane.throttle * 100)}%` +
                 (plane.isHelicopter && plane.rotorRpm < 0.92 ? `   ROTOR ${Math.round(plane.rotorRpm * 100)}%` : '') +
                 (plane.onGround ? '   [ON GROUND]' : '') + (stalling ? '   ⚠ STALL' : '') +
-                `   HARNESS ${plane.harness ? 'ON' : 'OFF'}` + (plane.canopyBroken && !plane.open ? '   ⚠ CABIN PRESSURE' : '');
-            if (plane.isHelicopter !== _planeHudHeli && planeHudHintEl) {
-                _planeHudHeli = plane.isHelicopter;
-                planeHudHintEl.textContent = _planeHudHeli
-                    ? 'W/S climb/descend · A/D turn · ↑/↓ forward/back · ←/→ slide · V view · LMB fire · E exit (jump out in the air)'
-                    : 'W/S throttle · A/D roll · ↓/↑ pitch up/down · ←/→ rudder · Space brake/airbrake · V view · LMB fire · E exit (jump out in the air)';
+                `   HARNESS ${plane.harness ? 'ON' : 'OFF'}` + (plane.canopyBroken && !plane.open ? '   ⚠ CABIN PRESSURE' : '') + airHudText(plane);
+            const hudKind = (plane.isHelicopter ? 'h' : 'p') + (airLoadout(plane.aircraftType) ? 'a' : '');
+            if (hudKind !== _planeHudHeli && planeHudHintEl) {
+                _planeHudHeli = hudKind;
+                const fire = hudKind.endsWith('a') ? 'LMB fire · Q weapon · RMB next target' : 'LMB fire';
+                planeHudHintEl.textContent = plane.isHelicopter
+                    ? `W/S climb/descend · A/D turn · ↑/↓ forward/back · ←/→ slide · V view · ${fire} · E exit (jump out in the air)`
+                    : `W/S throttle · A/D roll · ↓/↑ pitch up/down · ←/→ rudder · Space brake/airbrake · V view · ${fire} · E exit (jump out in the air)`;
             }
             if (planeHudEl.style.display !== 'block') planeHudEl.style.display = 'block';
             if (text !== _planeHudText) {
@@ -14683,7 +15433,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         document.getElementById('dev-weather')?.addEventListener('change', (e) => {
             setLocalWeather(e.target.value, 1);
             const status = document.getElementById('dev-menu-status');
-            if (status) status.textContent = `Weather: ${e.target.value} (this game only; the admin console sets everyone's)`;
+            if (status) status.textContent = e.target.value === 'auto' ? 'Weather: following the forecast' : `Weather: ${e.target.value} for 15 min (this game only; the admin console sets everyone's)`;
         });
 
         const devCarModelSelect = document.getElementById('dev-car-model');
@@ -16618,6 +17368,234 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             alarm: () => ({ until: cabinAlarmUntil, flash: _alarmFlashEl ? _alarmFlashEl.style.opacity : null })
         };
 
+        // ---- Armed aircraft (airWeapons.js): the fighter's HE cannon and seeker missiles, the military
+        // helicopter's HE chain gun, rocket pods and guided missiles. Q cycles them (the last is the gun in
+        // your hand, as in any other aircraft), LMB fires, RMB moves the missile lock to the next target.
+        const airMissileMat = new THREE.MeshBasicMaterial({ color: 0xe6e6df });
+        let airTrigger = false;
+        let _airShotAt = 0;
+        const airWeapons = new AirWeapons({
+            scene, missileGeo: sharedRocketGeo, missileMat: airMissileMat, rocketMat: sharedRocketMat,
+            tracerGeo: sharedTracerGeo, tracerMat: sharedTracerMat,
+            fire: impacts.fire, smoke: impacts.smoke,
+            raycastWorld: (o, d, len) => impacts.raycastWorld(o, d, len, true),
+            groundY: (x, z) => groundY(x, z),
+            targets: () => airTargets(),
+            onImpact: (p, w, t, surface) => airImpact(p, w, t, surface),
+            sound: (kind, w) => airWeaponSound(kind, w)
+        });
+
+        /** What the guns can hit and the missiles lock onto: cars, police aircraft, the airport's traffic, parked planes, other players. */
+        function airTargets() {
+            const me = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null;
+            const out = [];
+            for (const v of shootableVehicles(me)) {
+                if (!v.position || v.burnt || !v.mesh) continue;
+                out.push({ key: v, pos: v.position, yOff: 0.8, r: v.policeKind === 'tank' ? 3 : 2.2, air: false, kind: 'car' });
+            }
+            if (policeSystem) for (const a of policeSystem.aircraft) {
+                if (a.alive && !a.dying) out.push({ key: a, pos: a.position, yOff: 0, r: a.radius, air: true, kind: 'police' });
+            }
+            if (!airTraffic.asleep) for (const o of airTraffic.planes.concat(airTraffic.helis)) {
+                if (!o.downed && o.mesh.visible) out.push({ key: o, pos: o.mesh.position, yOff: 1.2, r: 4.5, air: true, kind: 'traffic' });
+            }
+            for (const v of spawnedVehicles) {
+                if (v.isPlane && v !== me && !v.wrecked) out.push({ key: v, pos: v.position, yOff: 1.2, r: 4.5, air: true, kind: 'plane' });
+            }
+            if (mp && mp.isOnline) for (const t of remotePlayers.getHitTargets()) {
+                out.push({ key: 'mp:' + t.id, pos: new THREE.Vector3(t.x, t.y, t.z), yOff: 0, r: t.radius + 0.6, air: t.y > 8, kind: 'player', id: t.id });
+            }
+            return out;
+        }
+
+        /** An aircraft hit hard enough: the airport's traffic and parked planes go up in a fireball. */
+        function airDown(t) {
+            if (t.kind === 'traffic') {
+                const p = t.key.mesh.position;
+                spawnExplosion(p.x, p.y + 1, p.z);
+                airTraffic.shootDown(t.key);
+                if (policeSystem) policeSystem.triggerCrime('shooting', new THREE.Vector3(p.x, p.y, p.z));
+            } else if (t.kind === 'plane') {
+                explodePlane(t.key);
+            }
+        }
+
+        function airImpact(p, w, t, surface) {
+            if (w.kind !== 'gun') {
+                // rockets and missiles: a full explosion (people, cars, police aircraft), and the planes in it
+                explodeAt(p.x, p.y, p.z, { blastRadius: w.blast, damage: w.damage, weaponName: w.name, surface });
+                mpSend({ type: 'event', kind: 'explosion', x: p.x, y: p.y, z: p.z });
+                for (const c of airTargets()) {
+                    if (c.kind !== 'traffic' && c.kind !== 'plane') continue;
+                    if ((t && c.key === t.key) || Math.hypot(c.pos.x - p.x, c.pos.y + c.yOff - p.y, c.pos.z - p.z) < w.blast + c.r) airDown(c);
+                }
+                return;
+            }
+            // a high-explosive round: a small blast. Cars take a few to go up, aircraft a few more.
+            const R = w.blast;
+            const people = (policeSystem && policeSystem.officers.length) ? [...pedestrians, ...policeSystem.officers] : pedestrians;
+            for (const ped of people) {
+                if (ped.isDead) continue;
+                const P = ped.mesh.position;
+                const d = Math.hypot(P.x - p.x, P.y + 1 - p.y, P.z - p.z);
+                if (d > R + 0.5) continue;
+                const dx = (P.x - p.x) / (d || 1), dz = (P.z - p.z) / (d || 1);
+                damageTarget(ped, w.damage * (1 - 0.5 * Math.min(1, d / R)), { x: p.x, y: P.y + 1, z: p.z, dirX: dx, dirY: 0.5, dirZ: dz, explosive: true });
+            }
+            const me = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null;
+            for (const v of shootableVehicles(me)) {
+                if (!v.mesh || v.burnt || !v.position) continue;
+                if (Math.hypot(v.position.x - p.x, v.position.y + 0.8 - p.y, v.position.z - p.z) > R + 1.6) continue;
+                v._heHits = (v._heHits || 0) + 1;
+                const need = w.carHits * (v.blastHp > 1 ? v.blastHp * 2 : 1);
+                v.damage = Math.max(v.damage || 0, Math.min(0.9, v._heHits / need));
+                if (v._heHits >= need) wreckVehicle(v);
+            }
+            if (policeSystem) policeSystem.blastAt(p.x, p.y, p.z, R, w.damage * 0.5);
+            const hitAir = t && (t.kind === 'traffic' || t.kind === 'plane') ? t : null;
+            if (hitAir) {
+                hitAir.key._heHits = (hitAir.key._heHits || 0) + 1;
+                if (hitAir.key._heHits >= w.airHits) airDown(hitAir);
+            }
+            if (t && t.kind === 'player') mpSend({ type: 'shoot', targetId: t.id, weapon: w.name, damage: 34 });
+            if (surface) impacts.addScorch(surface.point, surface.normal, R * 0.3);
+            const dist = camera.position.distanceTo(p);
+            if (dist < 700 && ensureGunAudio()) gunAudio.thud(1.6, dist, true);
+            const now = performance.now();
+            if (now - _airShotAt > 400) {
+                _airShotAt = now;
+                makeNearbyPedestriansFlee({ x: p.x, y: p.y, z: p.z });
+                if (policeSystem) policeSystem.triggerCrime('shooting', p.clone());
+            }
+        }
+
+        const AIR_GUN_VOICE = { cannon: { voice: { rate: 0.62, gain: 0.5, body: 'boom' } }, chaingun: { voice: { rate: 0.45, gain: 0.6, body: 'boom' } } };
+        function airWeaponSound(kind, w) {
+            if (kind === 'fire') { if (ensureGunAudio()) gunAudio.shot(AIR_GUN_VOICE[w.id] || AIR_GUN_VOICE.cannon, 0); }
+            else if (kind === 'launch') { noiseBurst(w.kind === 'missile' ? 0.9 : 0.4, w.kind === 'missile' ? 0.45 : 0.3, 120, 3200); crashShake = Math.max(crashShake, 0.12); }
+            else if (kind === 'empty') { if (ensureGunAudio()) gunAudio.mechanic('dry'); }
+        }
+
+        /** Where the armed aircraft's weapons come out and point: the nose for the fighter, where you look for the helicopter. */
+        const _airO = new THREE.Vector3(), _airD = new THREE.Vector3(), _airN = new THREE.Vector3(), _airV = new THREE.Vector3(), _airCam = new THREE.Vector3();
+        function airAim(v) {
+            const cp = Math.cos(v.pitch);
+            _airN.set(-Math.sin(v.yaw) * cp, Math.sin(v.pitch), -Math.cos(v.yaw) * cp);
+            const len = (AIRCRAFT[v.aircraftType] && AIRCRAFT[v.aircraftType].dims.length) || 10;
+            if (v.isHelicopter) {
+                _airO.copy(v.position).addScaledVector(_airN, len * 0.3);
+                _airO.y += 0.6;
+                camera.getWorldDirection(_airCam);
+                _airD.copy(camera.position).addScaledVector(_airCam, 600).sub(_airO).normalize();
+                // (never back through the cabin)
+                if (_airD.x * _airN.x + _airD.z * _airN.z < -0.1) _airD.copy(_airN);
+                _airV.set(v.velocity.x, 0, v.velocity.y);
+            } else {
+                _airO.copy(v.position).addScaledVector(_airN, len * 0.55);
+                _airO.y += 1.0;
+                _airD.copy(_airN);
+                _airV.copy(_airN).multiplyScalar(v.speed);
+            }
+            return { trigger: false, origin: _airO, dir: _airD, noseDir: _airN, vel: _airV };
+        }
+
+        function updateAirWeapons(v, dt) {
+            if (!airLoadout(v.aircraftType) || v.wrecked) { airTrigger = false; return; }
+            const ctl = airAim(v);
+            ctl.trigger = airTrigger && playerHealth > 0 && !!airWeapons.selected(v);
+            airWeapons.tick(v, dt, ctl);
+            if (airWeapons.rearmed) { airWeapons.rearmed = 0; showToast('Rearmed', 1600); }
+        }
+
+        // The sight (where the guns are pointing, ~500 m out), the seeker's box on the target and the lock tone
+        const airHud = (() => {
+            const mk = (css) => {
+                const d = document.createElement('div');
+                d.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:35;display:none;box-sizing:border-box;' + css;
+                document.body.appendChild(d);
+                return d;
+            };
+            return {
+                pipper: mk('width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid rgba(120,255,150,.9);border-radius:50%;box-shadow:0 0 3px #000;'),
+                box: mk('width:46px;height:46px;margin:-23px 0 0 -23px;border:2px dashed rgba(255,215,80,.95);font:bold 11px monospace;color:#ff4a3a;text-align:center;line-height:96px;text-shadow:0 0 3px #000;'),
+                tone: null
+            };
+        })();
+        const _airP = new THREE.Vector3(), _airT = new THREE.Vector3();
+        function placeOnScreen(el, p) {
+            _airP.copy(p).project(camera);
+            const on = _airP.z < 1 && Math.abs(_airP.x) < 1.1 && Math.abs(_airP.y) < 1.1;
+            if (!on) { if (el.style.display !== 'none') el.style.display = 'none'; return false; }
+            el.style.transform = `translate(${((_airP.x + 1) * 0.5 * window.innerWidth).toFixed(1)}px, ${((1 - _airP.y) * 0.5 * window.innerHeight).toFixed(1)}px)`;
+            if (el.style.display !== 'block') el.style.display = 'block';
+            return true;
+        }
+        function setLockTone(state) {
+            const ctx = state ? ensureCarAudioEngine() : (airHud.tone && airHud.tone.ctx);
+            if (!ctx || ctx.state !== 'running') return;
+            if (!airHud.tone) {
+                const osc = ctx.createOscillator();
+                osc.type = 'sine';
+                const gn = ctx.createGain();
+                gn.gain.value = 0;
+                osc.connect(gn); gn.connect(ctx.destination);
+                osc.start();
+                airHud.tone = { ctx, osc, gn };
+            }
+            const t = ctx.currentTime, T = airHud.tone;
+            // seeking: a low broken growl; locked: a steady high tone
+            const on = state === 'locked' ? 1 : state === 'seeking' ? (Math.floor(performance.now() / 90) % 2) : 0;
+            T.osc.frequency.setTargetAtTime(state === 'locked' ? 1450 : 820, t, 0.01);
+            T.gn.gain.setTargetAtTime(on * 0.07, t, 0.012);
+        }
+        function updateAirHud(v) {
+            const armed = v && !v.wrecked && airLoadout(v.aircraftType);
+            const w = armed ? airWeapons.selected(v) : null;
+            if (!w) {
+                if (airHud.pipper.style.display !== 'none') airHud.pipper.style.display = 'none';
+                if (airHud.box.style.display !== 'none') airHud.box.style.display = 'none';
+                setLockTone(null);
+                return;
+            }
+            const ctl = airAim(v);
+            placeOnScreen(airHud.pipper, _airT.copy(ctl.dir).multiplyScalar(500).add(ctl.origin));
+            const L = airWeapons.lock;
+            if (w.kind === 'missile' && L.target) {
+                const tp = L.target.pos;
+                placeOnScreen(airHud.box, _airT.set(tp.x, tp.y + (L.target.yOff || 0), tp.z));
+                airHud.box.style.borderStyle = L.locked ? 'solid' : 'dashed';
+                airHud.box.style.borderColor = L.locked ? 'rgba(255,60,50,.95)' : 'rgba(255,215,80,.95)';
+                const label = L.locked ? 'LOCK' : (L.los ? '' : 'NO LOS');
+                if (airHud.box.textContent !== label) airHud.box.textContent = label;
+                setLockTone(L.locked ? 'locked' : (L.los ? 'seeking' : null));
+            } else {
+                if (airHud.box.style.display !== 'none') airHud.box.style.display = 'none';
+                setLockTone(null);
+            }
+        }
+        function airHudText(v) {
+            if (!airLoadout(v.aircraftType)) return '';
+            const s = airWeapons.stateOf(v), w = airWeapons.selected(v);
+            if (!w) return '   [Q] YOUR GUN';
+            const L = airWeapons.lock;
+            const lock = w.kind === 'missile' ? (L.locked ? '  ◆ LOCKED' : L.target ? '  ◇ SEEKING' : '  NO TARGET') : '';
+            return `   [Q] ${w.name} ${s.ammo[w.id]}${lock}`;
+        }
+
+        window.__AIRWEAPONS__ = {
+            state: () => {
+                const v = getActivePlane();
+                const s = v && airWeapons.stateOf(v);
+                const w = v && airWeapons.selected(v);
+                const L = airWeapons.lock;
+                return { armed: !!s, weapon: w ? w.id : null, ammo: s ? { ...s.ammo } : null, lock: { target: L.target ? L.target.kind : null, t: L.t, locked: L.locked }, inFlight: airWeapons.inFlight(), stats: { ...airWeapons.stats } };
+            },
+            select: (id) => { const v = getActivePlane(); return v ? airWeapons.select(v, id) : false; },
+            fire: (ms = 120) => { const v = getActivePlane(); if (!v) return false; airWeapons.queue(v); airTrigger = true; setTimeout(() => { airTrigger = false; }, ms); return true; },
+            targets: () => airTargets().map((t) => ({ kind: t.kind, x: t.pos.x, y: t.pos.y, z: t.pos.z })),
+            system: airWeapons
+        };
+
         function toggleHarness() {
             const v = getActivePlane();
             if (!v || v.wrecked) return;
@@ -17143,8 +18121,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             { id: 'contacts', name: 'Contacts', icon: '📞', a: '#ff8a5c', b: '#d6336c' },
             { id: 'snag', name: 'Snag', icon: '🛵', a: '#ef3b36', b: '#8e0d0a' },
             { id: 'dash', name: 'DoorDash', icon: '🥡', a: '#ff3008', b: '#b31f00' },
-            { id: 'camera', name: 'Camera', icon: '📷', a: '#4a4a4f', b: '#141416' }
+            { id: 'camera', name: 'Camera', icon: '📷', a: '#4a4a4f', b: '#141416' },
+            { id: 'weather', name: 'Weather', icon: '⛅', a: '#4fa3f7', b: '#1d4f9c' }
         ];
+        /** Home screen columns: three once there are more apps than four rows of two fit. */
+        const phoneCols = () => (PHONE_APPS.length > 8 ? 3 : 2);
         // Contacts: who you can call. Calling Imogen brings her (js/game/imogen.js), gliding over like a nextbot.
         const PHONE_CONTACTS = [
             { id: 'imogen', name: 'Imogen', sub: '❤️', photo: './ImogenPfp.jpg' }
@@ -17599,10 +18580,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function phoneKey(key) {
             if (casinoAppOpen) { casinoKey(key); return true; }
             if (phoneNav.screen === 'home') {
-                const n = PHONE_APPS.length;
-                if (key === 'ArrowLeft' || key === 'ArrowRight') phoneNav.sel = Math.min(n - 1, phoneNav.sel ^ 1);
-                else if (key === 'ArrowUp') phoneNav.sel = phoneNav.sel >= 2 ? phoneNav.sel - 2 : phoneNav.sel + 2 * Math.floor((n - 1 - phoneNav.sel) / 2);
-                else if (key === 'ArrowDown') phoneNav.sel = phoneNav.sel + 2 < n ? phoneNav.sel + 2 : phoneNav.sel % 2;
+                const n = PHONE_APPS.length, C = phoneCols(), col = phoneNav.sel % C, row0 = phoneNav.sel - col;
+                if (key === 'ArrowLeft') phoneNav.sel = row0 + (col + C - 1) % C;
+                else if (key === 'ArrowRight') phoneNav.sel = row0 + (col + 1) % C;
+                else if (key === 'ArrowUp') phoneNav.sel = phoneNav.sel >= C ? phoneNav.sel - C : phoneNav.sel + C * Math.floor((n - 1 - phoneNav.sel) / C);
+                else if (key === 'ArrowDown') phoneNav.sel = phoneNav.sel + C < n ? phoneNav.sel + C : col;
+                if (phoneNav.sel >= n) phoneNav.sel = n - 1;
                 else if (key === 'Enter') openPhoneApp(PHONE_APPS[phoneNav.sel].id);
                 else if (key === 'Backspace') setPhoneOpen(false);
                 else return false;
@@ -17680,6 +18663,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     if (!vlogRecording() && phoneNav.camFrom !== 'dash') { phoneCam.mode = phoneCam.mode === 'video' ? 'photo' : 'video'; stopVlogPlayback(); }
                 } else if (key === 'ArrowDown') toggleVlogPlayback();
                 else return false;
+            } else if (phoneNav.screen === 'weather') {
+                // ↑ / ↓: the hourly strip a few hours on / back
+                if (key === 'Backspace') phoneNav.screen = 'home';
+                else if (key === 'ArrowRight' || key === 'ArrowDown') phoneNav.wxOff = Math.min(18, (phoneNav.wxOff || 0) + 6);
+                else if (key === 'ArrowLeft' || key === 'ArrowUp') phoneNav.wxOff = Math.max(0, (phoneNav.wxOff || 0) - 6);
+                else if (key !== 'Enter') return false;
             } else if (phoneNav.screen === 'calling') {
                 if (key === 'Backspace' || key === 'Enter') {
                     // hang up (before they pick up, nobody comes)
@@ -17802,6 +18791,149 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             c.restore();
         }
 
+        // ---- The Weather app: now, any warnings, the next hours, the next five days (forecast.js) ----
+        const WX_DAYS = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed'];
+        function wxIcon(kind, intensity, night) {
+            if (kind === 'clear') return night ? '🌙' : '☀️';
+            if (kind === 'clouds') return intensity < 0.7 ? (night ? '☁️' : '⛅') : '☁️';
+            return { rain: '🌧️', thunderstorm: '⛈️', tornado: '🌪️', blizzard: '🌨️' }[kind] || '☁️';
+        }
+        const wxNight = (hod) => hod < 6.5 || hod >= 18.5;
+        function drawWeatherApp(c, font, district) {
+            const F = Forecast, h = F.gameHours(serverNow()), hod = dayNight.getTime();
+            const kind = weather.kind || 'clear', now = F.weatherAt(h);
+            // the sky behind it: blue by day, dark at night, grey when it's bad
+            const bad = (F.SEVERITY[kind] || 0) >= 2, night = wxNight(hod);
+            const g = c.createLinearGradient(0, 40, 0, PHONE_H);
+            g.addColorStop(0, night ? '#0e1630' : bad ? '#4a5563' : '#3d8be0');
+            g.addColorStop(1, night ? '#1d2a4d' : bad ? '#2a3038' : '#7fbaf0');
+            c.fillStyle = g;
+            c.fillRect(0, 40, PHONE_W, PHONE_H - 40);
+            c.fillStyle = '#fff';
+            c.textAlign = 'center';
+            font(14, 600);
+            c.globalAlpha = 0.9;
+            c.fillText(district || 'Ohio', PHONE_W / 2, 66);
+            c.globalAlpha = 1;
+            // now
+            const temp = F.tempAt(h), today = F.daily(h, 1)[0];
+            c.textBaseline = 'middle';
+            font(54);
+            c.fillText(wxIcon(kind, weather.intensity, night), 86, 118);
+            font(58, 300);
+            c.textAlign = 'left';
+            c.fillText(`${temp}°`, 140, 116);
+            c.textBaseline = 'alphabetic';
+            font(17, 600);
+            c.fillText(F.KIND_LABEL[kind] || kind, 142, 166);
+            font(13, 400);
+            c.globalAlpha = 0.85;
+            c.fillText(`H ${today.hi}°  L ${today.lo}°  ·  Wind ${F.windAt(h)} mph`, 142, 186);
+            c.globalAlpha = 1;
+            c.textAlign = 'center';
+            let y = 204;
+            // warnings
+            const alert = currentAlerts[0];
+            if (alert) {
+                const warn = alert.level === 'warning', flash = warn && alert.kind === 'tornado' && Math.floor(performance.now() / 500) % 2;
+                c.fillStyle = warn ? (flash ? '#ff3b30' : '#c81e1e') : '#e6a700';
+                phoneRoundRect(c, 12, y, PHONE_W - 24, 62, 10);
+                c.fill();
+                c.fillStyle = '#fff';
+                c.textAlign = 'left';
+                font(14, 800);
+                c.fillText((warn ? '⚠️ ' : '') + alert.title, 22, y + 20);
+                font(11, 400);
+                const words = alert.text.split(' ');
+                let line = '', ly = y + 37;
+                for (const w of words) {
+                    const t = line ? line + ' ' + w : w;
+                    if (c.measureText(t).width > PHONE_W - 46 && line) { c.fillText(line, 22, ly); line = w; ly += 14; if (ly > y + 52) break; }
+                    else line = t;
+                }
+                if (ly <= y + 52) c.fillText(line, 22, ly);
+                c.textAlign = 'center';
+                y += 72;
+            } else {
+                font(12, 400);
+                c.globalAlpha = 0.8;
+                const next = F.weatherAt(now.end + 0.01);
+                const inH = Math.max(1, Math.round(now.end - h));
+                c.fillText(next.kind === now.kind ? `${F.KIND_LABEL[now.kind]} for the next ${inH} hours` : `${F.KIND_LABEL[next.kind]} in about ${inH} hour${inH > 1 ? 's' : ''}`, PHONE_W / 2, y + 18);
+                c.globalAlpha = 1;
+                y += 32;
+            }
+            // the next hours
+            const off = phoneNav.wxOff || 0;
+            c.fillStyle = 'rgba(255,255,255,0.14)';
+            phoneRoundRect(c, 12, y, PHONE_W - 24, 112, 12);
+            c.fill();
+            c.fillStyle = '#fff';
+            const hours = F.hourly(h + off, 6), cw = (PHONE_W - 24) / 6;
+            hours.forEach((hr, i) => {
+                const x = 12 + cw * (i + 0.5), clockH = (Math.floor(hod) + off + i) % 24;
+                font(11, 600);
+                c.globalAlpha = 0.85;
+                c.fillText(i === 0 && off === 0 ? 'Now' : `${clockH % 12 || 12}${clockH < 12 ? 'a' : 'p'}`, x, y + 20);
+                c.globalAlpha = 1;
+                c.textBaseline = 'middle';
+                font(22);
+                c.fillText(wxIcon(i === 0 && off === 0 ? kind : hr.kind, hr.intensity, wxNight(clockH + 0.5)), x, y + 46);
+                c.textBaseline = 'alphabetic';
+                font(14, 600);
+                c.fillText(`${hr.temp}°`, x, y + 80);
+                font(10, 600);
+                c.fillStyle = '#9fd6ff';
+                if (hr.precip >= 10) c.fillText(`${hr.precip}%`, x, y + 98);
+                c.fillStyle = '#fff';
+            });
+            y += 124;
+            // the next five days
+            c.fillStyle = 'rgba(255,255,255,0.14)';
+            phoneRoundRect(c, 12, y, PHONE_W - 24, 5 * 38 + 10, 12);
+            c.fill();
+            const days = F.daily(h, 5);
+            let tMin = Infinity, tMax = -Infinity;
+            for (const d of days) { tMin = Math.min(tMin, d.lo); tMax = Math.max(tMax, d.hi); }
+            days.forEach((d, i) => {
+                const ry = y + 28 + i * 38;
+                c.fillStyle = '#fff';
+                c.textAlign = 'left';
+                font(14, 600);
+                c.fillText(i === 0 ? 'Today' : i === 1 ? 'Tmrw' : WX_DAYS[((d.day % 7) + 7) % 7], 24, ry);
+                c.textAlign = 'center';
+                c.textBaseline = 'middle';
+                font(18);
+                c.fillText(wxIcon(d.kind, 1, false), 96, ry - 5);
+                c.textBaseline = 'alphabetic';
+                font(10, 600);
+                c.fillStyle = '#9fd6ff';
+                if (d.precip >= 20) c.fillText(`${d.precip}%`, 128, ry);
+                c.fillStyle = '#fff';
+                font(13, 500);
+                c.textAlign = 'right';
+                c.globalAlpha = 0.75;
+                c.fillText(`${d.lo}°`, 168, ry);
+                c.globalAlpha = 1;
+                c.textAlign = 'left';
+                c.fillText(`${d.hi}°`, 252, ry);
+                // the day's range on the week's
+                const bx = 174, bw = 72, k0 = (d.lo - tMin) / Math.max(1, tMax - tMin), k1 = (d.hi - tMin) / Math.max(1, tMax - tMin);
+                c.fillStyle = 'rgba(255,255,255,0.2)';
+                phoneRoundRect(c, bx, ry - 7, bw, 5, 2.5); c.fill();
+                const gb = c.createLinearGradient(bx, 0, bx + bw, 0);
+                gb.addColorStop(0, '#7fd3ff'); gb.addColorStop(1, '#ffb347');
+                c.fillStyle = gb;
+                phoneRoundRect(c, bx + bw * k0, ry - 7, Math.max(5, bw * (k1 - k0)), 5, 2.5); c.fill();
+            });
+            c.textAlign = 'center';
+            c.fillStyle = '#fff';
+            font(11, 400);
+            c.globalAlpha = 0.7;
+            c.fillText(`← → hours${weatherHeldUntil > Date.now() ? '  ·  (set by hand)' : ''}  ·  ⌫ back`, PHONE_W / 2, PHONE_H - 20);
+            c.globalAlpha = 1;
+        }
+
         function drawPhoneScreen() {
             const c = phoneCtx;
             const clock = dayNight.getClock();
@@ -17844,9 +18976,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 c.fillText(`${phonePeriod(clock.h24)} · ${district}`, PHONE_W / 2, 152);
                 c.globalAlpha = 1;
                 const many = PHONE_APPS.length > 6;   // (four rows: smaller icons so they fit)
-                const size = many ? 68 : 84, gap = 34, x0 = (PHONE_W - size * 2 - gap) / 2, y0 = many ? 176 : 196, rowH = size + (many ? 34 : 44);
+                const C = phoneCols(), size = C === 3 ? 66 : many ? 68 : 84, gap = C === 3 ? 22 : 34;
+                const x0 = (PHONE_W - size * C - gap * (C - 1)) / 2, y0 = many ? 176 : 196, rowH = size + (many ? 34 : 44);
                 PHONE_APPS.forEach((app, i) => {
-                    const x = x0 + (i % 2) * (size + gap), y = y0 + Math.floor(i / 2) * rowH;
+                    const x = x0 + (i % C) * (size + gap), y = y0 + Math.floor(i / C) * rowH;
                     const sel = i === phoneNav.sel;
                     const grad = c.createLinearGradient(x, y, x + size, y + size);
                     grad.addColorStop(0, app.a);
@@ -17909,6 +19042,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 c.globalAlpha = 0.75;
                 c.fillText(phoneMap.follow ? 'Arrows pan  ·  Enter zoom  ·  ⌫ back' : 'Arrows pan  ·  Enter zoom  ·  T go there  ·  ⌫', PHONE_W / 2, PHONE_H - 20);
                 c.globalAlpha = 1;
+            } else if (phoneNav.screen === 'weather') {
+                drawWeatherApp(c, font, district);
             } else if (phoneNav.screen === 'camera') {
                 drawCameraUi();   // (the picture itself is the camera's target: updatePhoneViewmodel)
             } else if (phoneNav.screen === 'dash') {
@@ -19282,6 +20417,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const inVehicle = (playerController && playerController.getState() === 'IN_VEHICLE');
             // Piloting: the left button fires whatever gun you're holding out of the cockpit
             const flying = inVehicle ? getActivePlane() : null;
+            if (flying && airLoadout(flying.aircraftType) && airWeapons.selected(flying)) {
+                if (e.button === 0) { airTrigger = true; airWeapons.queue(flying); }
+                else if (e.button === 2 && !airWeapons.nextTarget(flying, airAim(flying))) showToast('No other target in the seeker', 1200);
+                return;
+            }
             if (flying) {
                 if (e.button === 2) {
                     if (!cameraController.isCockpitView()) { showToast('Switch to the cockpit view (V) to aim', 1500); return; }
@@ -19299,7 +20439,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
 
             if (e.button === 2) { // Right Click - Aim pistol in first person while driving
-                if (inVehicle) {
+                if (inVehicle && currentWeaponType() !== 'gun') {
+                    // no gun out: focus on whoever's there (people, drivers) to talk to or flip off (STREET TALK)
+                    talkHeld = true;
+                    talkFocus = findTalkTarget();
+                } else if (inVehicle) {
                     isRightMouseDown = true;
                     isVehicleAiming = true;
                     if (cameraController) {
@@ -19308,7 +20452,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     smashDriverWindowForAim();
                     selectBestGun();
                 } else if (currentWeaponType() === 'hands') {
-                    isBlocking = true; // fists up: takes most of the sting out of punches from the front
+                    talkHeld = true;
+                    talkFocus = findTalkTarget();
+                    isBlocking = !talkFocus; // fists up: takes most of the sting out of punches from the front
                 } else if (currentWeaponType() === 'gun') {
                     adsHeld = true; // aim down the sights (scopes zoom in)
                 } else if (currentWeaponType() === 'psychic') {
@@ -19359,16 +20505,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 } else if (currentWeaponType() === 'hands') {
                     // Sprinting: hold it, and let go near someone to tackle them
                     if (!grab && !tackle && fpKeys.shift && footMotion.speed > 8) tackleCharge = true;
-                    else {
-                        // Hold to charge a haymaker, tap for the combo (thrown on release). Mid-swing, stomping someone
-                        // at your feet or holding someone, it goes at once.
-                        const stomp = !grab && !pvp && !victim && fpCameraPitch < -0.5 && !!brawlTarget(1.9, 0.3, true);
-                        if (brawler.busy || stomp || grab || pvp || victim || !brawler.beginCharge()) throwPunch();
-                    }
+                    else throwPunch();   // a slap, a shove, then punches as you keep clicking (flick the mouse with a slap or hook for weight)
                 } else if (currentWeaponType() === 'shovel') {
                     shovelSwing.begin();
                 } else if (currentWeaponType() === 'drug') {
                     startDrugUse();
+                } else if (currentWeaponType() === 'thing') {
+                    // hold to wind up a throw, as with Q (released on mouseup)
+                    if (playerController.getState() === 'ON_FOOT' && playerHealth > 0 && !throwChargeAt) { throwChargeAt = performance.now(); clickThrow = true; }
                 } else if (currentWeaponType() === 'psychic') {
                     psyPress();
                 } else if (currentWeaponType() === 'rod') {
@@ -19390,6 +20534,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 isRightMouseDown = false;
                 isVehicleAiming = false;
                 isBlocking = false;
+                talkHeld = false;
+                talkFocus = null;
                 adsHeld = false;
                 psyMarkEnd();
                 if (cameraController && !carGunHeld) {
@@ -19411,12 +20557,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     tackleCharge = false;
                     if (!tryTackle()) throwPunch();
                 }
-                if (brawler.charge) {
-                    if (currentWeaponType() === 'hands' && playerController.getState() === 'ON_FOOT') throwPunch();
-                    else brawler.cancelCharge();
-                }
+                // a thing in your hand: let go of the throw (a click on its own is a gentle toss)
+                if (clickThrow) { clickThrow = false; releaseThrow(0.2); }
                 isSpraying = false;
                 isFiringGun = false;
+                airTrigger = false;
                 carReachHeld = false;
                 if (carGunHeld) {
                     carGunHeld = false;
@@ -19637,6 +20782,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (!event.repeat) setGuitarBend(true, heldInstrument());
                 return;
             }
+            // Focused on someone (right click held, STREET TALK): E greets them, F angers them
+            if (keyLower === 'f' && !event.repeat && talkHeld && !talkFocus && inCarNow()) { flipOff(null); return; }   // (nobody in particular)
+            if ((keyLower === 'e' || keyLower === 'f') && !event.repeat && talkFocus) {
+                streetTalkMove(keyLower === 'e' ? 'greet' : 'anger');
+                return;
+            }
             // On foot: G grabs / drags / lets go, F pins to a wall (fists, or with a gun out to put it to their head)
             if ((keyLower === 'g' || keyLower === 'f') && !event.repeat && playerController.getState() === 'ON_FOOT' &&
                 (currentWeaponType() === 'hands' || pinGunOk())) {
@@ -19651,7 +20802,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // What you say to someone at a door
             if (doorTalkOpts.length && event.key >= '1' && event.key <= '9' && !event.repeat) {
                 if (interiors && interiors.talk) { interiors.choose(parseInt(event.key, 10) - 1); return; }
-                if (npcChat) { chooseChat(parseInt(event.key, 10) - 1); return; }
             }
             if (event.key === 'Backspace' && !phoneOpen && walmart && walmart.subway && walmart.subway.stage) { walmart.subway.undo(); return; }   // (Subway: take the last thing off)
             if (keyLower === 'e' && !event.repeat && picking) { stopPicking(); return; }
@@ -19697,15 +20847,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 }
                 if (playerController.getState() === 'ON_FOOT') {
                     if (walmart && walmart.talk(myPosition, buzzLine(drugEffects.buzz()))) return;   // a Walmart worker tells you about their day
-                    const nearPed = getNearbyPedestrian(4.0);
                     const nearCar = playerController.getNearbyVehicle(boardableVehicles());
-                    // Imogen, if she's the nearest one to talk to
+                    // Imogen, if she's nearer than any car
                     const imD = imogen ? imogen.talkDistance(myPosition.x, myPosition.z) : Infinity;
-                    if (imD < Infinity && (!nearPed || imD <= Math.hypot(nearPed.mesh.position.x - myPosition.x, nearPed.mesh.position.z - myPosition.z))
+                    if (imD < Infinity
                         && (!nearCar || imD <= Math.hypot(nearCar.position.x - myPosition.x, nearCar.position.z - myPosition.z))) {
                         talkToImogen();
-                    } else if (nearPed &&(!nearCar || Math.hypot(nearPed.mesh.position.x - myPosition.x, nearPed.mesh.position.z - myPosition.z) <= Math.hypot(nearCar.position.x - myPosition.x, nearCar.position.z - myPosition.z))) {
-                        talkToNearbyPedestrian();
                     } else {
                         tryBoardOrJackVehicle(true);
                     }
@@ -19753,6 +20900,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     const v = playerController.getVehicle() || playerVehicle;
                     if (v && !v.isPlane) {
                         if (!event.repeat) toggleEngine(v);
+                        return;
+                    }
+                    if (v && v.isPlane && airLoadout(v.aircraftType)) {
+                        if (!event.repeat) { airTrigger = false; showToast(airWeapons.cycle(v, event.shiftKey ? -1 : 1), 1200); }
                         return;
                     }
                 }
@@ -20157,10 +21308,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             powerLines.setGround(groundY, spatialGrid);
             // Ohio's lamps, power lines and signals round the player (ohioProps.js); the knock sets swap as it refills
             if (new URLSearchParams(location.search).get('ohioprops') !== '0') ohioProps = new OhioProps({
-                lamps: ohioLamps, power: ohioPower, signals: ohioSignals, terrain, ground: groundY, spatialGrid,
+                lamps: ohioLamps, power: ohioPower, signals: ohioSignals, signs: ohioSigns, terrain, ground: groundY, spatialGrid,
                 onSets: (old, now) => { for (let k = 0; k < old.length; k++) { const j = _poleSets.indexOf(old[k]); if (j >= 0) _poleSets[j] = now[k]; } }
             });
-            if (ohioProps) ohioProps.init().then((p) => { if (p.have.size) bootLog(`Ohio street lamps, power lines, traffic signals: ${p.have.size} blocks`, 'ok'); });
+            if (ohioProps) ohioProps.init().then((p) => { if (p.have.size) bootLog(`Ohio street lamps, power lines, traffic signals, signs: ${p.have.size} blocks`, 'ok'); });
             window.__OHIOPROPS__ = ohioProps;
             // Ohio's kerbs and sidewalks round the player (sidewalks.js OhioSidewalks, tools/ohio/buildOhioSidewalks.mjs)
             if (new URLSearchParams(location.search).get('ohiosidewalks') !== '0') {
@@ -20294,11 +21445,16 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const warmBlood = new THREE.Mesh(sharedBloodGeo, bloodPoolMats[0]);
                 warmBlood.position.copy(camera.position);
                 scene.add(warmBlood);
+                // things lying about (looseThings.js): their vertex-coloured, glass and shard materials
+                const warmThings = looseThings.warmRoot();
+                warmThings.position.copy(camera.position);
+                scene.add(warmThings);
                 sweepSinglePass();
                 // compileAsync builds them in parallel on the driver's threads (KHR_parallel_shader_compile) instead of
                 // one at a time with the page blocked on each; falls back to a plain compile where it can't
                 await renderer.compileAsync(scene, camera);
                 scene.remove(warmBlood);
+                scene.remove(warmThings);
                 if (crew) crew.show(false, false);
                 if (kajHouse.group) kajHouse.group.visible = false;
                 if (interiors) interiors.group.visible = false;
@@ -20333,6 +21489,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                             instruments.push(vm.group);
                         } catch (err) { console.warn('[Render] drug', id, err); }
                     }
+                    // a thing in the hand (looseThings.js): glass and all
+                    for (const id of ['pint', 'phone']) try { instruments.push(getThingVM(id).group); } catch (err) { console.warn('[Render] thing', id, err); }
                     instruments.forEach((g) => { g.visible = true; });
                     viewmodelScene.environment = scene.environment;    // (as updateViewmodel sets it: part of the shader)
                     await renderer.compileAsync(viewmodelScene, viewmodelCamera);
@@ -20347,7 +21505,33 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     warmDrugs.forEach((o) => { o.visible = false; });
                     for (const id of DRUG_WARM_IDS) if (drugViewmodels.has(id)) restPose(drugViewmodels.get(id));
                 }
+                // The shadow pass's depth shaders: compile() doesn't make them, so each kind first met while driving froze a
+                // frame 80-190 ms (a loose thing, an alpha-cut map tile: tools/driveBench.js). A speck of every kind of
+                // shadow-casting material (and the loose things') at the sun's target, for the first frame's shadow pass.
+                const warmShadow = new THREE.Group(), seenDepth = new Set(), speck = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+                const addSpeck = (m) => {
+                    if (!m || m.visible === false) return;
+                    // (what three.js's shadow pass copies onto its depth material: the map even without a cut-out, so uv)
+                    const k = [!!m.map, !!m.alphaMap, m.alphaTest > 0, !!(m.displacementMap && m.displacementScale), m.side, m.shadowSide, m.map && m.map.channel].join();
+                    if (seenDepth.has(k)) return;
+                    seenDepth.add(k);
+                    // (three.js r160 shares one depth material and only picks its shader again when the caster switches
+                    // between instanced and not: an instanced speck first, so the plain one after gets its own variant)
+                    for (const s of [new THREE.InstancedMesh(speck, m, 1), new THREE.Mesh(speck, m)]) {
+                        s.castShadow = true;
+                        s.frustumCulled = false;   // (drawn into the shadow map wherever its camera is yet)
+                        warmShadow.add(s);
+                    }
+                };
+                scene.traverse((o) => { if (o.isMesh && o.castShadow && !o.isInstancedMesh && !o.isSkinnedMesh) [].concat(o.material).forEach(addSpeck); });
+                warmThings.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach(addSpeck); });
+                warmShadow.position.copy(sunLight.target.getWorldPosition(new THREE.Vector3()));
+                scene.add(warmShadow);
+                warmShadow.updateMatrixWorld(true);
+                renderer.shadowMap.needsUpdate = true;
                 prepareFirstFrame();
+                scene.remove(warmShadow);
+                bootLog(`Shadow shaders: ${seenDepth.size} kinds of caster warmed, ${renderer.info.programs.filter((p) => String(p.cacheKey).startsWith("depth")).length} depth programs`);
                 hiddenForCompile.forEach((o) => { o.visible = false; });
             } catch (err) {
                 console.warn('[Render] Shader precompile skipped:', err);
@@ -20374,11 +21558,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const roadsBuilt = roadMarkingsData.then(async (data) => {
                 if (!data) return;
                 await breathe();
-                const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
-                roadMarkings.build(data, (x, z, fromY) => {
-                    const hit = impacts.raycastWorld(from.set(x, fromY, z), down, fromY + 5);
-                    return hit ? hit.point.y : null;
-                }, groundY);
+                // (elevated lines on the deck the road is laid on, as Ohio's: a ray down missed or caught overpasses, and every
+                // motorway counts as elevated, so I-75's lines floated up to 2.7 m)
+                roadMarkings.build(data, (x, z, fromY) => terrain.surfaceAt(x, z, fromY - 3.5), groundY);
                 roadMarkings.update(camera.position, scene.fog ? scene.fog.far : camera.far);
                 scene.add(roadMarkings.root);
                 window.__ROADMARKS__ = roadMarkings;   // debug: .stats
@@ -20969,6 +22151,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                             showToast('B: buckle your harness', 3500);
                         }
                         updateAircraftGuns(activeV);
+                        updateAirWeapons(activeV, dt);
                         updateDecompression(activeV, dt);
                     }
                     // (in space the car's flown by spaceWorld.js: here it waits where it left the city)
@@ -21033,6 +22216,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             updatePsychic(dt);
             const pilotedPlane = getActivePlane();
             updatePlaneHUD(pilotedPlane && !pilotedPlane.wrecked ? pilotedPlane : null);
+            updateAirHud(pilotedPlane);
             setRadioBadge(radioUsesTuner() ? (pilotedPlane ? 'PLANE RADIO' : 'RADIO') : (pilotedPlane ? 'PLANE MUSIC' : 'MUSIC'));
 
             // Update sky dome, sun position, and directional shadow frustum to follow player
@@ -21130,6 +22314,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 }
             }
             updateProjectiles(dt);
+            airWeapons.update(dt);   // (cannon rounds, rockets and missiles from the armed aircraft)
 
             // Update drifting tire smoke particles (space handbrake / skidding)
             const activeCar = (playerController.getState() === 'IN_VEHICLE')
@@ -21304,9 +22489,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const inWalmart = !!(walmart && walmart.contains(camera.position.x, camera.position.z));
             {
                 const inV = playerController.getState() === 'IN_VEHICLE';
+                updateForecastWeather(false, renderDt);
                 weather.update(renderDt, {
                     camera, now: serverNow(), fogBase: { near: FOG_NEAR, far: FOG_FAR }, sky: skyDomeMat.uniforms,
-                    sunLight, hemiLight, ambientLight, fillLight, cloudLayer, sunGroup: sunSkyGroup,
+                    sunLight, hemiLight, ambientLight, fillLight, cloudLayer, sunGroup: sunSkyGroup, skyClouds,
+                    // fair weather: some days nearly cloudless, some full of puffy cumulus (by the spell)
+                    cloudBase: weather.kind === 'clear' ? 0.1 + ((weather.state.seed >>> 3) % 100) / 100 * 0.38 : 0.35,
                     inside: !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || inWalmart || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z))),
                     inCar: inV && cameraController.isCockpitView(),
                     groundAt: (x, z) => groundY(x, z), audioCtx: _carAudioCtx,
@@ -21358,7 +22546,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // worked-on cars wear their paint, rims and body kit everywhere (carStyle.js)
             { const pv = playerController.getVehicle(); if (pv && pv.mech) updateCarStyle(pv, renderDt); for (const sv of spawnedVehicles) if (sv.mech && sv !== pv) updateCarStyle(sv, renderDt); }
             updateSpeechBubbles(renderDt);
-            updateChargeBar();
             updateTalkHint();
             updateGoodbyeHint();
             updatePhoneCall();
@@ -21402,6 +22589,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 ohioLamps.update(renderDt, camera.position, shadowLookDir, dayNight.darkness);
                 ohioPower.update(renderDt, camera.position);
                 ohioSignals.update(performance.now() / 1000);
+                ohioSigns.update(camera.position);
             }
             updatePoleFlash(renderDt);
 
@@ -21412,7 +22600,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const inPlane = !!(pv && pv.isPlane);
                 // in a plane: see far from takeoff (as if 600 m up), and no clouds once it's dark
                 const hUp = Math.max(inPlane ? 600 : 0, camera.position.y - 250);
-                cloudLayer.mesh.visible = !(inPlane && dayNight.darkness > 0.5);
+                cloudLayer.mesh.visible = !skyClouds && !(inPlane && dayNight.darkness > 0.5);
                 // ...and poles, lamps, Ohio's trees and the traffic reach out further, so they don't pop in under you
                 const far = inPlane ? 2.5 : 1;
                 powerLines.drawScale = ohioPower.drawScale = streetLamps.drawScale = ohioLamps.drawScale = far;
@@ -21480,6 +22668,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 grassSystem.setCars(_grassCars);
             }
             cloudLayer.update(renderDt, camera.position);
+            if (skyClouds) skyClouds.update(renderDt, camera.position, weather.cloudWind || 4);
             // Holes and blood ride along with this frame's cars and bodies
             impacts.update(renderDt * psy.timeScale, camera.position);
             

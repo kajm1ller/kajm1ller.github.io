@@ -39,6 +39,9 @@ const DRAPE_MIN = 4;              // m: never split shorter than this
 // wheels), which sit at terrain.js heights: in town they follow the ground much more closely than the open ground does
 // Objects the game draws itself (and knocks down): powerLines.js the poles and wires, streetLamps.js the lamps
 export const DROP_GROUPS = new Set(['Powerpole', 'PowerMinorLine', 'PowerLine', 'StreetLamp']);
+/** The groups that are the road itself (laid on a graded road's surface, terrain.js roadDeckAt). */
+const ROAD_GROUPS = new Set(['Road', 'RoadJunction', 'RoadConnector', 'RoadArea', 'RoadCrossingAtConnector']);
+const ROAD_VERGE = 6;   // m: terrain.js ROAD_VERGE (how far past a graded road's edge the ground eases to meet it)
 export const DRAPE_TIGHT = new Set(['Road', 'RoadJunction', 'RoadConnector', 'RoadArea', 'RoadCrossingAtConnector', 'SurfaceParking', 'SurfaceArea', 'Rail']);
 const DRAPE_TOL_TIGHT = 0.04, DRAPE_MAX_TIGHT = 12, DRAPE_MIN_TIGHT = 2;
 
@@ -566,6 +569,15 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
         if (!d.ext) return elevated ? d.y + Math.max(0, yFlat(v) - 0.1) : null;
         return DRAPE_TIGHT.has(objGroup[o]) && d.y > G(v) ? d.y + yFlat(v) : null;
     };
+    // Graded motorways / trunks / ramps (terrain.js roadDeckAt): the road lies on its own smooth profile, not the 16 m
+    // grid (which drew a ramp climbing beside the motorway as a sawtooth); everything else draped near one (the verge,
+    // the ground under it) is on terrain.js drawnAt: eased to meet its edge over ROAD_VERGE m, just under it on it
+    const hasRoads = !isTerrain && typeof terrain.roadDeckAt === 'function' && !!terrain._roadGrid;
+    const roadY = (v, o) => {
+        const x = positions[v * 3], z = positions[v * 3 + 2];
+        if (ROAD_GROUPS.has(objGroup[o])) { const r = terrain.roadDeckAt(x, z, 0.6); return r ? r.y + yFlat(v) : null; }
+        return terrain.roadDeckAt(x, z, ROAD_VERGE) ? terrain.drawnAt(x, z) + yFlat(v) : null;
+    };
     const onDeck = new Uint8Array(positions.length / 3);
     const nV = positions.length / 3;
     const done = new Uint8Array(nV);
@@ -578,8 +590,9 @@ export function putOnTerrain(terrain, isTerrain, positions, uvs, normals, corner
             if (v < 0 || v >= nV) continue;
             if (!done[v]) {
                 done[v] = 1;
-                const by = drape && hasBridges ? bridgeY(v, o) : null;
+                let by = drape && hasBridges ? bridgeY(v, o) : null;
                 if (by !== null) onDeck[v] = 1;
+                else if (drape && hasRoads && !waterObj[o]) by = roadY(v, o);
                 // (OSM2World sinks a river's channel 1 m into its flat ground; the lidar already has the river at its water
                 // level, so it would sit under the ground: water and its banks lie on the ground, which they win)
                 positions[v * 3 + 1] = by !== null ? by : drape ? (waterObj[o] ? Math.max(0, yFlat(v)) : yFlat(v)) + G(v)
@@ -631,7 +644,7 @@ export function terrainKey(t) {
     if (!t || !t.levels || !t.levels.length) return 'flat';
     const m = t.meta || {};
     const pl = t.plInfo ? t.plInfo() : null;
-    return `${m.fetched || '?'}|${t.levels.map((l) => `${l.nx}x${l.nz}@${l.cell}`).join(',')}|x${t.exaggeration || 1}|pl${pl && pl.fine ? pl.fine.s : '-'}/${pl ? pl.coarse.s : '-'}${pl && pl.outer ? '/o' + pl.outer.s : ''}|b${(t.bridgeData || []).length}`;
+    return `${m.fetched || '?'}|${t.levels.map((l) => `${l.nx}x${l.nz}@${l.cell}`).join(',')}|x${t.exaggeration || 1}|pl${pl && pl.fine ? pl.fine.s : '-'}/${pl ? pl.coarse.s : '-'}${pl && pl.outer ? '/o' + pl.outer.s : ''}|b${(t.bridgeData || []).length}|rd1`;   // (rd1: graded roads laid on their own surface)
 }
 const pad = (n, a) => (n + a - 1) & ~(a - 1);
 

@@ -77,12 +77,18 @@ export class StreetSigns {
     /**
      * @param {THREE.Scene} scene
      * @param {{names: string[], signs: number[]}} data streetSigns.json
+     * @param origin {x, z}: vertices / posts kept round it (precise far out in Ohio: ohioSigns.js)
      */
-    constructor(scene, data) {
+    constructor(scene, data, { origin = null } = {}) {
         this.scene = scene;
         this.names = data.names || [];
+        this.ox = origin ? origin.x : 0;
+        this.oz = origin ? origin.z : 0;
         this.group = new THREE.Group();
         this.group.name = 'street_signs';
+        this.group.position.set(this.ox, 0, this.oz);
+        this.group.updateMatrix();
+        this.group.updateMatrixWorld(true);
         this.signs = [];
         const s = data.signs || [];
         for (let i = 0; i < s.length;) {
@@ -112,6 +118,7 @@ export class StreetSigns {
         const P = new THREE.Vector3(), N = new THREE.Vector3();
         for (const sign of this.signs) {
             const buf = cellOf(sign.x, sign.z);
+            const sx = sign.x - this.ox, sz = sign.z - this.oz;   // (local to the group)
             // (where its blades and bracket are in the merged mesh: cut out if a car knocks it over, detachBlades)
             sign.buf = buf;
             sign.v0 = buf.pos.length / 3;
@@ -123,7 +130,7 @@ export class StreetSigns {
                 const yaw = b.angle - Math.PI / 2;
                 const c = Math.cos(yaw), sn = Math.sin(yaw);
                 const put = (lx, ly, lz, nx, ny, nz, u, v) => {
-                    P.set(sign.x + lx * c + lz * sn, y + ly, sign.z - lx * sn + lz * c);
+                    P.set(sx + lx * c + lz * sn, y + ly, sz - lx * sn + lz * c);
                     N.set(nx * c + nz * sn, ny, -nx * sn + nz * c);
                     buf.pos.push(P.x, P.y, P.z);
                     buf.nor.push(N.x, N.y, N.z);
@@ -151,8 +158,8 @@ export class StreetSigns {
             const E = [[eu, ev], [eu, ev], [eu, ev], [eu, ev]];
             for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
                 const tx = -nz, tz = nx; // tangent along the face
-                const a = [sign.x + nx * r - tx * r, POST_H, sign.z + nz * r - tz * r];
-                const b = [sign.x + nx * r + tx * r, POST_H, sign.z + nz * r + tz * r];
+                const a = [sx + nx * r - tx * r, POST_H, sz + nz * r - tz * r];
+                const b = [sx + nx * r + tx * r, POST_H, sz + nz * r + tz * r];
                 for (const [p, t] of [[a, E[0]], [b, E[1]], [[b[0], top, b[2]], E[2]], [a, E[0]], [[b[0], top, b[2]], E[2]], [[a[0], top, a[2]], E[3]]]) {
                     buf.pos.push(p[0], p[1], p[2]);
                     buf.nor.push(nx, 0, nz);
@@ -189,7 +196,7 @@ export class StreetSigns {
             this.instanced.push(inst);
             inst.name = name;
             const m = new THREE.Matrix4();
-            this.signs.forEach((sg, i) => inst.setMatrixAt(i, m.makeTranslation(sg.x, 0, sg.z)));
+            this.signs.forEach((sg, i) => inst.setMatrixAt(i, m.makeTranslation(sg.x - this.ox, 0, sg.z - this.oz)));
             inst.instanceMatrix.needsUpdate = true;
             inst.computeBoundingSphere();
             inst.castShadow = false;
@@ -215,10 +222,10 @@ export class StreetSigns {
         const n = s.v1 - s.v0, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
         for (let k = 0; k < n; k++) {
             const j = s.v0 + k;
-            pos[k * 3] = P.getX(j) - s.x; pos[k * 3 + 1] = P.getY(j) - baseY; pos[k * 3 + 2] = P.getZ(j) - s.z;
+            pos[k * 3] = P.getX(j) - (s.x - this.ox); pos[k * 3 + 1] = P.getY(j) - baseY; pos[k * 3 + 2] = P.getZ(j) - (s.z - this.oz);
             nor[k * 3] = Nn.getX(j); nor[k * 3 + 1] = Nn.getY(j); nor[k * 3 + 2] = Nn.getZ(j);
             uv[k * 2] = U.getX(j); uv[k * 2 + 1] = U.getY(j);
-            P.setXYZ(j, s.x, baseY, s.z);         // (gone from the merged mesh: every corner on one point)
+            P.setXYZ(j, s.x - this.ox, baseY, s.z - this.oz);        // (gone from the merged mesh: every corner on one point)
         }
         P.needsUpdate = true;
         const g = new THREE.BufferGeometry();
@@ -233,6 +240,14 @@ export class StreetSigns {
         return mesh;
     }
 
+    /** Frees its meshes and atlas (Ohio's sets are rebuilt as the player moves). */
+    dispose() {
+        if (this.group.parent) this.group.parent.remove(this.group);
+        this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+        if (this.material) { if (this.material.map) this.material.map.dispose(); this.material.dispose(); }
+        if (this.instanced && this.instanced[0]) this.instanced[0].material.dispose();
+    }
+
     /** Shows only the chunks of blades near the camera. */
     update(cameraPos) {
         if (!this.chunks) return;
@@ -243,7 +258,7 @@ export class StreetSigns {
         this._reach = reach;
         for (const mesh of this.chunks) {
             const c = mesh.geometry.boundingSphere.center;
-            mesh.visible = (c.x - cameraPos.x) ** 2 + (c.z - cameraPos.z) ** 2 < reach * reach;
+            mesh.visible = (c.x + this.ox - cameraPos.x) ** 2 + (c.z + this.oz - cameraPos.z) ** 2 < reach * reach;
         }
     }
 

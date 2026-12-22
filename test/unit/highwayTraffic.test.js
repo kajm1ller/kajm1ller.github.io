@@ -79,3 +79,55 @@ test('the player merging from the right gets room; a wreck is driven round', () 
     }
     assert.ok(victim.wreck && victim.speed === 0);
 });
+
+// a town crossroads at (0, 0): a main street east-west (free) and a side street north-south (stop signs), 400 m arms (v2 rows)
+const town = (ctlNS, densEW = 7) => {
+    const row = (id, a, b, ctl, x0, z0, x1, z1, dens = 7) => [id, 0, 1, 1, 134, 90, a, b, ctl, dens * 10, x0 * 10, z0 * 10, x1 * 10, z1 * 10];
+    // nodes: 0 the junction, 1 west, 2 east, 3 north, 4 south; ctl bits 0-2 at b, 3-5 at a
+    return { version: 2, ways: [
+        row(1, 1, 0, 0, -400, 0, 0, 0, densEW), row(2, 0, 2, 0, 0, 0, 400, 0, densEW),
+        row(3, 3, 0, ctlNS, 0, -400, 0, 0), row(4, 0, 4, ctlNS << 3, 0, 0, 0, 400),
+    ] };
+};
+
+test('town: a car stops at the stop sign, stands a moment, then goes through', () => {
+    const list = [];
+    let t = 0;
+    const hw = new HighwayTraffic({ list, makeVehicle: fakeVehicle, pool: 4, clock: () => t });
+    hw.net = new HighwayNet(town(1, 0));
+    hw.target = 1; hw._targetT = 1e9; hw._near = [];
+    const net = hw.net, a = hw._spawn(net.byId.get(3), 1, 300, 0);   // southbound, 100 m short of the junction
+    let stoodFor = 0, minLine = Infinity;
+    for (let k = 0; k < 60 * 20; k++, t += 0.05) {
+        hw.update(0.05, { x: 300, z: 300, speed: 0 });
+        if (a.w.id === 3 && a.speed < 0.1) { minLine = Math.min(minLine, a.w.len - a.s - 6); stoodFor += 0.05; }
+        if (a.w.id !== 3 && a.s > 30) break;
+    }
+    assert.notEqual(a.w.id, 3, 'it went on through the junction');
+    assert.ok(stoodFor >= 0.9, 'it stood at the sign ' + stoodFor.toFixed(2) + ' s');
+    assert.ok(minLine > -1 && minLine < 4, 'it stopped at the line: ' + minLine.toFixed(1));
+    assert.ok(hw.stats.stops >= 1);
+});
+
+test('town: a red light holds the side street, a green lets it go, and only one car is in the junction at a time', () => {
+    const list = [];
+    let t = 0;
+    const hw = new HighwayTraffic({ list, makeVehicle: fakeVehicle, pool: 30, clock: () => t });
+    hw.net = new HighwayNet(town(3));   // the side street on signal phase 1 (red for its first 30 s: signalLamp)
+    const net = hw.net;
+    const a = hw._spawn(net.byId.get(3), 1, 330, 0);
+    for (let k = 0; k < 20 * 20; k++, t += 0.05) hw.update(0.05, { x: 300, z: 300, speed: 0 });
+    assert.equal(a.w.id, 3, 'held at the red');
+    assert.ok(a.speed < 0.2 && a.w.len - a.s < 12);
+    for (let k = 0; k < 25 * 20 && a.w.id === 3; k++, t += 0.05) hw.update(0.05, { x: 300, z: 300, speed: 0 });
+    assert.notEqual(a.w.id, 3, 'gone on at the green');
+    // a busy crossroads (cars from every arm, turning): never two cars within the junction's middle at once from different arms
+    hw.clear();
+    hw._setNet(new HighwayNet(town(1)));
+    for (let k = 0; k < 120 * 20; k++, t += 0.05) {
+        hw.update(0.05, { x: 40, z: 40, speed: 0 });
+        const inside = hw.agents.filter((o) => !o.wreck && Math.hypot(o.v.position.x, o.v.position.z) < 3.5);
+        assert.ok(inside.length <= 1, `${inside.length} cars in the junction at ${t.toFixed(1)} s: ` + inside.map((o) => `way ${o.w.id} dir ${o.dir} s ${o.s.toFixed(1)} v ${o.speed.toFixed(1)} at ${o.v.position.x.toFixed(1)},${o.v.position.z.toFixed(1)} next ${o.next && o.next.w.id}`).join(" / ") + " res " + [...hw._res].map(([n, e]) => `${n}: way ${e.a.w.id} s ${e.a.s.toFixed(1)} age ${(t - e.t).toFixed(1)}`).join(", "));
+    }
+    assert.ok(hw.stats.stops > 3, 'stops: ' + hw.stats.stops);
+});

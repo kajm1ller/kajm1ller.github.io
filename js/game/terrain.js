@@ -33,6 +33,9 @@ const EDGE_BLEND = 120;                    // m: the fine level fades into the c
 // they overlap (roads over verges, lawns over the ground sheet: the map's small fixed lifts decide which shows, as on
 // the old flat map), and cars, people, kerbs and grass standing on heightAt are exactly on the drawn ground.
 export const PL_FINE = 16, PL_COARSE = 64;
+const ROAD_CELL = 32;          // m: road surface buckets (roadDeckAt)
+export const ROAD_VERGE = 6;   // m past a graded road's edge the drawn ground is eased to meet it (drawnAt)
+const ROAD_MARGIN = 19;        // m past a road's edge its buckets reach (the verge, and mapStream asking round a 16 m quad)
 // A bridge's approach: the deck's ends sit on the embankment tops (full-detail lidar); the drawn grid smooths those
 // away, so past each end the road ramps down at this grade (retaining walls each side) until it meets the drawn ground
 const BRIDGE_GRADE = 0.05, BRIDGE_RAMP_MAX = 90;
@@ -104,6 +107,7 @@ export class Terrain {
         // (a coarser grid for phones: fewer cuts in the map's ground, so far less geometry; the coarse step a multiple of the fine)
         if (pl && pl[0] > 0 && pl[1] >= pl[0] && pl[1] % pl[0] === 0) t.plSteps = [pl[0], pl[1]];
         t.bridgeData = (head.bridges || []).concat(head.bridgesMore || []);   // (BG's, then Toledo's / the corridor's)
+        t._addRoadDecks(head.roadDecks);
         return t;
     }
 
@@ -213,6 +217,7 @@ export class Terrain {
         L.used = ++T.stamp;
         T.levels.set(k, L);
         T.version++;
+        this._addRoadDecks(dt.meta && dt.meta.roadDecks);
         // its bridges, made once all the tiles they touch are here (_takeTileBridges)
         if (dt.bridgeData.length) {
             if (!this._pendingBridges) this._pendingBridges = new Map();
@@ -439,12 +444,78 @@ export class Terrain {
      * it: coming up the approach), else the ground. With no `y`, the ground.
      */
     surfaceAt(x, z, y) {
-        const g = this.heightAt(x, z);
+        // (on a graded motorway / ramp: its own smooth surface is the ground there, roadDeckAt)
+        const r = this._roadGrid ? this.roadDeckAt(x, z) : null;
+        const g = r ? r.y : this.drawnAt(x, z);
         const d = this.deckAt(x, z);
         if (!d || d.y <= g) return g;
         if (d.ext) return d.y;                                     // on an approach ramp: that's the road there
         if (y === undefined || y === null) return g;
         return d.y > g + 0.5 && y > d.y - 2.2 ? d.y : g;
+    }
+
+    // ---- road surfaces (tools/ohio/gradeRoads.mjs `roadDecks` in the tiles' / terrain.bin's header) --------------
+    // Motorways, trunks and ramps outside Bowling Green follow their own smooth profile rather than the 16 m grid the
+    // ground is drawn on (which can't hold a ramp a few metres wide climbing beside the motorway: it came out as a
+    // sawtooth). Each is a centre line with heights every ~6 m and a half width.
+
+    /** Adds road surfaces ({ i, w: half width dm, p: [x, z] dm, h: game y cm }), once each by id. */
+    _addRoadDecks(list) {
+        if (!list || !list.length) return;
+        const G = this._roadGrid || (this._roadGrid = new Map()), ids = this._roadIds || (this._roadIds = new Set());
+        const ex = this.exaggeration || 1;
+        for (const d of list) {
+            if (d.i !== undefined) { if (ids.has(d.i)) continue; ids.add(d.i); }
+            const half = d.w / 10, n = d.p.length / 2, R = half + ROAD_MARGIN;
+            for (let i = 0; i + 1 < n; i++) {
+                const seg = { ax: d.p[i * 2] / 10, az: d.p[i * 2 + 1] / 10, bx: d.p[i * 2 + 2] / 10, bz: d.p[i * 2 + 3] / 10,
+                    ya: d.h[i] / 100 * ex, yb: d.h[i + 1] / 100 * ex, half };
+                const c0 = Math.floor((Math.min(seg.ax, seg.bx) - R) / ROAD_CELL), c1 = Math.floor((Math.max(seg.ax, seg.bx) + R) / ROAD_CELL);
+                const r0 = Math.floor((Math.min(seg.az, seg.bz) - R) / ROAD_CELL), r1 = Math.floor((Math.max(seg.az, seg.bz) + R) / ROAD_CELL);
+                for (let cx = c0; cx <= c1; cx++) for (let cz = r0; cz <= r1; cz++) {
+                    const key = (cx + 20000) * 40000 + (cz + 20000);
+                    let b = G.get(key);
+                    if (!b) G.set(key, (b = []));
+                    b.push(seg);
+                }
+            }
+        }
+    }
+
+    /**
+     * The graded road surface at (x, z), if a motorway / trunk / ramp is there (within its half width + `margin`):
+     * { y, d (m from its centre line), half }; the nearest one's where two overlap. null elsewhere.
+     */
+    roadDeckAt(x, z, margin = 0.3) {
+        const G = this._roadGrid;
+        if (!G) return null;
+        const b = G.get((Math.floor(x / ROAD_CELL) + 20000) * 40000 + (Math.floor(z / ROAD_CELL) + 20000));
+        if (!b) return null;
+        let best = null, bestE = Infinity;
+        for (const s of b) {
+            const ex = s.bx - s.ax, ez = s.bz - s.az, l2 = ex * ex + ez * ez || 1;
+            const t = Math.max(0, Math.min(1, ((x - s.ax) * ex + (z - s.az) * ez) / l2));
+            const d = Math.hypot(x - s.ax - ex * t, z - s.az - ez * t);
+            const e = d - s.half;
+            if (e > margin || e >= bestE) continue;
+            bestE = e;
+            best = { y: s.ya + (s.yb - s.ya) * t, d, half: s.half };
+        }
+        return best;
+    }
+
+    /**
+     * The ground as it's drawn: the grid (heightAt), eased over ROAD_VERGE m to meet a graded road's edge (its
+     * embankment or its cut) and just under the road on it. mapStream.js draws the ground near graded roads from this.
+     */
+    drawnAt(x, z) {
+        const g = this.heightAt(x, z);
+        const r = this._roadGrid ? this.roadDeckAt(x, z, ROAD_VERGE) : null;
+        if (!r) return g;
+        const e = r.d - r.half;
+        if (e <= 0) return r.y - 0.05;
+        const k = 1 - e / ROAD_VERGE, w = k * k * (3 - 2 * k);
+        return g + (r.y - 0.05 - g) * w;
     }
 
     /** The grid the ground is drawn on: { fine: {x0, z0, x1, z1, s}, coarse: {s} } (null on the flat world). */

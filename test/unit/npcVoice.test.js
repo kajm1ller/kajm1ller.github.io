@@ -159,3 +159,27 @@ test('people talk about what you are on and where you both are', async () => {
     assert.ok(t.includes("Pagliai's") && !t.includes('{'));
     assert.ok(PLACE_LINES.walmart.includes(openingLine({ place: { kind: 'walmart', name: 'Walmart' } }, () => 0)));
 });
+
+test('Kokoro voices talk over each other: each person one line at a time, remarks wait when it\'s busy', () => {
+    const node = () => ({ gain: { value: 1, setTargetAtTime() {} }, pan: { setTargetAtTime() {} }, connect() {}, disconnect() {} });
+    const ctx = { state: 'running', currentTime: 0, destination: {}, createGain: node, createStereoPanner: node };
+    const oldFetch = globalThis.fetch;
+    globalThis.fetch = () => new Promise(() => {});   // (clips never arrive: every line stays "being said")
+    try {
+        const V = new NpcVoices({ synth: fakeSynth(), Utterance: Utter, AudioCtor: null, storage: null, ctx: () => ctx, kokoro: { ok: true } });
+        const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' };
+        assert.ok(V.say('You looking at me?', { seed: 1, priority: true, who: a }));
+        assert.ok(V.say('Shut up, man.', { seed: 2, priority: true, who: b }));
+        assert.equal(V.playing, 2, 'both at once');
+        assert.ok(V.speakingAs(a) && V.speakingAs(b));
+        assert.equal(V.say('Nice weather.', { seed: 3, who: c }), false, 'a remark waits while two are talking');
+        assert.ok(V.say('No, YOU shut up!', { seed: 1, priority: true, who: a }));
+        assert.equal(V.playing, 2, 'a cuts off their own last line');
+        assert.ok(V.cut(b));
+        assert.ok(!V.speakingAs(b) && V.speakingAs(a));
+        for (let i = 0; i < 6; i++) V.say('Hey ' + i, { seed: 10 + i, priority: true, who: { i } });
+        assert.equal(V.playing, 4, 'never more than AT_ONCE');
+        V.stop();
+        assert.equal(V.speaking, false);
+    } finally { globalThis.fetch = oldFetch; }
+});

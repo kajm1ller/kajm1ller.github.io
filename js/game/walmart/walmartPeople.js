@@ -292,6 +292,18 @@ export class WalmartPeople {
             if (p.role !== 'shopper') { p.role = 'shopper'; p.staff = false; }
             this._toExit(p);
         }
+        // someone's talking to them (STREET TALK, walmartTalk.js): they stop where they are, turn to you and gesture
+        if (p.hold) {
+            const h = p.hold;
+            h.t -= dt;
+            if (h.t <= 0 || p.panic) p.hold = null;
+            else {
+                this._face(p, Math.atan2(h.x - ped.position.x, h.z - ped.position.z), dt * 6);
+                this._pose(p, rig, 0);
+                if (h.gesture && h.gt > 0) { h.gt -= dt; this._gesture(rig, h.gesture, p.t); }
+                return;
+            }
+        }
         if (p.phase === 'wait_path') { this._pose(p, rig, 0); return; }
         if (p.phase === 'walk') { this._walk(p, dt, rig); return; }
         // ---- arrived / at work
@@ -496,6 +508,50 @@ export class WalmartPeople {
     }
 
     /** The worker nearest (x, z) within r, or null. */
+    /** Stop and face (x, z) for `secs` (being talked to); `gesture` for a moment: point, fist, shake, shrug, wave, crossArms, facepalm, handsUp. */
+    hold(ped, secs, x, z, gesture = null) {
+        const p = ped && ped.wmPerson;
+        if (!p || ped.barCtl !== this) return false;
+        if (!p.hold) p.hold = { t: 0, x, z, gesture: null, gt: 0 };
+        p.hold.t = Math.max(p.hold.t, secs);
+        p.hold.x = x; p.hold.z = z;
+        if (gesture) { p.hold.gesture = gesture; p.hold.gt = 1.8; }
+        return true;
+    }
+    release(ped) { const p = ped && ped.wmPerson; if (p) p.hold = null; }
+    held(ped) { return !!(ped && ped.wmPerson && ped.wmPerson.hold && ped.barCtl === this); }
+
+    _gesture(rig, g, t) {
+        if (!rig) return;
+        if (g === 'point' || g === 'fist') {
+            rig.shoulderR.rotation.set(-1.45, 0, 0.1);
+            rig.elbowR.rotation.x = g === 'fist' ? -0.6 + 0.25 * Math.sin(t * 9) : -0.05;
+        } else if (g === 'wave') {
+            rig.shoulderR.rotation.set(-0.3, 0, 2.5 + 0.25 * Math.sin(t * 10));
+            rig.elbowR.rotation.x = -0.4;
+        } else if (g === 'shrug') {
+            rig.shoulderL.rotation.set(-0.35, 0, -0.45);
+            rig.shoulderR.rotation.set(-0.35, 0, 0.45);
+            rig.elbowL.rotation.x = rig.elbowR.rotation.x = -1.2;
+        } else if (g === 'crossArms') {
+            rig.shoulderL.rotation.set(-0.75, 0, -0.35);
+            rig.shoulderR.rotation.set(-0.75, 0, 0.35);
+            rig.elbowL.rotation.x = rig.elbowR.rotation.x = -1.9;
+        } else if (g === 'shake') {
+            rig.neck.rotation.y = 0.35 * Math.sin(t * 11);
+        } else if (g === 'facepalm') {
+            rig.shoulderR.rotation.set(-2.2, 0, 0.5);
+            rig.elbowR.rotation.x = -2.0;
+            rig.neck.rotation.x = 0.3;
+        } else if (g === 'handsUp') {
+            rig.shoulderL.rotation.set(-2.6, 0, -0.3);
+            rig.shoulderR.rotation.set(-2.6, 0, 0.3);
+            rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.4;
+        } else if (g === 'nod') {
+            rig.neck.rotation.x = 0.2 * Math.max(0, Math.sin(t * 9));
+        }
+    }
+
     nearestStaff(x, z, r = 4) {
         let best = null, bd = r;
         for (const p of this.list) {

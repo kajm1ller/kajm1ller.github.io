@@ -100,6 +100,8 @@ function item(P, room, side, s, t, off = 0) {
             P.spots.push({ u, v, y, kind, seatH, role, room, g, du, dv, off: [u + du * k, v + dv * k] });
         },
         seat(x, d, seatH, kind = 'sit', role = 'any', flip = false) { it.seatTo(x, d, seatH, kind, role, 0, flip ? -1 : 1); },
+        /** A top things can be left on (looseThings.js): x0..x1 along, d0..d1 out, h up; kind 'desk' | 'table' | 'counter' | 'kitchen' | 'coffee' | 'side' | 'bar' | 'workbench'. */
+        top(x0, x1, d0, d1, h, kind) { (P.tops || (P.tops = [])).push({ ...map(x0, x1, d0, d1), y: y + h, kind, room, g }); },
         stand(x, d, role = 'any', kind = 'stand', flip = false) {
             const [u, v] = it.at(x, d), f = flip ? -1 : 1;
             P.spots.push({ u, v, y, kind, role, room, g, du: dir[0] * f, dv: dir[1] * f });
@@ -198,6 +200,7 @@ function tableAt(it, x, d, w, dd, o = {}) {
     const mat = o.mat || '#6e4a2e';
     it.solid(x, x + w, d, d + dd, 0.76);
     it.box(x, x + w, d, d + dd, 0.71, 0.76, mat, 'wood');
+    it.top(x, x + w, d, d + dd, 0.76, 'table');
     if (o.pedestal) { it.box(x + w / 2 - 0.06, x + w / 2 + 0.06, d + dd / 2 - 0.06, d + dd / 2 + 0.06, 0.03, 0.71, DARK); it.box(x + w / 2 - 0.25, x + w / 2 + 0.25, d + dd / 2 - 0.25, d + dd / 2 + 0.25, 0, 0.03, DARK); }
     else for (const [a, b] of [[x + 0.05, d + 0.05], [x + w - 0.05, d + 0.05], [x + 0.05, d + dd - 0.05], [x + w - 0.05, d + dd - 0.05]]) it.box(a - 0.03, a + 0.03, b - 0.03, b + 0.03, 0, 0.71, mat, 'wood');
     const c = { role: o.role || 'any', kind: o.kind || 'sit', back: true, col: o.chairCol };
@@ -314,6 +317,7 @@ function wallDesk(P, room, order, role = 'resident', pref = 0.5) {
     it.box(0, 1.3, 0, 0.6, 0.72, 0.76, c, 'wood');
     it.box(0, 0.04, 0, 0.58, 0, 0.72, c, 'wood'); it.box(1.26, 1.3, 0, 0.58, 0, 0.72, c, 'wood');
     it.box(0.85, 1.26, 0.02, 0.56, 0.2, 0.72, c, 'wood');
+    it.top(0.05, 1.25, 0.28, 0.58, 0.76, 'desk');
     it.box(0.57, 0.73, 0.12, 0.24, 0.76, 0.8, BLACK);
     it.box(0.35, 0.95, 0.15, 0.19, 0.8, 1.15, BLACK);
     it.box(0.38, 0.92, 0.19, 0.2, 0.83, 1.12, '#6d8fb0', 'lamp');
@@ -331,6 +335,7 @@ function execDesk(P, room, order, role = 'staff') {
         it.box(0.05, 1.55, 0.95, 1.7, 0.71, 0.75, c, 'wood');
         it.box(0.07, 0.11, 0.97, 1.68, 0, 0.71, c, 'wood'); it.box(1.49, 1.53, 0.97, 1.68, 0, 0.71, c, 'wood');
         it.box(0.11, 1.49, 1.62, 1.66, 0.15, 0.71, c, 'wood');
+        it.top(0.1, 1.5, 0.98, 1.26, 0.75, 'desk');
         it.box(0.72, 0.88, 1.3, 1.42, 0.75, 0.79, BLACK);
         it.box(0.5, 1.1, 1.36, 1.4, 0.79, 1.12, BLACK);
         it.box(0.53, 1.07, 1.35, 1.36, 0.82, 1.09, '#6d8fb0', 'lamp');
@@ -348,6 +353,7 @@ function benchDesk(P, it, x, d) {
     const c = pick(P.r, ['#8a7b65', '#6e6a62', '#9d9a8f']);
     it.solid(x, x + 1.4, d, d + 0.75, 0.76);
     it.box(x, x + 1.4, d, d + 0.75, 0.7, 0.74, c);
+    it.top(x + 0.05, x + 1.35, d + 0.04, d + 0.4, 0.74, 'desk');
     it.box(x + 0.02, x + 0.06, d + 0.02, d + 0.73, 0, 0.7, STEEL);
     it.box(x + 1.34, x + 1.38, d + 0.02, d + 0.73, 0, 0.7, STEEL);
     it.box(x, x + 1.4, d + 0.72, d + 0.75, 0.74, 1.15, '#7d8288');
@@ -359,6 +365,7 @@ function counterAt(P, it, x, d, w, o = {}) {
     it.solid(x, x + w, d, d + 0.7, 1.05);
     it.box(x, x + w, d, d + 0.7, 0, 1, o.col || pick(P.r, WOOD), 'wood');
     it.box(x - 0.03, x + w + 0.03, d - 0.03, d + 0.73, 1, 1.04, '#3a3b3e');
+    it.top(x + w * 0.45, x + w, d + 0.05, d + 0.65, 1.04, 'counter');
     if (o.till !== false) { it.box(x + w * 0.2, x + w * 0.2 + 0.4, d + 0.15, d + 0.5, 1.04, 1.3, DARK); it.box(x + w * 0.2 + 0.05, x + w * 0.2 + 0.35, d + 0.5, d + 0.51, 1.1, 1.27, '#6d8fb0', 'lamp'); }
 }
 
@@ -413,6 +420,7 @@ function lounge(P, room, role = 'resident') {
             it.solid(cw / 2 - 0.5, cw / 2 + 0.5, 1.32, 1.87, 0.42);
             it.box(cw / 2 - 0.5, cw / 2 + 0.5, 1.32, 1.87, 0.36, 0.41, pick(r, WOOD), 'wood');
             it.box(cw / 2 - 0.44, cw / 2 + 0.44, 1.38, 1.81, 0, 0.36, '#3a2a1f');
+            it.top(cw / 2 + 0.08, cw / 2 + 0.48, 1.36, 1.83, 0.41, 'coffee');
             it.box(cw / 2 - 0.2, cw / 2 + 0.05, 1.5, 1.68, 0.41, 0.44, pick(r, BOOKS));
         }
     }
@@ -462,6 +470,7 @@ function kitchenRun(P, room, side, len, pref = 0.5, o = {}) {
     it.box(b0 + 0.02, b1 - 0.02, 0.04, 0.56, 0, 0.1, DARK);
     it.box(b0, b1, 0, 0.6, 0.1, 0.88, cab);
     it.box(b0, b1, 0, 0.63, 0.88, 0.92, top);
+    it.top(b0 + 0.05, b1 - 0.05, 0.08, 0.55, 0.92, 'kitchen');
     for (let x = b0 + 0.6; x < b1 - 0.3; x += 0.6) it.box(x - 0.006, x + 0.006, 0.6, 0.605, 0.14, 0.84, DARK);
     // the range, away from the windows; the sink under one
     let stove = null, sink = null;
@@ -524,6 +533,7 @@ function wallTable(P, room, order, pref = 0.5, role = 'resident') {
     const it = o.it, c = pick(P.r, WOOD);
     it.solid(0.5, 1.3, 0, 0.65, 0.76);
     it.box(0.5, 1.3, 0, 0.65, 0.71, 0.75, c, 'wood');
+    it.top(0.55, 1.25, 0.05, 0.6, 0.75, 'table');
     it.box(0.84, 0.96, 0.26, 0.38, 0.03, 0.71, DARK); it.box(0.7, 1.1, 0.12, 0.52, 0, 0.03, DARK);
     chair(it, 0.27, 0.33, 1, 0, { role, back: true }); chair(it, 1.53, 0.33, -1, 0, { role, back: true });
     return o;
@@ -689,6 +699,7 @@ function homeGarage(P, room) {
         const it = o.it;
         it.solid(0, 2.4, 0, 0.65, 0.95);
         it.box(0, 2.4, 0, 0.63, 0.84, 0.9, '#7a6a52', 'wood');
+        it.top(0.75, 2.35, 0.05, 0.6, 0.9, 'workbench');
         for (const x of [0.02, 2.3]) for (const z of [0.02, 0.53]) it.box(x, x + 0.08, z, z + 0.08, 0, 0.84, '#5a4d3c', 'wood');
         it.box(0.1, 2.3, 0.05, 0.58, 0.2, 0.24, '#5a4d3c', 'wood');
         it.box(0.1, 0.7, 0.05, 0.5, 0.9, 1.1, '#a8473d');
@@ -917,6 +928,7 @@ function deskRows(P, room, F, d0 = 0.6) {
             const c = pick(P.r, ['#8a7b65', '#6e6a62', '#9d9a8f']), d = z + 1.45;
             it.solid(x, x + 1.4, d, d + 0.75, 0.76);
             it.box(x, x + 1.4, d, d + 0.75, 0.7, 0.74, c);
+            it.top(x + 0.05, x + 1.35, d + 0.36, d + 0.71, 0.74, 'desk');
             it.box(x + 0.02, x + 0.06, d + 0.02, d + 0.73, 0, 0.7, STEEL); it.box(x + 1.34, x + 1.38, d + 0.02, d + 0.73, 0, 0.7, STEEL);
             it.box(x + 0.45, x + 0.95, d + 0.25, d + 0.3, 0.78, 1.1, BLACK);
             it.box(x + 0.48, x + 0.92, d + 0.3, d + 0.31, 0.8, 1.08, '#6d8fb0', 'lamp');
@@ -989,6 +1001,7 @@ function restaurant(P, room, F, c) {
         b.solid(0, bw, 1.05, 1.7, 1.15);
         b.box(0, bw, 1.08, 1.68, 0, 1.08, wood, 'wood');
         b.box(-0.04, bw + 0.04, 1.02, 1.74, 1.08, 1.13, '#2c2a28');
+        b.top(0.1, bw - 0.1, 1.3, 1.68, 1.13, 'bar');
         b.box(0, bw, 1.66, 1.7, 0.18, 0.22, CHROME);
         for (let x = 0.5; x <= bw - 0.4; x += 0.75) {
             b.box(x - 0.17, x + 0.17, 1.9, 2.24, 0.72, 0.78, seatCol);
@@ -1024,6 +1037,7 @@ function restaurant(P, room, F, c) {
         bench(d, 1); bench(d + 1.4, -1);
         it.solid(x0 + 0.08, x0 + 1.17, d + 0.6, d + 1.3, 0.76);
         it.box(x0 + 0.08, x0 + 1.17, d + 0.6, d + 1.3, 0.71, 0.76, wood, 'wood');
+        it.top(x0 + 0.12, x0 + 1.13, d + 0.64, d + 1.26, 0.76, 'table');
         it.box(x0 + 0.56, x0 + 0.68, d + 0.89, d + 1.01, 0, 0.71, DARK);
     }
     // tables between
@@ -1096,7 +1110,7 @@ function workshop(P, room) {
     }
     const blank = ranked(P, room, (s) => -s.doors - s.wins * 0.3);
     const o = wallAny(P, room, 1.8, 0.6, blank, 0.3);
-    if (o) { o.it.solid(0, 1.8, 0, 0.6, 1.1); o.it.box(0, 1.8, 0, 0.58, 0, 1.05, '#a03a30'); for (let i = 0; i < 4; i++) o.it.box(0.05, 1.75, 0.58, 0.6, 0.1 + i * 0.24, 0.3 + i * 0.24, '#7a2b24'); }
+    if (o) { o.it.solid(0, 1.8, 0, 0.6, 1.1); o.it.box(0, 1.8, 0, 0.58, 0, 1.05, '#a03a30'); o.it.top(0.05, 1.75, 0.05, 0.55, 1.05, 'workbench'); for (let i = 0; i < 4; i++) o.it.box(0.05, 1.75, 0.58, 0.6, 0.1 + i * 0.24, 0.3 + i * 0.24, '#7a2b24'); }
     wallShelves(P, room, blank.slice(0, 1), 1.9, 1.6);
     floorSpots(P, room, 2, 'staff');
 }
@@ -1240,6 +1254,7 @@ export function furnish(P, room) {
         P.cols = P.cols.filter((k) => k.g !== g);
         P.boxes = P.boxes.filter((k) => k.g !== g);
         P.spots = P.spots.filter((k) => k.g !== g);
+        if (P.tops) P.tops = P.tops.filter((k) => k.g !== g);
     }
     P.spots = P.spots.filter((k) => k.room !== room || k.seatH || !P.blocked(k.u, k.v, k.y, 0.3));
 }

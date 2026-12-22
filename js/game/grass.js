@@ -590,6 +590,11 @@ export class GrassSystem {
         this.heightTexture.generateMipmaps = false;
         this.heightTexture.unpackAlignment = 1;
         this.heightTexture.needsUpdate = true;
+        // (a rebuild fills these over a few frames (update), then swaps them in: no hitch every refreshDistance)
+        this._maskBack = new Uint8Array(this.maskData.length);
+        this._heightFBack = new Float32Array(this.heightF.length);
+        this._heightDataBack = new Uint16Array(this.heightData.length);
+        this._job = null;
         // Extra rectangles where nothing grows (buildings the game adds itself)
         this.blockRects = [];
         this._extraTris = new Map();     // EXTRA_CELL cell -> blocker triangles (kerbs, sidewalks)
@@ -614,6 +619,7 @@ export class GrassSystem {
         this.classTexture.generateMipmaps = false;
         this.classTexture.unpackAlignment = 1;
         this.classTexture.needsUpdate = true;
+        this._classBack = new Uint8Array(this.classData.length).fill(2);
         this.classOrigin = new THREE.Vector2();
         const col = (hex) => new THREE.Color(hex);
         const set = (k, from) => new THREE.Vector4(...[0, 1, 2, 3].map((i) => PLANT_CLASSES[k][4][from + i] || 0));
@@ -787,14 +793,15 @@ export class GrassSystem {
         return out;
     }
 
-    /** Rasterises the ground's height over the window at (ox, oz) into the height texture. */
-    _rebuildHeights(ox, oz) {
-        const res = HEIGHT_RES, n = this.heightTexels, size = n * res, H = this.heightF;
+    /** Rasterises the ground's height over the window at (ox, oz) into the back height buffers (a job: yields between tiles). */
+    *_heightsJob(ox, oz) {
+        const res = HEIGHT_RES, n = this.heightTexels, size = n * res, H = this._heightFBack, HD = this._heightDataBack;
         H.fill(-1e9);
         for (const tile of this.groundTiles) {
             const bb = this._bounds(tile);
             if (!bb || bb.maxX < ox || bb.minX > ox + size || bb.maxZ < oz || bb.minZ > oz + size) continue;
             const t = this._groundFor(tile);
+            yield;
             for (let i = 0; i < t.length; i += 9) {
                 const x0 = t[i], y0 = t[i + 1], z0 = t[i + 2], x1 = t[i + 3], y1 = t[i + 4], z1 = t[i + 5], x2 = t[i + 6], y2 = t[i + 7], z2 = t[i + 8];
                 const ix0 = Math.max(0, Math.floor((Math.min(x0, x1, x2) - ox) / res - 0.5)), ix1 = Math.min(n - 1, Math.ceil((Math.max(x0, x1, x2) - ox) / res - 0.5));
@@ -819,15 +826,16 @@ export class GrassSystem {
                     }
                 }
             }
+            yield;
         }
         const G = this.ground, toHalf = THREE.DataUtils.toHalfFloat;
         for (let iz = 0, k = 0; iz < n; iz++) {
             for (let ix = 0; ix < n; ix++, k++) {
                 if (H[k] < -1e8) H[k] = G ? G(ox + (ix + 0.5) * res, oz + (iz + 0.5) * res) : 0;
-                this.heightData[k] = toHalf(H[k]);
+                HD[k] = toHalf(H[k]);
             }
+            if ((iz & 31) === 31) yield;
         }
-        this.heightTexture.needsUpdate = true;
     }
 
     /** The ground's height under (x, z) as the grass sees it (the last rasterised window), or the terrain's. */
@@ -859,9 +867,22 @@ export class GrassSystem {
         return out;
     }
 
-    /** Rebuild the mask window centred on (cx, cz) */
+    /** Rebuild the mask window centred on (cx, cz) now. */
     _rebuildMask(cx, cz) {
+        this._job = this._rebuildJob(cx, cz);
+        this._runJob(Infinity);
+    }
+
+    /** Steps the rebuild job for up to `budgetMs`. */
+    _runJob(budgetMs) {
         const t0 = performance.now();
+        while (this._job && !this._job.next().done) if (performance.now() - t0 > budgetMs) break;
+        this.lastRebuildMs += performance.now() - t0;
+    }
+
+    /** Rebuilds the mask window centred on (cx, cz) into the back buffers, yielding now and then; swaps them in at the end. */
+    *_rebuildJob(cx, cz) {
+        this.lastRebuildMs = 0;
         this._pruneCaches();
         const o = this.opts;
         const res = o.maskResolution;
@@ -870,11 +891,16 @@ export class GrassSystem {
         const ox = Math.floor((cx - half) / res) * res;
         const oz = Math.floor((cz - half) / res) * res;
         const maxX = ox + o.maskSize, maxZ = oz + o.maskSize;
-        const data = this.maskData;
+        const data = this._maskBack;
         data.fill(255);
 
         const tiles = this._tilesOverlapping(ox, oz, maxX, maxZ);
-        const lists = tiles.map((t) => this._blockersFor(t));
+        const lists = [];
+        for (const t of tiles) {
+            const had = this._blockerCache.has(t.uuid);
+            lists.push(this._blockersFor(t));
+            if (!had) yield;   // (a tile not seen before is a few ms to sort through)
+        }
         if (this._insideTris) lists.push(this._insideTris);
         for (const tris of this._blockerSets.values()) lists.push(tris);
         for (const [k, tris] of this._extraTris) {
@@ -883,7 +909,9 @@ export class GrassSystem {
             if ((cx + 1) * E < ox || cx * E > maxX || (cz + 1) * E < oz || cz * E > maxZ) continue;
             lists.push(tris);
         }
+        yield;
         for (const tris of lists) {
+            yield;
             for (let i = 0, len = tris.length; i < len; i += 6) {
                 const x0 = tris[i], z0 = tris[i + 1], x1 = tris[i + 2], z1 = tris[i + 3], x2 = tris[i + 4], z2 = tris[i + 5];
                 let tminX = x0 < x1 ? x0 : x1; if (x2 < tminX) tminX = x2;
@@ -927,9 +955,11 @@ export class GrassSystem {
             for (let iz = iz0; iz <= iz1; iz++) data.fill(0, iz * n + ix0, iz * n + ix1 + 1);
         }
 
+        let classO = null;
         if (this.cover) {
             const cv = this.cover, cs = cv.cell, m = this.classTexels, far = this.coverAt;
             const ci0 = Math.floor((ox - cv.x0) / cs) - 1, cj0 = Math.floor((oz - cv.z0) / cs) - 1;
+            classO = [cv.x0 + ci0 * cs, cv.z0 + cj0 * cs];
             for (let j = 0; j < m; j++) {
                 const J = cj0 + j;
                 for (let i = 0; i < m; i++) {
@@ -937,20 +967,28 @@ export class GrassSystem {
                     let c = 2;
                     if (!(I < 0 || J < 0 || I >= cv.w || J >= cv.h)) c = cv.data[J * cv.w + I];
                     else if (far) { const v = far(cv.x0 + (I + 0.5) * cs, cv.z0 + (J + 0.5) * cs); if (v >= 0) c = v & 15; }   // (out in Ohio: ohioNature.js)
-                    this.classData[j * m + i] = c;
+                    this._classBack[j * m + i] = c;
                 }
             }
-            this.classOrigin.set(cv.x0 + ci0 * cs, cv.z0 + cj0 * cs);
-            this.classTexture.needsUpdate = true;
+        }
+        // (the height window shares the mask's origin and size: the shader reads both with one uv)
+        if (this.ground) yield* this._heightsJob(ox, oz);
+        // swap the new window in, all at once
+        const swap = (tex, front, backKey) => { const b = this[backKey]; this[backKey] = this[front]; this[front] = b; tex.image.data = b; tex.needsUpdate = true; };
+        swap(this.maskTexture, 'maskData', '_maskBack');
+        if (this.cover) {
+            swap(this.classTexture, 'classData', '_classBack');
+            this.classOrigin.set(classO[0], classO[1]);
+        }
+        if (this.ground) {
+            swap(this.heightTexture, 'heightData', '_heightDataBack');
+            const f = this.heightF; this.heightF = this._heightFBack; this._heightFBack = f;
         }
         this.maskOrigin.set(ox, oz);
         this.maskCentre.set(cx, cz);
-        this.maskTexture.needsUpdate = true;
-        // (the height window shares the mask's origin and size: the shader reads both with one uv)
-        if (this.ground) this._rebuildHeights(ox, oz);
+        this._job = null;
         this._srcLen = this._src.length;
         this._stale = !!(this.groundReady && !(this.groundReady(cx, cz) && this.groundReady(ox, oz) && this.groundReady(maxX, maxZ)));
-        this.lastRebuildMs = performance.now() - t0;
         this.rebuilds++;
 
         // Warm the blocker cache for tiles just outside this window, a little each frame
@@ -977,24 +1015,28 @@ export class GrassSystem {
             this._extraTris.set(k, prev ? Float32Array.from([...prev, ...b]) : Float32Array.from(b));
         }
         this.maskCentre.set(Infinity, Infinity);
+        this._job = null;
     }
 
     /** Blocker triangles (as addBlockerTriangles) under `key`, replacing its last; null takes them away. */
     setBlockerSet(key, tris) {
         if (tris && tris.length) this._blockerSets.set(key, tris); else this._blockerSets.delete(key);
         this.maskCentre.set(Infinity, Infinity);
+        this._job = null;
     }
 
     /** The footprint of the building you've gone into (flat triangles as addBlockerTriangles, or null): no grass through its floors. */
     setInsideBlock(tris) {
         this._insideTris = tris;
         this.maskCentre.set(Infinity, Infinity);
+        this._job = null;
     }
 
     /** Keeps grass out of the rectangle (world x / z); takes effect at the next mask rebuild. */
     addBlocker(minX, minZ, maxX, maxZ) {
         this.blockRects.push([minX, minZ, maxX, maxZ]);
         this.maskCentre.set(Infinity, Infinity);
+        this._job = null;
     }
 
     /**
@@ -1013,9 +1055,15 @@ export class GrassSystem {
         // (out in Ohio the map's tiles and the ground stream in after the window was made: built again, at most each second)
         const now = performance.now();
         const changed = (this._stale || this._src.length !== this._srcLen) && now - this._staleAt > 1000;
-        if (!(dx * dx + dz * dz < o.refreshDistance * o.refreshDistance) || changed) {
+        if (!this._job && (!(dx * dx + dz * dz < o.refreshDistance * o.refreshDistance) || changed)) {
             this._staleAt = now;
-            this._rebuildMask(cameraPosition.x, cameraPosition.z);
+            this._job = this._rebuildJob(cameraPosition.x, cameraPosition.z);
+        }
+        if (this._job) {
+            // a slice a frame while the window drawn still covers the grass round the camera; all of it now if not
+            const h = o.maskSize / 2, reach = h - o.distantHalfSize;
+            const covered = Math.abs(cameraPosition.x - this.maskOrigin.x - h) < reach && Math.abs(cameraPosition.z - this.maskOrigin.y - h) < reach;
+            this._runJob(covered ? 2 : Infinity);
         } else if (this._prefetchQueue.length > 0) {
             this._blockersFor(this._prefetchQueue.pop());
         }

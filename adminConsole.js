@@ -27,7 +27,7 @@ const HELP = [
   'tail [n]                        the last n log lines (default 40)',
   'say <text>                      a chat line from Admin to everyone',
   'kick <player>                   disconnect a player (id or name)',
-  `weather <kind> [0-1] [player]   ${WEATHER_KINDS.join(' | ')} (tornado heads for the player, else the first one)`,
+  `weather <kind> [0-1] [player]   ${WEATHER_KINDS.join(' | ')} (tornado heads for the player, else the first one; holds 15 min; auto: the forecast)`,
   `spawn <what> [n] [player|all]   ${SPAWN_KINDS.join(' | ')} (n up to 10; default everyone)`,
   `clear <what> [player|all]       ${CLEAR_KINDS.join(' | ')}`,
   'quit                            close this session'
@@ -141,7 +141,8 @@ function createAdmin(wss, log = { lines: [], followers: new Set() }) {
     },
     weather(args) {
       const kind = (args[0] || '').toLowerCase();
-      if (!WEATHER_KINDS.includes(kind)) return `weather: ${WEATHER_KINDS.join(' | ')}`;
+      if (kind === 'auto') { if (revert) { clearTimeout(revert); revert = null; } if (wss.autoWeather) wss.autoWeather(); return 'weather: back to the forecast'; }
+      if (!WEATHER_KINDS.includes(kind)) return `weather: ${WEATHER_KINDS.join(' | ')} | auto`;
       let intensity = 1, target = args[1];
       if (args[1] !== undefined && Number.isFinite(Number(args[1]))) { intensity = Math.max(0, Math.min(1, Number(args[1]))); target = args[2]; }
       if (target && kind === 'tornado' && !findPlayer(target)) return `no player "${target}"`;

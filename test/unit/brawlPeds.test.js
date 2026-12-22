@@ -27,6 +27,24 @@ test('A knockdown puts them on the ground, and they get back up', () => {
     assert.ok(ped.state === 'fighting' || ped.state === 'fleeing', `up again (${ped.state})`);
 });
 
+test('A hook knocks them along the fist\'s path, tipping their body that way', () => {
+    const { sys, ped, ctx } = setup();
+    if (!ped.ai) sys._initAI(ped);
+    ped.ai.fighter = true;   // (they square up rather than run: the move is the hook's alone)
+    ped.hp = 1000;
+    const z0 = ped.mesh.position.z, x0 = ped.mesh.position.x;
+    // you stand at +x, so a hook going +z knocks them sideways
+    sys.punchPed(ped, { dirX: 0, dirZ: 1, damage: 5, knock: 0, move: 'hook', power: 1, side: 1, x: 0, y: 1.6, z: 0 });
+    run(sys, ctx, 0.12);
+    const rig = ped.mesh.userData.rig;
+    assert.ok(Math.abs(rig.torso.rotation.z) + Math.abs(rig.torso.rotation.x) > 0.2, 'upper body thrown with it');
+    run(sys, ctx, 0.5);
+    assert.ok(ped.mesh.position.z - z0 > 0.8, `knocked along it (${(ped.mesh.position.z - z0).toFixed(2)} m)`);
+    assert.ok(Math.abs(ped.mesh.position.x - x0) < 0.4, 'not towards or away from you much');
+    run(sys, ctx, 1);
+    assert.equal(ped.ai.knock, null, 'back on their feet');
+});
+
 test('Hits on someone on the ground keep them down; enough of them kill them where they lie', () => {
     const { sys, ped, ctx } = setup();
     sys.knockDown(ped, 1, 0, 1.0);

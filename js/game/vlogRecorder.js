@@ -13,6 +13,7 @@
  */
 
 import { maleVoiceUrl, MALE_VOICE } from './phoneCall.js';
+import { KOKORO, roleVoice, ttsUrl } from './tts.js';
 import { releaseAudio, releaseOnEnd } from './soundFx.js';
 
 const PICK_TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
@@ -222,7 +223,7 @@ export class VlogVoice {
         this.fake = 0;
     }
 
-    say(text) {
+    say(text, noKokoro = false) {
         const tf = this.o.transform && this.o.transform();
         const line = String(tf ? tf(text) : text).replace(/\s+/g, ' ').trim().slice(0, 200);
         if (!line) return false;
@@ -231,15 +232,17 @@ export class VlogVoice {
         const ctx = this.o.ctx && this.o.ctx();
         if (!this.serverOk || !ctx || typeof Audio === 'undefined') return this._fallback(text);
         const zh = this.o.lang && this.o.lang();
-        // Kaj: a man's voice (server.js /api/vlog-voice: the system's male voice), else Google's lowered; in Chinese Mode the
-        // Taiwanese one lowered
-        const male = !zh && MALE_VOICE.ok;
-        const a = new Audio(male ? maleVoiceUrl(line, 'kaj', 1)
+        // Kaj: his Kokoro voice (tts.js, server.js /api/tts); else a man's voice (server.js /api/vlog-voice: the system's
+        // male voice), else Google's; in Chinese Mode the Taiwanese one
+        const K = !zh && KOKORO.ok && !noKokoro ? roleVoice('kaj', 1, false) : null;
+        const male = !K && !zh && MALE_VOICE.ok;
+        const a = new Audio(K ? ttsUrl(line, K, true) : male ? maleVoiceUrl(line, 'kaj', 1)
             : `/api/npc-voice?text=${encodeURIComponent(line)}&lang=${encodeURIComponent(zh ? 'zh-TW' : 'en')}`);
         a.crossOrigin = 'anonymous';
         a.preservesPitch = false;
-        a.playbackRate = male ? 1.0 : 1.04;       // (never slowed down)
-        if (male) {
+        a.playbackRate = K ? K.detune : male ? 1.0 : 1.04;       // (never slowed down)
+        if (K) a.addEventListener('error', () => { if (this.audio === a) { this.audio = null; this.say(text, true); } }, { once: true });
+        else if (male) {
             // (no male voice on this server: Google's from now on, this line again)
             a.addEventListener('error', () => { if (this.audio === a) { MALE_VOICE.ok = false; this.audio = null; this.say(text); } }, { once: true });
         }

@@ -39,6 +39,8 @@ export const TAP_PATTERNS = [
     { per: 1, steps: [[['L', 1], ['R', 1]], [], [['L', 1], ['R', 1]], [['R', 0]]] }                           // both middles on 1 and 3
 ];
 /** The rim grip with each finger (lifts[0..3], the thumb lifts[4]) up off the rim by its own amount, all of them by `open`. */
+const BIRD_TILT = 1.25;
+
 function rimPose(lifts, open) {
     const R0 = RIM_POSE, R1 = HAND_POSES.relaxed, m = (a, c, k) => a + (c - a) * k;
     const ks = lifts.map((l) => Math.max(open, l * 0.9));
@@ -300,6 +302,35 @@ function beam(parent, mat, a, b, w, d = w) {
 // Instrument cluster and infotainment screen
 // ================================================================================================
 
+/** A bullet hole in a screen's glass: a dark hole, a ring of crazing and long cracks running off it. */
+function drawBulletCracks(g, w, h, seed) {
+    let s = seed;
+    const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const cx = w * (0.3 + r() * 0.4), cy = h * (0.3 + r() * 0.4), R = Math.min(w, h);
+    g.strokeStyle = 'rgba(220,230,240,0.75)';
+    g.lineWidth = 1.2;
+    for (let i = 0; i < 14; i++) {
+        let a = r() * Math.PI * 2, x = cx, y = cy;
+        g.beginPath();
+        g.moveTo(x, y);
+        const n = 3 + (r() * 4) | 0;
+        for (let k = 0; k < n; k++) {
+            a += (r() - 0.5) * 0.7;
+            const L = R * (0.06 + r() * 0.18);
+            x += Math.cos(a) * L; y += Math.sin(a) * L;
+            g.lineTo(x, y);
+        }
+        g.stroke();
+    }
+    for (const rad of [R * 0.05, R * 0.09]) {
+        g.beginPath();
+        for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI * 2; const q = rad * (0.8 + r() * 0.4); i ? g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q) : g.moveTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); }
+        g.stroke();
+    }
+    g.fillStyle = '#000';
+    g.beginPath(); g.arc(cx, cy, R * 0.022, 0, Math.PI * 2); g.fill();
+}
+
 /** Dial faces (speedometer left, tachometer right) with a gear indicator between them. */
 class Cluster {
     constructor(theme, engine, modelName) {
@@ -378,12 +409,20 @@ class Cluster {
         return c;
     }
 
-    draw(gear, beltLamp = false) {
-        const key = gear + (beltLamp ? '+belt' : '');
+    draw(gear, beltLamp = false, broken = false) {
+        const key = broken ? 'broken' : gear + (beltLamp ? '+belt' : '');
         if (key === this.lastKey) return;
         this.lastKey = key;
         const g = this.ctx;
         g.drawImage(this.bg, 0, 0);
+        if (broken) {
+            // shot (game.html shootDash): dead, dark, a bullet hole in the glass
+            g.fillStyle = 'rgba(0,0,0,0.72)';
+            g.fillRect(0, 0, 512, 200);
+            drawBulletCracks(g, 512, 200, 7);
+            this.texture.needsUpdate = true;
+            return;
+        }
         if (beltLamp) {
             // Seatbelt warning lamp: a seated person with the belt across them
             g.strokeStyle = g.fillStyle = '#ff3b30';
@@ -431,7 +470,17 @@ class InfoScreen {
         this.draw('', false, -1, -1);
     }
 
-    draw(title, playing, hover = -1, pressed = -1) {
+    draw(title, playing, hover = -1, pressed = -1, broken = false) {
+        if (broken) {
+            if (this.lastKey === 'broken') return;
+            this.lastKey = 'broken';
+            const g = this.ctx;
+            g.fillStyle = '#050506';
+            g.fillRect(0, 0, 256, 160);
+            drawBulletCracks(g, 256, 160, 3);
+            this.texture.needsUpdate = true;
+            return;
+        }
         const now = new Date();
         const clock = `${((now.getHours() + 11) % 12) + 1}:${String(now.getMinutes()).padStart(2, '0')}`;
         const key = `${title}|${playing}|${clock}|${hover}|${pressed}|${playing ? now.getSeconds() : 0}`;
@@ -794,6 +843,8 @@ export class CarInterior {
             const pointer = buildArm({ side, forearm: false });
             pointer.setPose(HAND_POSES.point);
             pointer.root.position.z = 0.097;
+            point.userData.arm = pointer;
+            point.userData.pose = 'point';
             point.add(pointer.root);
             point.userData.wrist = new THREE.Vector3(0, 0, 0.097 + 0.065);
             point.visible = false;
@@ -1195,6 +1246,8 @@ export class CarInterior {
         // holds the gun (Kaj is left-handed)
         const reachTarget = info.reach ? 1 : 0;
         this._reach = (this._reach || 0) + (reachTarget - (this._reach || 0)) * Math.min(1, dt * 12);
+        // flipping someone off (info.flip, at info.flipPoint): the right hand up at them, middle finger out
+        this._flip = (this._flip || 0) + ((info.flip ? 1 : 0) - (this._flip || 0)) * Math.min(1, dt * (info.flip ? 11 : 7));
         const honkTarget = info.honk ? 1 : 0;
         this._honk = (this._honk || 0) + (honkTarget - (this._honk || 0)) * Math.min(1, dt * (honkTarget ? 16 : 9));
         // a radio hotkey: the right hand goes to that button on the screen and presses it (pressButton)
@@ -1223,7 +1276,7 @@ export class CarInterior {
         this.glanceYaw = (this.glanceYaw || 0) + (gy - (this.glanceYaw || 0)) * gk;
         this.glancePitch = (this.glancePitch || 0) + (gp - (this.glancePitch || 0)) * gk;
         const leftFree = !info.leftHandOff;
-        const rightFree = !info.rightHandOff && this._reach <= 0.02 && this._honk <= 0.02 && !press && !ign && hbHand <= 0.01;
+        const rightFree = !info.rightHandOff && this._reach <= 0.02 && this._flip <= 0.02 && this._honk <= 0.02 && !press && !ign && hbHand <= 0.01;
         // Hands on the rim: holding, hand over hand, sliding (steeringHands.js); a moving hand comes off the rim
         // towards the driver, and further when it crosses over the other arm
         // calm driving (no hard braking or speeding up, no handbrake) lets the hands relax: low on the wheel, then
@@ -1251,13 +1304,15 @@ export class CarInterior {
         // (the needles sweep the dials and back as the key goes to ON, like a real cluster's self-test)
         const selfTest = this._selfTest > 0 ? Math.sin(Math.PI * Math.min(1, 1 - this._selfTest / 0.9)) : 0;
         if (this._selfTest > 0) this._selfTest -= dt;
-        this.speedNeedle.rotation.z = -Math.PI * 1.25 - Math.max(selfTest, Math.min(1, mph / this.clusterTex.maxMph)) * sweep;
+        const dash = v.dashBroken || null;   // (shot: game.html shootDash) the needles drop and stay there
+        const clusterDead = !!(dash && dash.cluster) || !!(v.mech && v.mech.parts.battery && v.mech.parts.battery.cond <= 0);
+        this.speedNeedle.rotation.z = -Math.PI * 1.25 - (clusterDead ? 0 : Math.max(selfTest, Math.min(1, mph / this.clusterTex.maxMph))) * sweep;
         const running = v.engineOn !== false;
         let rpm = Number.isFinite(v.rpm) ? v.rpm : (running ? 800 : 0);
         if (!running) rpm = 0;
         this._rpm = this._rpm === undefined ? rpm : this._rpm + (rpm - this._rpm) * Math.min(1, dt * 12);
-        this.tachNeedle.rotation.z = -Math.PI * 1.25 - Math.max(selfTest, Math.min(1.02, this._rpm / this.clusterTex.maxRpm)) * sweep;
-        this.clusterTex.draw(v.gearLabel || (running ? 'D' : 'P'), running && !!v.beltWarning);
+        this.tachNeedle.rotation.z = -Math.PI * 1.25 - (clusterDead ? 0 : Math.max(selfTest, Math.min(1.02, this._rpm / this.clusterTex.maxRpm))) * sweep;
+        this.clusterTex.draw(v.gearLabel || (running ? 'D' : 'P'), running && !!v.beltWarning, !!(dash && dash.cluster));
         if (this.taxiMeter && running) this.taxiMeter.add(Math.abs(v.speed || 0) * dt);
 
         // Screen (redraws only when something on it changes)
@@ -1265,7 +1320,7 @@ export class CarInterior {
             this._pressTimer -= dt;
             if (this._pressTimer <= 0) this.pressedButton = -1;
         }
-        this.screen.draw(info.radioTitle || '', !!info.radioPlaying, this.hoverButton, this.pressedButton);
+        this.screen.draw(info.radioTitle || '', !!info.radioPlaying, this.hoverButton, this.pressedButton, !!(dash && dash.screen));
 
         // Arms. Kaj is left-handed: the left hand leaves the wheel to hold the gun, the right hand
         // stays on the wheel unless it reaches out to press something
@@ -1277,9 +1332,10 @@ export class CarInterior {
         this.armR.fore.visible = true;
 
         if (press && press.amount >= this._reach) this._placeReach(this.armR, press.point, press.amount);
+        else if (this._flip > 0.01 && info.flipPoint && !(this._reach > this._flip)) this._placeReach(this.armR, info.flipPoint, this._flip, true);
         else if (this._reach > 0.01 && info.reachPoint) this._placeReach(this.armR, info.reachPoint, this._reach);
         else this.armR.point.visible = false;
-        if (this._reach <= 0.01 && !press) this.armR.hand.visible = true;
+        if (this._reach <= 0.01 && this._flip <= 0.01 && !press) this.armR.hand.visible = true;
         // Fingers: open as a hand comes off the rim; now and then tapping along to the radio's beat
         const tap = this._stepTapping(dt, info, !!press);
         for (const [arm, grip, lifts] of [[this.armL, this.gripL, tap.L], [this.armR, this.gripR, tap.R]]) {
@@ -1586,8 +1642,10 @@ export class CarInterior {
         this._pressTimer = 0.25;
     }
 
-    /** Right hand leaves the wheel and points at (world) `point`, limited by arm length. */
-    _placeReach(arm, point, amount) {
+    /** Right hand leaves the wheel and points at (world) `point`, limited by arm length; `bird`: flipping it off instead. */
+    _placeReach(arm, point, amount, bird = false) {
+        const P = arm.point.userData, want = bird ? 'bird' : 'point';
+        if (P.arm && P.pose !== want) { P.arm.setPose(HAND_POSES[want]); P.pose = want; }
         const R = this.root;
         const E = this.eye;
         _v1.copy(point);
@@ -1605,6 +1663,7 @@ export class CarInterior {
         _v2.set(hx + dx, hy + dy, hz + dz).applyMatrix4(R.matrixWorld);
         arm.point.lookAt(_v2);
         arm.point.rotateY(Math.PI); // finger along -Z of the fist faces the target
+        if (bird) arm.point.rotateX(BIRD_TILT * amount);   // (the finger up, the back of the hand to them)
         arm.point.visible = true;
         arm.hand.visible = false;
         this._solveArm(arm, arm.point);

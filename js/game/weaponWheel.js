@@ -27,6 +27,7 @@ export const WHEEL_SEGMENTS = Object.freeze([
     { label: 'Heavy', match: (d) => d.category === 'Heavy' },
     { label: 'Tools', match: (d) => d.kind === 'tool' },
     { label: 'Drugs', match: (d) => d.kind === 'drug' },
+    { label: 'Things', match: (d) => d.kind === 'thing' },   // (picked up: looseThings.js)
     { label: 'Psychic', match: (d) => d.kind === 'psychic' }
 ]);
 

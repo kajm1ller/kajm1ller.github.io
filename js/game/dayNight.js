@@ -17,15 +17,15 @@ export const DAY_LENGTH_SECONDS = 24 * 60;
 
 // Palettes keyed by sun elevation: full night, sun on the horizon, full day
 const PALETTE = {
-    zenith:  [0x071024, 0x2b3f78, 0x3d7fd2],
-    horizon: [0x18233e, 0xef8a50, 0xcfe3f4],
-    haze:    [0x1c2741, 0xffb27a, 0xe9f1f8],
+    zenith:  [0x060d20, 0x2a3a78, 0x3a7bd0],
+    horizon: [0x16203b, 0xf08048, 0xcfe3f4],
+    haze:    [0x1a243e, 0xffa868, 0xe9f1f8],
     ground:  [0x07090d, 0x3a3434, 0x7c8d72],
-    fog:     [0x121b30, 0x8f7f8c, 0xc6dbed],
+    fog:     [0x121b30, 0xb48a80, 0xc6dbed],
     hemiSky: [0x2a3c66, 0xd09a80, 0xa9cdf2],
     hemiGnd: [0x0e120e, 0x4a4234, 0x6b7d4e],
-    cloudLit:   [0x2a3346, 0xffc59a, 0xffffff],
-    cloudShade: [0x111722, 0x6c5a6e, 0xb7c6d8]
+    cloudLit:   [0x4a4f63, 0xffb98a, 0xffffff],   // (night: the town's glow on them from below)
+    cloudShade: [0x22242e, 0x5e4a66, 0xa8b6c8]
 };
 
 const SUN_DAY = new THREE.Color(0xfff0dc);
@@ -162,6 +162,8 @@ export class DayNightCycle {
         u.uStars.value = 1 - smoothstep(-0.14, 0.04, sunY);
         u.uMoon.value = smoothstep(-0.05, 0.05, this.moonDirection.y) * (0.35 + 0.65 * (1 - this.daylight));
         u.uTime.value = (performance.now() - this._startMs) / 1000;
+        // the sunset colours: as the sun nears the horizon, fading out once it's well down
+        if (u.uGolden) u.uGolden.value = golden * smoothstep(-0.17, -0.02, sunY);
 
         // ---- Fog & background ----
         paletteColor(this._fogColor, PALETTE.fog, k);
@@ -200,6 +202,17 @@ export class DayNightCycle {
             cu.uSunDir.value.copy(this.lightDirection);
             paletteColor(cu.uLitColor.value, PALETTE.cloudLit, k);
             paletteColor(cu.uShadeColor.value, PALETTE.cloudShade, k);
+        }
+        if (this.skyClouds) {
+            // the sky's clouds (environment.js createSkyClouds): lit by whichever of sun / moon is up, the sunset's
+            // colours on them, the horizon's colour where they thin
+            const su = this.skyClouds.uniforms;
+            su.uSunDir.value.copy(sunY > -0.02 ? this.sunDirection : this.moonDirection);
+            paletteColor(su.uLit.value, PALETTE.cloudLit, k);
+            paletteColor(su.uShade.value, PALETTE.cloudShade, k);
+            // low sun: the clouds' undersides go fiery
+            if (golden > 0.01) su.uLit.value.lerp(_a.setRGB(1.0, 0.52, 0.3), golden * 0.55 * smoothstep(-0.12, 0.02, sunY));
+            su.uSky.value.copy(u.uHorizonColor.value).lerp(u.uZenithColor.value, 0.35);
         }
 
         // ---- Sky reflections: re-render the PMREM map once the sky has visibly changed ----

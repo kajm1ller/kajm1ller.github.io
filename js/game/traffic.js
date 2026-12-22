@@ -955,7 +955,9 @@ export class TrafficManager {
             return;
         }
         const len = this.agents.length;
-        if (!dt || dt <= 0 || len === 0) return;
+        if (!dt || dt <= 0) return;
+        // (none of the town's own out in Ohio: the fleet still draws the highways' / roads' cars)
+        if (len === 0) { if (this.instancedFleet) this.instancedFleet.update(this.vehicles, dt); return; }
         this.net.update(dt);
 
         // Who is on which piece of road this frame

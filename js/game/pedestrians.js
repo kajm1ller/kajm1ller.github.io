@@ -76,7 +76,7 @@ export function brawlRecord(ped) {
 /** The numbers of a hit worth sending over the network. */
 export function pickHit(hit) {
     const out = {};
-    for (const k of ['x', 'y', 'z', 'dirX', 'dirY', 'dirZ', 'damage', 'side', 'knock']) if (Number.isFinite(hit[k])) out[k] = Math.round(hit[k] * 100) / 100;
+    for (const k of ['x', 'y', 'z', 'dirX', 'dirY', 'dirZ', 'damage', 'side', 'knock', 'power']) if (Number.isFinite(hit[k])) out[k] = Math.round(hit[k] * 100) / 100;
     if (hit.explosive) out.explosive = true;
     if (typeof hit.move === 'string' && /^[a-z]{1,10}$/.test(hit.move)) out.move = hit.move;
     return out;
@@ -1253,7 +1253,7 @@ export class PedestrianSystem {
             // Rocked back by a punch
             if (ai.shoveT > 0 && ped.state !== 'held' && ped.state !== 'downed') {
                 ai.shoveT -= dt;
-                const k = Math.max(0, ai.shoveT / 0.25);
+                const k = Math.max(0, ai.shoveT / (ai.shoveDur || 0.25));
                 ped.mesh.position.x += ai.shoveX * k * dt;
                 ped.mesh.position.z += ai.shoveZ * k * dt;
             }
@@ -1265,6 +1265,7 @@ export class PedestrianSystem {
                 case 'waiting_to_cross': this._updateWaiting(ped, dt); break;
                 case 'idle': this._updateIdle(ped, dt); break;
                 case 'fighting': this._updateFighting(ped, dt, ctx); break;
+                case 'confront': this._updateConfront(ped, dt, ctx); break;
                 case 'downed': this._updateDowned(ped, dt); break;
                 case 'held': this._updateHeld(ped, dt); break;
                 case 'activity': this.scenes.updatePed(ped, dt, ctx); break;
@@ -2591,9 +2592,22 @@ export class PedestrianSystem {
             ai.pose = 'talk';
             ai.speaking = true;
             ai.look = 0;
+            // In your face (game.html STREET TALK): they walk right up to you and stand there
+            const d = Math.hypot(pp.x - p.x, pp.z - p.z);
+            if (ai.inFace && d > 0.8) {
+                const step = Math.min(d - 0.75, 2.2 * dt);
+                p.x += ((pp.x - p.x) / d) * step;
+                p.z += ((pp.z - p.z) / d) * step;
+                p.y = ped.floorY || this.groundAt(p.x, p.z);
+                ai.moveSpeed = 2.2;
+                ai.pose = 'walk';
+            }
         }
-        if (ped.talkTimer <= 0 || Math.hypot(pp.x - p.x, pp.z - p.z) > 6.0) {
+        // (ai.talkRange: someone talked to from further off, from a car say: game.html STREET TALK)
+        if (ped.talkTimer <= 0 || Math.hypot(pp.x - p.x, pp.z - p.z) > (ai.talkRange || 6.0)) {
             ai.speaking = false;
+            ai.inFace = false;
+            ai.talkRange = 0;
             ai.look = 0;
             const resume = ai.resumeState;
             if (resume === 'sitting' && ai.seat >= 0) ped.state = 'sitting';
@@ -2904,24 +2918,46 @@ export class PedestrianSystem {
             if (this.net) this.net.cmd('punch', { id: ped.net.id, hit: pickHit(hit) });
             ai.flinch = 1;
             ai.flinchMove = hit.move || 'cross';
+            ai.flinchPower = hit.power || 0;
             ai.flinchSide = hit.side || (Math.random() < 0.5 ? 1 : -1);
+            this._knockLean(ped, hit, ped.state === 'downed');
             return { knockedOut: false };
         }
         ped.hp -= hit.damage;
         const p = ped.mesh.position;
         const grounded = ped.state === 'downed' || (ped.state === 'held' && ai.held && ai.held.lying);
         const pinned = ped.state === 'held' && ai.held && (ai.held.mode === 'pin' || ai.held.mode === 'mount');
-        if (hit.move) this.bruiseFace(ped, pinned ? 1 : 0.5);
-        // Stagger back along the punch over a moment (not when lying down, or held against a wall)
-        const power = { jab: 0.6, cross: 1, hook: 1.1, uppercut: 1.2, stomp: 0, haymaker: 1.6 }[hit.move] ?? 1;
+        if (hit.move && hit.move !== 'shove') this.bruiseFace(ped, (pinned ? 1 : 0.5) * (hit.move === 'slap' ? 0.5 + 0.5 * (hit.power || 0) : 1));
+        // Stagger back along the blow over a moment (not when lying down, or held against a wall). A shove sends
+        // them back a metre or two, further with your weight behind it
         if (!grounded && ped.state !== 'held') {
-            ai.shoveX = hit.dirX * 1.8 * power;
-            ai.shoveZ = hit.dirZ * 1.8 * power;
-            ai.shoveT = 0.25;
+            if (hit.move === 'shove') {
+                const v = 6 + 5 * (hit.power || 0);      // (they travel v * dur / 2)
+                ai.shoveX = hit.dirX * v;
+                ai.shoveZ = hit.dirZ * v;
+                ai.shoveT = ai.shoveDur = 0.42;
+                ai.stagger = 0.55 + 0.35 * (hit.power || 0);   // a beat to get their feet back under them
+            } else if (hit.move === 'slap' || hit.move === 'hook') {
+                // Slapped or hooked: knocked along the hand's path (game.html sends that as dir), half a metre to well
+                // over a metre with weight behind it, stumbling to catch themselves
+                const pw = hit.power || 0;
+                const v = 3.2 + 5 * pw;
+                ai.shoveX = hit.dirX * v;
+                ai.shoveZ = hit.dirZ * v;
+                ai.shoveT = ai.shoveDur = 0.34 + 0.12 * pw;
+                ai.stagger = Math.max(ai.stagger || 0, 0.4 + 0.45 * pw);
+            } else {
+                const power = ({ jab: 0.6, cross: 1, uppercut: 1.2, stomp: 0 }[hit.move] ?? 1) * (1 + (hit.power || 0));
+                ai.shoveX = hit.dirX * 1.8 * power;
+                ai.shoveZ = hit.dirZ * 1.8 * power;
+                ai.shoveT = ai.shoveDur = 0.25;
+            }
         }
+        ai.flinchPower = hit.power || 0;
         ai.flinchMove = hit.move || 'cross';
         ai.flinch = 1;
         ai.flinchSide = hit.side || (Math.random() < 0.5 ? 1 : -1);
+        this._knockLean(ped, hit, grounded);
         ai.punching = 0; // a hit interrupts their own swing
         if (ai.held) ai.held.escape = Math.max(0, ai.held.escape - 0.35); // a beating saps the will to wriggle free
         if (ped.hp <= 0) {
@@ -2964,6 +3000,115 @@ export class PedestrianSystem {
         return { knockedOut: false };
     }
 
+    // --------------------------------------------------------------------------------------------
+    // Their things (looseThings.js)
+    // --------------------------------------------------------------------------------------------
+    /** Takes what's in their hand ('R' / 'L'): returns the part it was (PROP_PARTS), or null. A phone doesn't come back. */
+    takeHandProp(ped, slot) {
+        const rig = ped && ped.mesh && ped.mesh.userData.rig;
+        const b = rig && rig.props[slot];
+        if (!b) return null;
+        const ai = ped.ai || {};
+        if (ai.react && ai.react.phone && slot === 'R') { ai.react.phone = false; this._endReact(ped); }
+        this.setProp(ped, slot, null);
+        if (b.part === 'phone') { ai.phone = false; ai.noPhone = true; ai.phoneProp = false; }
+        return b.part;
+    }
+
+    /**
+     * Someone you've taken something from: up out of their seat and after you (walking, running if you get away) to arm's
+     * length, facing you, for `secs` (looseThings.js does the talking). `onEnd(ped, why)`: 'time', 'far' (you got away),
+     * 'off' (you're in a car, or gone). Only people on the street: those indoors and in bars are run by their own code.
+     * @returns {boolean} whether they came after you
+     */
+    confront(ped, secs = 15, onEnd = null) {
+        if (!ped || ped.isDead || !ped.mesh || ped.net || ped.barCtl || ped.intPerson || ped.isPoliceOfficer || ped.isClerk) return false;
+        if (!ped.ai) this._initAI(ped);
+        const st = ped.state, ai = ped.ai;
+        if (st === 'ragdoll' || st === 'dying' || st === 'dead' || st === 'carjacked' || st === 'held' || st === 'downed' || st === 'fighting') return false;
+        if (st === 'confront' && ai.confront) { ai.confront.t = Math.max(ai.confront.t, secs); if (onEnd) ai.confront.onEnd = onEnd; return true; }
+        if (ai.react) this._endReact(ped);
+        this._releaseActivity(ped);
+        ai.direct = null;
+        ai.path = null;
+        ped.state = 'confront';
+        ai.confront = { t: secs, onEnd };
+        return true;
+    }
+
+    /** Lets them go back to their day (or `then`: 'fight' squares up to you, 'flee' runs off). */
+    endConfront(ped, then = 'walk') {
+        if (!ped || !ped.ai) return;
+        ped.ai.confront = null;
+        if (ped.state !== 'confront') return;
+        if (then === 'fight') { this.fightPlayer(ped); return; }
+        if (then === 'flee') {
+            ped.state = 'fleeing';
+            ped.fleeTimer = 160;
+            ped.speed = 0.15;
+            return;
+        }
+        ped.state = 'walking';
+        ped.ai.goal = null;
+        ped.ai.pose = 'walk';
+    }
+
+    /** Squares up to you (as if you'd hit them). */
+    fightPlayer(ped) {
+        if (!ped || ped.isDead || !ped.mesh || ped.net || ped.barCtl || ped.isPoliceOfficer) return false;
+        if (!ped.ai) this._initAI(ped);
+        const ai = ped.ai, st = ped.state;
+        if (st === 'ragdoll' || st === 'dying' || st === 'dead' || st === 'carjacked' || st === 'held' || st === 'downed') return false;
+        if (ai.react) this._endReact(ped);
+        this._releaseActivity(ped);
+        ai.confront = null;
+        ai.fighter = true;
+        ped.state = 'fighting';
+        ai.fightTime = 0;
+        ai.punchCd = 0.5 + Math.random() * 0.4;
+        return true;
+    }
+
+    _updateConfront(ped, dt, ctx) {
+        const ai = ped.ai, C = ai.confront, pp = ctx.playerPos;
+        if (!C) { this.endConfront(ped); return; }
+        C.t -= dt;
+        const p = ped.mesh.position;
+        const dx = pp ? pp.x - p.x : 0, dz = pp ? pp.z - p.z : 0, d = Math.hypot(dx, dz);
+        const why = !pp || !ctx.playerOnFoot ? 'off' : d > 28 ? 'far' : C.t <= 0 ? 'time' : null;
+        if (why) {
+            this.endConfront(ped);
+            if (C.onEnd) C.onEnd(ped, why);
+            return;
+        }
+        this._turnTowards(ped, Math.atan2(dx, dz), dt, 8);
+        ai.look = 0;
+        if (d > 1.6) {
+            // after you: a brisk walk, a run once you're getting away
+            const run = d > 5, v = run ? 3.8 : 1.6, step = Math.min(d - 1.35, v * dt);
+            p.x += (dx / d) * step;
+            p.z += (dz / d) * step;
+            ai.moveSpeed = v;
+            ai.pose = run ? 'run' : 'walk';
+        } else {
+            ai.moveSpeed = 0;
+            ai.pose = 'stand';
+        }
+    }
+
+    /**
+     * A slap's or a hook's whole-body reaction (posed in the flinch code): they tip the way the hand went, the upper body
+     * thrown after it and a foot stepping out to catch them. Lasts longer than the head's whip.
+     */
+    _knockLean(ped, hit, grounded) {
+        const ai = ped.ai;
+        if (grounded || (hit.move !== 'slap' && hit.move !== 'hook')) return;
+        const l = Math.hypot(hit.dirX || 0, hit.dirZ || 0);
+        if (l < 1e-6) return;
+        const pw = hit.power || 0;
+        ai.knock = { t: 0, dur: 0.75 + 0.35 * pw, x: hit.dirX / l, z: hit.dirZ / l, amt: 0.6 + 0.6 * pw };
+    }
+
     _updateFighting(ped, dt, ctx) {
         const ai = ped.ai;
         const pp = ctx.playerPos;
@@ -2985,7 +3130,12 @@ export class PedestrianSystem {
         this._turnTowards(ped, Math.atan2(dx, dz), dt, 10);
         ai.look = 0;
         if (ai.armed) { this._fightArmed(ped, dt, ctx, dx, dz, dist); return; }
-        if (dist > 1.05 && ai.punching <= 0) {
+        if (ai.stagger > 0) {
+            // Shoved: catching their balance before they come back at you
+            ai.stagger -= dt;
+            ai.moveSpeed = 0;
+            ai.pose = 'fight';
+        } else if (dist > 1.05 && ai.punching <= 0) {
             // Close the distance, guard up
             const step = Math.min(dist - 1.0, 2.6 * dt);
             p.x += (dx / dist) * step;
@@ -3000,7 +3150,7 @@ export class PedestrianSystem {
 
         // Throw punches: wind up, strike, recover
         ai.punchCd -= dt;
-        if (ai.punching <= 0 && ai.punchCd <= 0 && dist < 1.6 && ai.flinch < 0.3) {
+        if (ai.punching <= 0 && ai.punchCd <= 0 && dist < 1.6 && ai.flinch < 0.3 && !(ai.stagger > 0)) {
             ai.punching = 0.0001;
             ai.punchArm = -ai.punchArm;
             ai.hitThisSwing = false;
@@ -4080,6 +4230,16 @@ export class PedestrianSystem {
             ai.xfKey = xfKey;
         }
 
+        // Looking at their phone: it's in their hand (where you can take it from, looseThings.js)
+        if (!ped.net) {
+            const pr = rig.props.R;
+            if (ai.phone && !ai.noPhone && !pr && !ai.react) { this.setProp(ped, 'R', 'phone', 0x111111); ai.phoneProp = true; }
+            else if (ai.phoneProp && (!ai.phone || ai.noPhone || ai.react)) {
+                if (pr && pr.part === 'phone' && !(ai.react && ai.react.phone)) this.setProp(ped, 'R', null);
+                ai.phoneProp = false;
+            }
+        }
+
         // Neutral
         rig.body.position.set(0, 0, 0);
         rig.body.rotation.set(0, 0, 0);
@@ -4263,8 +4423,9 @@ export class PedestrianSystem {
 
         if (ai.emote) headPitch += this._applyEmote(ped, rig, t, dt, pose);
 
-        // Getting punched: the reaction depends on the blow. Hooks whip the head round, uppercuts snap
-        // it back, jabs just jolt it; the heavy ones buckle the knees and throw the arms out
+        // Getting hit: the reaction depends on the blow. A slap whips the head round (further with weight behind
+        // it), a shove throws them back from the chest; hooks whip it too (the way the fist went), uppercuts snap it
+        // back, jabs just jolt it; the heavy ones buckle the knees and throw the arms out
         let whip = ai.emoteYaw || 0;
         ai.emoteYaw = 0;
         if (ai.flinch > 0) {
@@ -4272,10 +4433,32 @@ export class PedestrianSystem {
             // fast out, slow back
             const u = 1 - ai.flinch;
             const f = u < 0.2 ? u / 0.2 : Math.pow(1 - (u - 0.2) / 0.8, 1.6);
-            const sd = ai.flinchSide || 1;
+            let sd = ai.flinchSide || 1;
             const mv = ai.flinchMove || 'cross';
-            if (mv === 'hook') {
-                whip = sd * 0.85 * f;
+            const pw = ai.flinchPower || 0;
+            if (mv === 'slap') {
+                // slapped: the head snaps round with the hand, the shoulders after it (the lean and the stumble
+                // are ai.knock's, below). With the blow's direction known the face turns the way the hand went.
+                if (ai.knock) sd = (ai.knock.x * Math.cos(ai.yaw) - ai.knock.z * Math.sin(ai.yaw)) >= 0 ? 1 : -1;
+                whip = sd * (0.85 + 0.55 * pw) * f;
+                headPitch += (0.05 - 0.15 * pw) * f;
+                rig.torso.rotation.y += sd * (0.2 + 0.25 * pw) * f;
+                if (!ai.knock) {
+                    rig.torso.rotation.z += sd * 0.1 * pw * f;
+                    rig.body.rotation.z += sd * 0.05 * pw * f;
+                }
+            } else if (mv === 'shove') {
+                // shoved: thrown back from the chest, arms flung forward, catching their balance
+                headPitch += 0.35 * f;
+                rig.torso.rotation.x -= (0.35 + 0.2 * pw) * f;
+                rig.shoulderL.rotation.x -= 0.9 * f;
+                rig.shoulderR.rotation.x -= 0.9 * f;
+                rig.shoulderL.rotation.z -= 0.4 * f;
+                rig.shoulderR.rotation.z += 0.4 * f;
+            } else if (mv === 'hook') {
+                // (the face turns the way the fist went, when that's known: ai.knock, _knockLean)
+                if (ai.knock) sd = (ai.knock.x * Math.cos(ai.yaw) - ai.knock.z * Math.sin(ai.yaw)) >= 0 ? 1 : -1;
+                whip = sd * (0.85 + 0.4 * pw) * f;
                 rig.torso.rotation.y += sd * 0.35 * f;
                 rig.torso.rotation.z += sd * 0.25 * f;
                 rig.body.rotation.z += sd * 0.07 * f;
@@ -4284,13 +4467,6 @@ export class PedestrianSystem {
                 headPitch -= 1.0 * f;
                 rig.torso.rotation.x -= 0.45 * f;
                 rig.body.position.y += 0.04 * f;
-            } else if (mv === 'haymaker') {
-                // a haymaker: the head snaps round and back, the whole body reels
-                whip = sd * 1.0 * f;
-                headPitch -= 0.7 * f;
-                rig.torso.rotation.y += sd * 0.45 * f;
-                rig.torso.rotation.x -= 0.4 * f;
-                rig.body.rotation.z += sd * 0.12 * f;
             } else if (mv === 'jab') {
                 headPitch -= 0.38 * f;
                 rig.torso.rotation.x -= 0.12 * f;
@@ -4301,19 +4477,56 @@ export class PedestrianSystem {
                 rig.torso.rotation.z += sd * 0.12 * f;
                 whip = sd * 0.3 * f;
             }
-            if (mv !== 'jab' && ai.pose !== 'downed' && ai.pose !== 'held') {
-                rig.kneeL.rotation.x += 0.4 * f;
-                rig.kneeR.rotation.x += 0.3 * f;
-                rig.body.position.y -= 0.05 * f;
-                rig.shoulderL.rotation.z -= 0.5 * f;
-                rig.shoulderR.rotation.z += 0.5 * f;
+            const buckle = mv === 'slap' ? Math.max(0, pw - 0.5) * 2 : mv === 'shove' ? 0.6 : 1;
+            if (mv !== 'jab' && buckle > 0 && ai.pose !== 'downed' && ai.pose !== 'held') {
+                const fb = f * buckle;
+                rig.kneeL.rotation.x += 0.4 * fb;
+                rig.kneeR.rotation.x += 0.3 * fb;
+                rig.body.position.y -= 0.05 * fb;
+                rig.shoulderL.rotation.z -= 0.5 * fb;
+                rig.shoulderR.rotation.z += 0.5 * fb;
+            }
+        }
+        // Knocked by a slap or a hook (ai.knock, _knockLean): the whole body tips the way it went, the upper body thrown
+        // further, the head rolling with it, a foot stepping out to catch them and the arms flung out for
+        // balance; quick in, slower back as they right themselves
+        let headRoll = 0;
+        if (ai.knock) {
+            const K = ai.knock;
+            K.t += dt;
+            if (K.t >= K.dur || pose === 'downed' || pose === 'held') ai.knock = null;
+            else {
+                const u = K.t / K.dur;
+                const g = (u < 0.14 ? Math.sin((u / 0.14) * Math.PI / 2) : Math.pow(1 - (u - 0.14) / 0.86, 1.4)) * K.amt;
+                // the blow's direction in their own frame (+x their left, +z ahead of them)
+                const cy = Math.cos(ai.yaw), sy = Math.sin(ai.yaw);
+                const lx = K.x * cy - K.z * sy, lz = K.x * sy + K.z * cy;
+                rig.body.rotation.z -= lx * 0.16 * g;          // tipping over the feet
+                rig.body.rotation.x += lz * 0.12 * g;
+                rig.torso.rotation.z -= lx * 0.32 * g;         // the upper body thrown after the hand
+                rig.torso.rotation.x += lz * 0.22 * g;
+                headRoll = -lx * 0.25 * g;                     // the head lolling that way
+                // the foot on that side steps out (the other trails), knees giving a little
+                const out = Math.min(1, g * 1.2);
+                if (lx >= 0) { rig.legL.rotation.z += 0.32 * lx * out; rig.legR.rotation.z += 0.08 * lx * out; }
+                else { rig.legR.rotation.z += 0.32 * lx * out; rig.legL.rotation.z += 0.08 * lx * out; }
+                rig.legL.rotation.x -= lz * 0.3 * out;
+                rig.legR.rotation.x += lz * 0.1 * out;
+                rig.kneeL.rotation.x += 0.15 * out;
+                rig.kneeR.rotation.x += 0.15 * out;
+                rig.body.position.y -= 0.03 * out;
+                // arms out for balance, the far one flung up
+                rig.shoulderL.rotation.z += (0.35 + 0.5 * Math.max(0, -lx)) * g;
+                rig.shoulderR.rotation.z -= (0.35 + 0.5 * Math.max(0, lx)) * g;
+                rig.elbowL.rotation.x -= 0.3 * g;
+                rig.elbowR.rotation.x -= 0.3 * g;
             }
         }
 
         // Head turns smoothly towards whatever the ped is looking at
         const lookNow = rig.neck.rotation.y;
         const lookBase = lookNow - (ai.lastWhip || 0);
-        rig.neck.rotation.set(headPitch, lookBase + (ai.look - lookBase) * Math.min(1, dt * 5) + whip, 0);
+        rig.neck.rotation.set(headPitch, lookBase + (ai.look - lookBase) * Math.min(1, dt * 5) + whip, headRoll);
         ai.lastWhip = whip;
         if (ai.xf < 1) {
             ai.xf = Math.min(1, ai.xf + dt / XF_TIME);
@@ -4696,7 +4909,8 @@ export class PedestrianSystem {
      * The driver of `car` ({ position, yaw }) getting out of the driver's seat (`seat`: car space,
      * riders.js seatLocal) and running from `threat` (a live {x, z}): how 'pulled' (yanked out by
      * someone at the door) or 'hands' (held up at gunpoint: hands up, opens the door, climbs out,
-     * backs off, then runs). State 'carjacked' until they run; `ai.carOut.door` (0..1) is their door.
+     * backs off, then runs) or 'angry' (opens the door and climbs out to have it out with you: `ai.carOut.then(ped)`
+     * gets them once they're standing, instead of running). State 'carjacked' until then; `ai.carOut.door` (0..1) is their door.
      */
     driverOut(car, seat, style, seed, how, threat) {
         const ped = this._makePed(car.position.x, car.position.z, (car.yaw || 0) + Math.PI, style, seed);
@@ -4704,7 +4918,7 @@ export class PedestrianSystem {
         ped.isCarjackedDriver = true;
         ped.ai.lastState = 'carjacked';
         ped.ai.phone = false;
-        ped.ai.carOut = { car, seat, how, threat, t: 0, door: how === 'hands' ? 0 : 1 };
+        ped.ai.carOut = { car, seat, how, threat, t: 0, door: how === 'pulled' ? 1 : 0 };
         this._updateCarOut(ped, 0);
         return ped;
     }
@@ -4712,17 +4926,17 @@ export class PedestrianSystem {
     _updateCarOut(ped, dt) {
         const ai = ped.ai, C = ai.carOut, car = C.car, rig = ped.mesh.userData.rig;
         const t = (C.t += dt);
-        const hands = C.how === 'hands';
-        // seated until t0, out of the car by t1, standing there (hands up / stumbling) until t2
-        const [t0, t1, t2] = hands ? [1.0, 2.1, 3.7] : [0.4, 0.95, 1.5];
+        const hands = C.how === 'hands', angry = C.how === 'angry', calm = hands || angry;
+        // seated until t0, out of the car by t1, standing there (hands up / stumbling / squaring up) until t2
+        const [t0, t1, t2] = hands ? [1.0, 2.1, 3.7] : angry ? [0.5, 1.4, 1.8] : [0.4, 0.95, 1.5];
         const out = smooth01((t - t0) / (t1 - t0));
-        if (hands) C.door = smooth01((t - 0.55) / 0.4);
+        if (calm) C.door = angry ? smooth01((t - 0.15) / 0.35) : smooth01((t - 0.55) / 0.4);
         const p = ped.mesh.position;
         const yaw = car.yaw || 0, sin = Math.sin(yaw), cos = Math.cos(yaw);
         const side = C.seat.x > 0 ? 1 : -1;            // which side of the car their door is
         if (t < t1) {
             // Car space (x right, z back): out of the seat, past the open door (it swings forward)
-            const ox = side * (hands ? 1.3 : 1.55), oz = C.seat.z + (hands ? 0.45 : 1.1);
+            const ox = side * (calm ? 1.3 : 1.55), oz = C.seat.z + (calm ? 0.45 : 1.1);
             const lx = C.seat.x + (ox - C.seat.x) * out, lz = C.seat.z + (oz - C.seat.z) * out;
             p.x = car.position.x + lx * cos + lz * sin;
             p.z = car.position.z - lx * sin + lz * cos;
@@ -4736,6 +4950,8 @@ export class PedestrianSystem {
                 const bx = side * cos + 0.6 * sin, bz = -side * sin + 0.6 * cos, bl = Math.hypot(bx, bz);
                 p.x += (bx / bl) * 0.6 * dt;
                 p.z += (bz / bl) * 0.6 * dt;
+            } else if (angry) {
+                ai.yaw = lerpAngle(ai.yaw, Math.atan2(-ax, -az), Math.min(1, dt * 6));   // (turning on you)
             } else {
                 // Thrown clear: stumbling off towards the back of the car
                 const k = 1 - (t - t1) / (t2 - t1);
@@ -4780,7 +4996,7 @@ export class PedestrianSystem {
                 rig.legR.rotation.x = -s * 0.25;
                 rig.torso.rotation.x = -0.1;
             }
-        } else {
+        } else if (!angry) {
             // Arms up over the face as the door is ripped open, flailing as they're hauled out, then windmilling
             const flail = t < t0 ? 0 : 1;
             const s = Math.sin(t * 14);
@@ -4799,6 +5015,7 @@ export class PedestrianSystem {
             }
         }
 
+        if (t >= t2 && C.then) { ai.carOut = null; C.then(ped); return; }
         if (t >= t2) {
             // Run for it, away from whoever has the gun
             ai.carOut = null;

@@ -7,6 +7,7 @@ import { WM_FOODS } from '../../js/game/walmart/walmartCatalog.js';
 import { SUBWAY_FOODS } from '../../js/game/walmart/subwayMenu.js';
 import { RX_FOODS } from '../../js/game/walmart/pharmacyRx.js';
 import { FRESH_FOODS } from '../../js/game/walmart/freshFoods.js';
+import { LOOSE_FOODS } from '../../js/game/looseFoods.js';
 
 const finite = (s) => {
     for (const [k, v] of Object.entries(s)) {
@@ -15,7 +16,7 @@ const finite = (s) => {
 };
 
 test('Drugs: every drug, drink, food and Snag item is an inventory item', () => {
-    assert.equal(DRUG_IDS.length, 33 + Object.keys(DT_FOODS).length + Object.keys(WM_FOODS).length + Object.keys(SUBWAY_FOODS).length + Object.keys(RX_FOODS).length + Object.keys(FRESH_FOODS).length);     // (+ the drive-thru menus, Walmart's shelves, Subway, the pharmacy)
+    assert.equal(DRUG_IDS.length, 33 + Object.keys(DT_FOODS).length + Object.keys(WM_FOODS).length + Object.keys(SUBWAY_FOODS).length + Object.keys(RX_FOODS).length + Object.keys(FRESH_FOODS).length + Object.keys(LOOSE_FOODS).length);     // (+ the drive-thru menus, Walmart's shelves, Subway, the pharmacy, food left lying about)
     const names = DRUG_IDS.map((id) => getItemDef(id).name);
     for (const n of ['Cigarettes', 'Vape', 'Weed (Dab Pen)', 'Weed (Joint)', 'Weed (Bong)', 'Cocaine', 'Crack Cocaine', 'Heroin',
         'Fentanyl', 'Crystal Meth', 'Ketamine', 'LSD', 'Psilocybin', 'DMT', 'Salvia', 'Lean', 'Beer', 'Whiskey', 'Vodka']) {

@@ -69,6 +69,8 @@ export const HAND_POSES = {
     relaxed: { f: [0.35, 0.4, 0.45, 0.5], spread: 0.15, thumb: [0.45, 0.45, 0.25, 0.3] },
     open: { f: [0.05, 0.05, 0.05, 0.08], spread: 0.5, thumb: [0.95, 0.15, 0.05, 0.1] },
     flat: { f: [0, 0, 0, 0], spread: 0.1, thumb: [0.5, 0.1, 0.05, 0] },
+    // palms out against someone's chest: fingers straight, a little apart
+    push: { f: [0.12, 0.1, 0.12, 0.16], spread: 0.22, thumb: [0.75, 0.15, 0.05, 0.1] },
     fist: { f: [1.5, 1.5, 1.5, 1.5], tip: 0.75, spread: 0, thumb: [-0.9, 0.3, 0.6, 1.2] },
     // round a pistol grip (knuckles on its right side, fingers round the front strap): the trigger finger along the frame
     grip: { f: [0.08, 0.55, 0.6, 0.65], mid: [0.1, 1.1, 1.15, 1.2], tip: 0.7, spread: 0.02, thumb: [-0.55, 0.55, 0.45, 1.1] },
@@ -82,6 +84,8 @@ export const HAND_POSES = {
     pinch: { f: [0.6, 1.3, 1.4, 1.45], mid: [0.9, 1.2, 1.3, 1.35], tip: 0.5, spread: 0.05, thumb: [-0.35, 0.5, 0.35, 0.9] },
     claw: { f: [0.4, 0.4, 0.45, 0.5], mid: [1.2, 1.2, 1.2, 1.15], tip: 1.0, spread: 0.45, thumb: [0.6, 0.5, 0.6, 0.3] },
     point: { f: [0.05, 1.5, 1.5, 1.5], mid: [0.05, 1.5, 1.5, 1.5], tip: 0.75, spread: 0, thumb: [-0.8, 0.3, 0.6, 1.2] },
+    // the middle finger up, the rest folded down
+    bird: { f: [1.5, 0.02, 1.5, 1.5], mid: [1.5, 0.02, 1.5, 1.5], tip: 0.8, spread: 0, thumb: [-0.8, 0.3, 0.6, 1.2] },
     // reaching to take hold of something / someone
     grab: { f: [0.55, 0.6, 0.65, 0.7], mid: [0.8, 0.85, 0.9, 0.9], tip: 0.5, spread: 0.3, thumb: [0.6, 0.45, 0.35, 0.4] }
 };

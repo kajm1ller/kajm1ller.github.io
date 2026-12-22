@@ -458,6 +458,7 @@ export function initGameAPI(context) {
             roadNetwork: context.roadNetwork,
             pedestrianSystem: context.pedestrianSystem,
             cameraController: context.cameraController,
+            playerController: context.playerController,
             throwPunch: context.throwPunch,
             setBlocking: context.setBlocking,
             getPlayerHealth: context.getPlayerHealth

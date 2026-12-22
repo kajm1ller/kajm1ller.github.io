@@ -401,6 +401,7 @@ export class AirTraffic {
             const [id, type, color, x, y, z, yaw, pitch, roll, rpm] = rec;
             const heli = type !== 'cub';
             if (heli && !HELI_TYPES.includes(type)) continue;
+            if (this.downedIds && this.downedIds.has(id)) continue;
             seen.add(id);
             let o = have.get(id);
             if (o && (o.color !== color || o.type !== type)) { this._drop(o); o = null; }
@@ -442,6 +443,15 @@ export class AirTraffic {
             if (o.isHeli) this._poseHeli(o, dt); else this._pose(o, dt);
             this._show(o, ctx, !o.isHeli);
         }
+    }
+
+    /** Shot down (airWeapons.js): gone for good, and kept gone while a sky owner's snapshots still list it. */
+    shootDown(o) {
+        if (!o || o.downed) return false;
+        o.downed = true;
+        (this.downedIds || (this.downedIds = new Set())).add(o.netId);
+        if (o.isHeli) this._drop(o); else this._remove(o);
+        return true;
     }
 
     _drop(o) {

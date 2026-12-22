@@ -233,8 +233,8 @@ export class Vehicle {
         if (!o.rims.length) { this.rimSag = null; return; }
         const r = this.wheelRadius || 0.35, sag = this.rimSag || (this.rimSag = { dy: 0, pitch: 0, roll: 0 });
         sag.dy = 0; sag.pitch = 0; sag.roll = 0;
-        for (const { c, hub } of o.rims) {
-            const s = r * (hub ? 0.72 : 0.3);
+        for (const { c, hub, flat } of o.rims) {
+            const s = r * (hub ? 0.72 : flat ? 0.22 : 0.3);
             sag.dy -= s * 0.4;
             sag.pitch += (c[0] === 'F' ? -1 : 1) * s / Math.max(2, this.wheelbase || 2.6) * 0.9;
             sag.roll += (c[1] === 'L' ? 1 : -1) * s / 1.6 * 0.9;

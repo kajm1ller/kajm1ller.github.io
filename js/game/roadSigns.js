@@ -28,7 +28,7 @@ const _e = new THREE.Euler();
 const _v = new THREE.Vector3();
 const _s = new THREE.Vector3();
 
-function canvasTexture(w, h, draw) {
+export function canvasTexture(w, h, draw) {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
@@ -50,7 +50,7 @@ function octagon(g, cx, cy, r) {
     g.closePath();
 }
 
-function stopTexture() {
+export function stopTexture() {
     return canvasTexture(256, 256, (g, w) => {
         g.clearRect(0, 0, w, w);
         octagon(g, 128, 128, 126);
@@ -67,7 +67,7 @@ function stopTexture() {
     });
 }
 
-function plaqueTexture(text, fg, bg, border) {
+export function plaqueTexture(text, fg, bg, border) {
     return canvasTexture(256, 96, (g, w, h) => {
         g.fillStyle = border;
         g.fillRect(0, 0, w, h);
@@ -81,7 +81,7 @@ function plaqueTexture(text, fg, bg, border) {
     });
 }
 
-function speedTexture(mph) {
+export function speedTexture(mph) {
     return canvasTexture(192, 256, (g, w, h) => {
         g.fillStyle = '#111111';
         g.fillRect(0, 0, w, h);
