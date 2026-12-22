@@ -1169,6 +1169,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { Horn, hornKind } from './js/game/horn.js';
         import { RoadMarkings, OhioRoadMarkings } from './js/game/roadMarkings.js';
         import { Sidewalks, OhioSidewalks } from './js/game/sidewalks.js';
+        import { OhioStreetFurniture } from './js/game/ohioStreetFurniture.js';
         import { Terrain, loadTerrain } from './js/game/terrain.js';
         import { dropOntoGround } from './js/game/groundDrop.js';
         import { Bridges, roadsAtFromStreetMap } from './js/game/bridges.js';
@@ -1542,6 +1543,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const sidewalks = new Sidewalks();
         // (and Ohio's, round the player: OhioSidewalks, mapohio/sidewalks; ground / terrain set once they exist)
         const ohioSidewalks = new OhioSidewalks({ grass: () => grassSystem });
+        let ohioStreetFurniture = null;   // (ohioStreetFurniture.js, made with the Ohio props)
         const sidewalkHeight = (x, z) => (sidewalks.heightAt(x, z) || ohioSidewalks.heightAt(x, z));
         let footLift = 0;    // the player's eased height up on a kerb / sidewalk
         // The real ground (terrain.js, USGS lidar): the map is draped over it as it loads. ?terrain=0 keeps the old flat
@@ -21323,6 +21325,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 ohioSidewalks.init().then((o) => { if (o.have.size) bootLog(`Ohio kerbs and sidewalks: ${o.have.size} blocks`, 'ok'); });
             }
             window.__OHIOSIDEWALKS__ = ohioSidewalks;
+            // the small things along Ohio's streets (hydrants, meters, bins, benches, mailboxes, bus stops) on those kerbs
+            if (new URLSearchParams(location.search).get('streetfurniture') !== '0') {
+                ohioStreetFurniture = new OhioStreetFurniture({ ground: groundY, terrain, sidewalks: ohioSidewalks, spatialGrid });
+                scene.add(ohioStreetFurniture.root);
+                ohioStreetFurniture.init().then((o) => { if (o.have.size) bootLog(`Ohio street furniture: ${o.have.size} blocks`, 'ok'); });
+            }
+            window.__STREETFURN__ = ohioStreetFurniture;
             // Ohio's road markings round the player (roadMarkings.js OhioRoadMarkings, tools/ohio/buildOhioRoadMarkings.mjs)
             if (!osmRoadMarks) {
                 // (on the deck the road is laid on, asked from just over the last point: a ray down caught overpasses and parapets, and the lines jumped between levels)
@@ -22647,6 +22656,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // (Ohio's trees refilled since the camera last moved: draw the new ones now, not on the next step)
             if (ohioTrees && ohioTrees._state === '') ohioTrees.update(camera.position, viewDistance);
             ohioSidewalks.update(myPosition.x, myPosition.z, camera.position, viewDistance);
+            if (ohioStreetFurniture) ohioStreetFurniture.update(myPosition.x, myPosition.z, camera.position, viewDistance);
             ohioRoadMarkings.update(myPosition.x, myPosition.z, camera.position, viewDistance);
             if (ohioWater) ohioWater.update(myPosition.x, myPosition.z, camera.position, viewDistance);
             if (ohioGuardrails) ohioGuardrails.update(myPosition.x, myPosition.z, camera.position, viewDistance);   // (every frame: chunks come in as their ground does)
