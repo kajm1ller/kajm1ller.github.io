@@ -27,6 +27,7 @@ import { registerItem } from './items.js';
 import { FISH, BAITS, BAIT_NAMES, pondPool, pickBite, biteWeight, rollCatch, drawFish, timeOfDay } from './fishSpecies.js';
 import { FishFight, feelOf } from './fishFight.js';
 import { FishingUI } from './fishingUI.js';
+import { FishingWorld } from './fishingWorld.js';
 
 export const FISHING_ROD_ID = 'fishing_rod';
 registerItem({ id: FISHING_ROD_ID, name: 'Fishing Rod', kind: 'tool', type: 'rod', damage: 0, fireRate: 300, range: 30, spread: 0, projectileSpeed: 0, sound: null });
@@ -71,6 +72,8 @@ export class FishingGame {
         this._buildViewmodel();
         this._buildWorld();
         this.ui = new FishingUI(this);
+        // the strike rings, the fish under the water, the line's strain: in the world, not on a HUD (fishingWorld.js)
+        this.world = new FishingWorld(o.scene, () => (o.audio ? o.audio() : null));
     }
 
     /** The tackle box is open (the mouse is its). */
@@ -301,6 +304,8 @@ export class FishingGame {
         this.fight = null;
         this.bobber.visible = this.line.visible = this.fishMesh.visible = this.marker.visible = false;
         this.ui.hideHud();
+        this.world.endStrike();
+        this.world.endFight();
     }
 
     // =========================================================================================== flow
@@ -396,7 +401,8 @@ export class FishingGame {
         this.bobber.visible = false;
         this._vm.swing = 0.5;
         if (perfect) { this._sound('perfect'); this.o.toast('Clean strike!', 1200); }
-        this.ui.fightStart(feelOf(this.fight.pull), `It ${STYLE_TEXT[f.fight.style] || 'fights'}`);
+        void feelOf;
+        this.world.endStrike();
     }
 
     _lose(result) {
@@ -526,7 +532,7 @@ export class FishingGame {
         const C = FISHING_CONFIG;
         switch (this.state) {
             case 'idle':
-                if (this.uiOpen) this.ui.hideHud(); else this.ui.idle(this.bait);
+                this.ui.hideHud();
                 break;
             case 'charging': {
                 // the rod comes back: the longer it's held the further it'll go, to the full cast
@@ -538,7 +544,6 @@ export class FishingGame {
                 this.marker.material.color.setHex(a.surface !== null ? 0x37c8c3 : 0xff6b5a);
                 const pulse = 1 + Math.sin(this.t * 9) * 0.08;
                 this.marker.scale.set(pulse, pulse, pulse);
-                this.ui.cast(this.power, a.dist, a.surface !== null);
                 break;
             }
             case 'casting': {
@@ -561,7 +566,6 @@ export class FishingGame {
                     this._sound('nibble');
                 }
                 if (this.nibbleT > 0) { this.nibbleT -= dt; p.y -= Math.sin((0.3 - this.nibbleT) / 0.3 * Math.PI) * 0.04; }
-                this.ui.wait(this.bait, this.depth, timeOfDay(this.o.hour()), this.keen);
                 if (this.t >= this.waitFor) this._bite();
                 break;
             }
@@ -569,8 +573,11 @@ export class FishingGame {
                 const p = this.bobber.position;
                 p.y = this.surface - 0.12 - Math.sin(this.t * 30) * 0.02;
                 _v.copy(p); _v.y = this.surface;
-                const [sx, sy] = this._screen(_v);
-                this.ui.bite(sx, sy, Math.max(0, 1 - this.t / this.reactWindow));
+                // rings spreading round where it went under: quick and bright while there's time to strike
+                this.world.strike(_v, Math.max(0, 1 - this.t / this.reactWindow), dt, this.o.camera.position.distanceTo(_v));
+                // and it thrashes at the float: spray thrown up now and then (seen from the bank, where flat rings aren't)
+                this._splashT = (this._splashT || 0) - dt;
+                if (water && this._splashT <= 0 && this.t < this.reactWindow) { this._splashT = 0.22 + Math.random() * 0.18; water.splash(p.x, this.surface, p.z, 0.35 + 0.4 * Math.max(0, 1 - this.t / this.reactWindow), false); }
                 if (this.t > this.reactWindow) {
                     // missed it: half the time it takes the bait
                     const stole = Math.random() < 0.5;
@@ -616,6 +623,8 @@ export class FishingGame {
             }
         }
         if (this.state !== 'charging') this.marker.visible = false;
+        if (this.state !== 'bite') this.world.endStrike();
+        if (this.state !== 'fighting') this.world.endFight();
         // the fish card faces you
         if (this.fishMesh.visible) {
             const cam = this.o.camera;
@@ -661,7 +670,9 @@ export class FishingGame {
         } else this.fishMesh.visible = false;
         this._vm.bend = Math.min(1, m.tension / 100);
         this._vm.shake = m.tension > 100 ? 1.4 : m.mode === 'thrash' || m.mode === 'surge' ? 1 : m.mode === 'run' ? 0.5 : 0.2;
-        this.ui.fight(m);
+        this.world.fight(dt, this.fishPos, surf, m, this._jumpT >= 0, this.catchRoll && this.catchRoll.cm);
+        // its wake on a run: ripples trailing behind it
+        if (water && this.world.speed > 0.9 && m.mode !== 'dive') { this._wakeT = (this._wakeT || 0) - dt; if (this._wakeT <= 0) { this._wakeT = 0.11; water.ripple(this.fishPos.x, this.fishPos.z, 0.02 + Math.min(0.04, this.world.speed * 0.01)); } }
         if (result === 'landed') {
             this.state = 'landing'; this.t = 0;
             this._showFish();
@@ -683,11 +694,16 @@ export class FishingGame {
         const a = this.line.geometry.attributes.position, N = this.LINE_N;
         const tension = this.state === 'fighting' ? Math.min(1, this.fight.tension / 100) : this.state === 'casting' ? 0.6 : 0.15;
         const sag = Math.max(0, 1 - tension) * Math.min(2.5, _v.distanceTo(end) * 0.12);
+        // strained, it quivers across (side to side, a few waves along it) and goes from slack grey to taut white
+        const q = this.state === 'fighting' ? this.world.quiver : 0, ph = performance.now() * 0.06;
+        const lx = end.x - _v.x, lz = end.z - _v.z, ll = Math.hypot(lx, lz) || 1, px = -lz / ll, pz = lx / ll;
         for (let i = 0; i < N; i++) {
-            const t = i / (N - 1);
-            a.setXYZ(i, _v.x + (end.x - _v.x) * t, _v.y + (end.y - _v.y) * t - Math.sin(Math.PI * t) * sag, _v.z + (end.z - _v.z) * t);
+            const t = i / (N - 1), w = q ? Math.sin(Math.PI * t) * Math.sin(ph + t * 9) * q : 0;
+            a.setXYZ(i, _v.x + (end.x - _v.x) * t + px * w, _v.y + (end.y - _v.y) * t - Math.sin(Math.PI * t) * sag, _v.z + (end.z - _v.z) * t + pz * w);
         }
         a.needsUpdate = true;
+        this.world.lineColor(this.line.material.color, this.state === 'fighting' ? this.world.taut : tension);
+        this.line.material.opacity = this.state === 'fighting' ? 0.7 + 0.3 * Math.min(1, this.world.taut) : 0.75;
     }
 
     /** Poses the rod viewmodel (called from game.html's updateViewmodel while the rod's held). */
