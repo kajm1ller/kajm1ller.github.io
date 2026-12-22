@@ -1112,7 +1112,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { BrookwoodHouse, HOUSE_ID as KAJ_HOUSE_ID } from './js/game/brookwoodHouse.js';
         import { Interiors } from './js/game/interiors.js';
         import { DoorAudio } from './js/game/doors.js';
-        import { LOCKPICK_ID, PickGame, PickUI, buildLockpickViewmodel } from './js/game/lockpick.js';
+        import { LOCKPICK_ID, PickGame, PickUI, PickScene, buildLockpickViewmodel } from './js/game/lockpick.js';
         import { CarTrunks } from './js/game/carTrunk.js';
         import { CarDoors } from './js/game/carDoors.js';
         import { NpcVoices, VOICE_LANG } from './js/game/npcVoice.js';
@@ -5111,6 +5111,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const w = currentWeapon();
             let help;
             if (w.type === 'spray') help = 'C colors · V spray / image · Hold Tab weapon wheel';
+            else if (w.type === 'lockpick') help = 'Look at a locked door and click to pick its lock · Hold Tab weapon wheel';
             else if (w.type === 'rod') help = 'Hold click: cast · Click when it bites · Hold click: reel, A/D: steer the rod · R bait · J fish log';
             else if (w.type === 'guitar') help = 'Click: the fretboard (play, tune, record a sequence) · E at the amp: plug in, tone · E at the stand: put it back';
             else if (w.type === 'hands') help = 'Click slap, then shove · keep clicking to punch (flick the mouse with a slap or hook to put weight in) · look down to stomp · Right cover up · G grab/drag · F pin to wall · Tab weapon wheel';
@@ -6806,8 +6807,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
 
         // ---- Lockpicking (lockpick.js), as in Skyrim and Fallout: the mouse moves the pick, holding click or A / D turns the lock
-        const pickUI = typeof document !== 'undefined' ? new PickUI() : null;
-        let picking = null, pickVM = null;
+        const pickUI = typeof document !== 'undefined' ? new PickUI().hintOnly() : null;
+        // (the lock itself is on the door, in 3D: PickScene; the camera leans in to it)
+        const pickScene = new PickScene();
+        scene.add(pickScene.root);
+        const _lockPos = new THREE.Vector3(), _lockN = new THREE.Vector3();
+        let picking = null, pickVM = null, pickLast = null;
         // ---- A thing in your hand (looseThings.js): its model in Kaj's hand, low on the right of the view; it draws back
         // and up as you wind up a throw (throwPower)
         // (thingVMs: up by the inventory, as onWeaponSwitched reads it)
@@ -6852,14 +6857,23 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const level = Math.min(3, ((s.seed >>> 5) % 3) + (spot.knock ? 0 : 1));
             releaseHeldKeys();
             picking = { spot, game: new PickGame({ level }), mouse: false, x: myPosition.x, z: myPosition.z };
+            pickLast = picking.game;
+            // the lock on the door's face towards you (or, if the door isn't built, at arm's length ahead)
+            if (!interiors.lockWorld || !interiors.lockWorld(spot, _lockPos, _lockN, myPosition.x, myPosition.z)) {
+                _lockN.set(Math.sin(fpCameraYaw), 0, Math.cos(fpCameraYaw));
+                _lockPos.set(myPosition.x - _lockN.x * 0.55, myPosition.y + 1.16, myPosition.z - _lockN.z * 0.55);
+            }
+            pickScene.mount(_lockPos, _lockN);
             pickUI.show(true);
         }
         function stopPicking() {
             if (!picking) return;
             picking = null;
+            pickScene.unmount();
             pickUI.show(false);
         }
         function updatePicking(dt) {
+            if (pickScene.root.visible) pickScene.update(dt, pickLast);
             if (!picking) return;
             const P = picking;
             if (playerHealth <= 0 || interiors.talk || Math.hypot(myPosition.x - P.x, myPosition.z - P.z) > 1.5 || currentWeaponType() !== 'lockpick') { stopPicking(); return; }
@@ -6880,7 +6894,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 stopPicking();
                 return;
             }
-            pickUI.draw(P.game, inventory.count(LOCKPICK_ID));
+            pickUI.hint(P.game, inventory.count(LOCKPICK_ID));
         }
 
         // ---- Car trunks (carTrunk.js)
@@ -16899,6 +16913,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 camera.up.set(0, 1, 0);
                 camera.lookAt(_pCameraTarget);
             }
+            // picking a lock: leaning in to it on the door (lockpick.js PickScene)
+            if (pickScene.active) pickScene.view(camera);
 
             // Spray or automatic gun fire while holding mouse
             if (currentWeaponType() === 'spray') {
@@ -21461,12 +21477,17 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const warmThings = looseThings.warmRoot();
                 warmThings.position.copy(camera.position);
                 scene.add(warmThings);
+                // the lock on the door (lockpick.js PickScene): its brass, steel and the hands
+                pickScene.root.visible = true;
+                pickScene.root.position.copy(camera.position);
+                pickScene.root.updateMatrixWorld(true);
                 sweepSinglePass();
                 // compileAsync builds them in parallel on the driver's threads (KHR_parallel_shader_compile) instead of
                 // one at a time with the page blocked on each; falls back to a plain compile where it can't
                 await renderer.compileAsync(scene, camera);
                 scene.remove(warmBlood);
                 scene.remove(warmThings);
+                pickScene.root.visible = false;
                 if (crew) crew.show(false, false);
                 if (kajHouse.group) kajHouse.group.visible = false;
                 if (interiors) interiors.group.visible = false;

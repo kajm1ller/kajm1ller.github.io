@@ -477,6 +477,26 @@ export class Interiors {
         return out;
     }
 
+    /**
+     * Where a door's lock is in the world (the deadbolt, a hand above the handle, on the face towards (px, pz)) and that
+     * face's outward normal: lockpick.js mounts its lock there. False if the door isn't built.
+     */
+    lockWorld(spot, outPos, outNormal, px, pz) {
+        const d = this._doorOf(spot), A = this.active;
+        if (!d || !A) return false;
+        const f = A.plan.frame, [ku, kv] = d.knob();
+        const [x, z] = toWorld(f, ku, kv);
+        const [u0, v0] = d.at(0), [u1, v1] = d.at(1);
+        const [ax, az] = toWorld(f, u0, v0), [bx, bz] = toWorld(f, u1, v1);
+        let nx = -(bz - az), nz = bx - ax;
+        const l = Math.hypot(nx, nz) || 1;
+        nx /= l; nz /= l;
+        if ((px - x) * nx + (pz - z) * nz < 0) { nx = -nx; nz = -nz; }
+        outNormal.set(nx, 0, nz);
+        outPos.set(x + nx * (DOOR.THICK + 0.001), A.base + d.y + 1.16, z + nz * (DOOR.THICK + 0.001));
+        return true;
+    }
+
     /** A lock's been picked. */
     unlock(spot) {
         const s = this.visits.state(spot.key, this.night);
