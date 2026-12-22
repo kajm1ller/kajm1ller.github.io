@@ -357,7 +357,13 @@ test('little moments only ever happen to someone near, and everyone gets over th
     lifeCtx.player = { x, z };
     const people = [];
     for (let i = 0; i < 10; i++) { const p = sys.spawnPersonAt(x + 3 + i, z + (i % 3)); people.push(p); }
-    for (let i = 0; i < 90; i++) { life.momentT = 0; step(0.4); }
+    // (seeded, the people's own randomness too: unseeded, one run in three or so never drew one of the three)
+    let seed = 12345;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    life.rand = rnd;
+    const mathRandom = Math.random;
+    Math.random = rnd;
+    try { for (let i = 0; i < 90; i++) { life.momentT = 0; step(0.4); } } finally { Math.random = mathRandom; }
     const texts = said.map((q) => q.text);
     for (const key of ['sneeze', 'keys', 'watch']) assert.ok(MOMENT_LINES[key].some((t) => texts.includes(t)), key);
     step(5);
