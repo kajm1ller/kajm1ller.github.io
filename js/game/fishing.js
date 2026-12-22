@@ -303,6 +303,7 @@ export class FishingGame {
         this.reeling = false;
         this.fight = null;
         this.bobber.visible = this.line.visible = this.fishMesh.visible = this.marker.visible = false;
+        this.world.endCatch();
         this.ui.hideHud();
         this.world.endStrike();
         this.world.endFight();
@@ -440,7 +441,9 @@ export class FishingGame {
         this.save.total++;
         this.save.caught[f.id] = { n: (rec ? rec.n : 0) + 1, cm: Math.max(rec ? rec.cm : 0, c.cm), kg: Math.max(rec ? rec.kg : 0, c.kg), first: rec ? rec.first : Date.now(), last: Date.now() };
         this._persist();
-        this.ui.showCard({ sp: f, roll: c, isNew, isRecord, best: rec || null, perfect: !!(this.fight && this.fight.perfect), found: Object.keys(this.save.caught).length });
+        // held up with a tag on it and a tape beside it (fishingWorld.js), no card on the screen
+        this.world.showCatch({ sp: f, roll: c, isNew, isRecord, best: rec || null, perfect: !!(this.fight && this.fight.perfect) });
+        if (isNew) this.o.toast(`New species! ${Object.keys(this.save.caught).length} in the journal (J)`, 2200);
     }
 
     _resolveCatch(how) {
@@ -456,6 +459,7 @@ export class FishingGame {
         }
         this._persist();
         this.ui.hideCard();
+        this.world.endCatch();
         this.fishMesh.visible = false;
         this.line.visible = false;
         this.fish = null;
@@ -604,7 +608,15 @@ export class FishingGame {
             case 'caught': {
                 // dangling from the line in front of you
                 this._tipWorld(_v);
-                this.fishMesh.position.copy(_v).add(_v2.set(0, -0.32 - this.fishMesh.scale.y * 0.1, 0));
+                // brought in close to look at: in front of you, a little below the eye, further for a big one
+                const cam = this.o.camera, len = this.catchRoll ? this.catchRoll.cm / 100 : 0.4;
+                cam.getWorldDirection(_v2); _v2.y = 0;
+                if (_v2.lengthSq() < 1e-6) _v2.set(0, 0, -1);
+                _v2.normalize().multiplyScalar(0.5 + len * 0.6);
+                _v.copy(cam.position).add(_v2);
+                _v.y = cam.position.y - 0.1 - len * 0.15;
+                this.fishMesh.position.lerp(_v, Math.min(1, dt * 7));
+                (this._catchFrame || (this._catchFrame = new THREE.Vector3())).copy(this.fishMesh.position).y += len * 0.45;   // (its mouth, where the line's tied)
                 break;
             }
             case 'retrieve': {
@@ -629,7 +641,11 @@ export class FishingGame {
         if (this.fishMesh.visible) {
             const cam = this.o.camera;
             this.fishMesh.lookAt(cam.position.x, this.fishMesh.position.y, cam.position.z);
-            this.fishMesh.rotateZ(Math.sin(this.t * 3) * 0.12 + (this.state === 'caught' ? -1.2 : 0));
+            this.fishMesh.rotateZ(Math.sin(this.t * 3) * 0.12 + (this.state === 'caught' ? 1.25 : 0));   // (held up by the mouth)
+            if (this.state === 'caught' && this._catchFrame) {
+                this.fishMesh.updateMatrixWorld();
+                this.world.catchFrame(dt, this.fishMesh, this.o.camera, this._catchFrame, this.catchRoll ? this.catchRoll.cm / 100 : 0.4);
+            }
         }
         this._updateLine();
     }
