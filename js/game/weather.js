@@ -407,7 +407,15 @@ export class WeatherSystem {
         }
         if (c.sunLight) c.sunLight.intensity *= 1 - 0.8 * o;
         if (c.fillLight) c.fillLight.intensity *= 1 - 0.6 * o;
-        if (c.hemiLight) c.hemiLight.intensity = c.hemiLight.intensity * (1 - 0.2 * o) + fl * 2.5;
+        if (c.hemiLight) {
+            // Overcast light is the whole sky's diffuse glow: near neutral grey, not the clear sky's blue (which with
+            // the sun gone tinted every asphalt road navy). Same brightness, greyed; stronger to make up for the sun.
+            if (o > 0.001) {
+                toGrey(c.hemiLight.color, 1.08, w.white * 0.5);
+                toGrey(c.hemiLight.groundColor, 1.0, w.white);
+            }
+            c.hemiLight.intensity = c.hemiLight.intensity * (1 + 0.55 * o * (c.daylight !== undefined ? c.daylight : 1)) + fl * 2.5;
+        }
         if (c.ambientLight) c.ambientLight.intensity += fl * 1.2;
         if (c.sunGroup && o > 0.55) c.sunGroup.visible = false;
         if (c.cloudLayer) {

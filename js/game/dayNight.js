@@ -220,8 +220,22 @@ export class DayNightCycle {
         // (super low graphics: the reflection map is built once, never rebuilt as the sun moves)
         if (envKey !== this._envKey && !(this.staticEnvironment && this._envKey !== null)) {
             this._envKey = envKey;
-            this._rebuildEnvironment();
+            // (the game greys the sky for the weather after this: it rebuilds then, in afterWeather)
+            if (this.deferEnvironment && this._envTarget) this._envDirty = true;
+            else this._rebuildEnvironment();
         }
+    }
+
+    /**
+     * Call after the weather has greyed the sky's uniforms for this frame: rebuilds the reflection map if the sun moved
+     * (update) or the cloud cover changed by a step since the last one. Without it an overcast day still lit every road
+     * and wall with the clear sky's blue (the reflection map is most of the light in shade).
+     * @param {number} overcast 0..1
+     */
+    afterWeather(overcast) {
+        const wk = Math.round(THREE.MathUtils.clamp(overcast || 0, 0, 1) * 10);
+        if (wk !== this._wxKey && !(this.staticEnvironment && this._envTarget)) { this._wxKey = wk; this._envDirty = true; }
+        if (this._envDirty) { this._envDirty = false; this._rebuildEnvironment(); }
     }
 
     _rebuildEnvironment() {

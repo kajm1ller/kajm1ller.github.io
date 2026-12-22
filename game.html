@@ -1396,6 +1396,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         bootLog('Building sky dome, sun corona shader and sky reflection map...');
         const dayNight = new DayNightCycle({
             staticEnvironment: lowestSpec,   // super low: the sky reflection map is built once
+            deferEnvironment: true,          // rebuilt after the weather greys the sky (afterWeather)
             renderer,
             scene,
             skyMaterial: skyDomeMat,
@@ -5108,7 +5109,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const w = currentWeapon();
             let help;
             if (w.type === 'spray') help = 'C colors · V spray / image · Hold Tab weapon wheel';
-            if (w.type === 'rod') help = 'Hold click: cast · Click when it bites · Hold click: reel, A/D: steer the rod · R bait · J fish log';
+            else if (w.type === 'rod') help = 'Hold click: cast · Click when it bites · Hold click: reel, A/D: steer the rod · R bait · J fish log';
             else if (w.type === 'guitar') help = 'Click: the fretboard (play, tune, record a sequence) · E at the amp: plug in, tone · E at the stand: put it back';
             else if (w.type === 'hands') help = 'Click slap, then shove · keep clicking to punch (flick the mouse with a slap or hook to put weight in) · look down to stomp · Right cover up · G grab/drag · F pin to wall · Tab weapon wheel';
             else if (w.type === 'drug') help = 'Click to use · Hold Tab weapon wheel';
@@ -5119,6 +5120,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 : w.power === 'fire' ? 'Hold click and stare at someone to set them on fire'
                 : 'Click to call lightning where you point') + ' · Hold Tab weapon wheel';
             else help = `Click shoot · ${w.mode === 'pump' ? 'Scroll down / up to pump · ' : ''}Right click aim · R reload${fireModesOf(w).length > 1 ? ' · X fire mode' : ''} · Hold Tab weapon wheel`;
+            // the spray can's own controls only while it's out (not over the hands' or a gun's HUD)
+            if (gameStarted && !isMobile) { const sp = w.type === 'spray' ? 'block' : 'none'; imageUploadBtn.style.display = sp; modeIndicator.style.display = sp; }
             weaponWheel.setHelp(help);
             weaponWheel.render();
         }
@@ -22492,7 +22495,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 updateForecastWeather(false, renderDt);
                 weather.update(renderDt, {
                     camera, now: serverNow(), fogBase: { near: FOG_NEAR, far: FOG_FAR }, sky: skyDomeMat.uniforms,
-                    sunLight, hemiLight, ambientLight, fillLight, cloudLayer, sunGroup: sunSkyGroup, skyClouds,
+                    sunLight, hemiLight, ambientLight, fillLight, cloudLayer, sunGroup: sunSkyGroup, skyClouds, daylight: dayNight.daylight,
                     // fair weather: some days nearly cloudless, some full of puffy cumulus (by the spell)
                     cloudBase: weather.kind === 'clear' ? 0.1 + ((weather.state.seed >>> 3) % 100) / 100 * 0.38 : 0.35,
                     inside: !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || inWalmart || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z))),
@@ -22502,6 +22505,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     onLightning: weatherLightning
                 });
                 updateTornado(renderDt);
+                dayNight.afterWeather(weather.cur ? weather.cur.overcast : 0);   // (the sky reflections, greyed with it)
             }
             chineseDragons.update(renderDt, camera.position);
             updatePhoneSet();
