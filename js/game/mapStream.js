@@ -365,6 +365,15 @@ export class MapStreamer {
             }
             for (const q of fine) quads.push(q);
         }
+        // Streets and junctions near a graded road lie on drawnAt too, but as long triangles: where the eased ground bends,
+        // their chords dip under these 4 m quads and grass shows through the asphalt. Sink the quads a little there, by
+        // nothing at the verge's outer edge (so they meet the 16 m quads round them).
+        const sunk = (x, z) => {
+            const y = t.drawnAt(x, z), r = t.roadDeckAt(x, z, VERGE);
+            if (!r) return y;
+            const k = Math.max(0, Math.min(1, (r.half + VERGE - r.d) / (VERGE * 0.5)));
+            return y - 0.15 * k;
+        };
         const n = quads.length, info = g.info;
         const pos = new Float32Array(n * 12), nrm = new Int16Array(n * 12), uv = new Float32Array(n * 8), col = new Uint16Array(n * 12);
         const index = new Uint32Array(n * 6);
@@ -375,7 +384,7 @@ export class MapStreamer {
             const cs = [[qx0, qz0], [qx0, qz1], [qx1, qz1], [qx1, qz0]];
             for (let i = 0; i < 4; i++) {
                 const [x, z] = cs[i], k = q * 4 + i;
-                pos[k * 3] = x - ax; pos[k * 3 + 1] = nearRoad ? t.drawnAt(x, z) : t.heightAt(x, z); pos[k * 3 + 2] = z - az;
+                pos[k * 3] = x - ax; pos[k * 3 + 1] = nearRoad ? sunk(x, z) : t.heightAt(x, z); pos[k * 3 + 2] = z - az;
                 nrm[k * 3 + 1] = 32767;
                 uv[k * 2] = x - off.x - su; uv[k * 2 + 1] = -(z - off.z) - sv;
                 col[k * 3] = info.r; col[k * 3 + 1] = info.g; col[k * 3 + 2] = info.b;

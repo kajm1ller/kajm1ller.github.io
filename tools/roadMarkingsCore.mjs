@@ -60,7 +60,7 @@ export function bakeMarkings({ ways: raw, pos, control, keep = () => true }) {
         }
         const width = num(t.width) || lanes * LANE_W;
         const layer = num(t.layer) || 0;
-        ways.push({
+        ways.push({ layer, prio: prioOf(t.highway),
             id, hw: t.highway, refs, oneway, lanes: fwd + back + centre, fwd, back, centre,
             laneW: width / Math.max(1, fwd + back + centre), width,
             marked: MARKED.has(t.highway),
@@ -106,10 +106,54 @@ export function bakeMarkings({ ways: raw, pos, control, keep = () => true }) {
         return half ? half + 1.0 : 0;
     }
 
+    /**
+     * The roads whose pavement the lines of w's stretch ending at junction node r may run onto: the more important roads
+     * at r, and those one way further on (same level) — a ramp that joins at a shallow angle, or leaves from the middle
+     * of a street, runs along that street's lanes for a while, and its lines must start only where it has left it.
+     */
+    function overRoads(r, w) {
+        const out = new Set(), seen = new Set([r]);
+        let front = [r];
+        for (let depth = 0; depth < 2; depth++) {
+            const next = [];
+            for (const n of front) for (const { w: o } of waysAt.get(n) || []) {
+                if (o === w || o.hw === 'service') continue;
+                if (depth > 0 && o.layer !== w.layer) continue;
+                if (o.prio > w.prio) out.add(o);
+                for (const e of [o.refs[0], o.refs[o.refs.length - 1]]) if (!seen.has(e)) { seen.add(e); next.push(e); }
+            }
+            front = next;
+        }
+        return [...out].map((o) => ({ half: o.width / 2 + 0.15, pts: o.refs.map((q) => pos(q)) }));
+    }
+    /** How far from the start of line pts it stays on one of the roads `over` (contiguously), up to 150 m. */
+    function onOthers(pts, over) {
+        if (!over.length) return 0;
+        const inside = ([x, z]) => over.some((o) => {
+            for (let k = 1; k < o.pts.length; k++) if (pointSegDist(x, z, o.pts[k - 1], o.pts[k]) < o.half) return true;
+            return false;
+        });
+        const L = Math.min(lengthOf(pts), 150);
+        let d = 0;
+        for (const [x, z] of densify(pts, 0.5)) {
+            if (!inside([x, z])) break;
+            if (d > L) break;
+            d += 0.5;
+        }
+        return d;
+    }
+
     const lines = [];
     const dm = (v) => Math.round(v * 10);
+    let clipA = [], clipB = [];
     function emit(kind, elevated, pts) {
         if (pts.length < 2 || lengthOf(pts) < 0.5) return;
+        if (kind !== K.STOP && (clipA.length || clipB.length)) {
+            const L = lengthOf(pts);
+            const a = onOthers(pts, clipA), b = onOthers(pts.slice().reverse(), clipB);
+            if (L - a - b < 1) return;
+            if (a || b) pts = cut(pts, a, L - b);
+        }
         const flat = [kind, elevated ? 1 : 0];
         for (const [x, z] of (elevated ? densify(pts, 4) : pts)) flat.push(dm(x), dm(z));
         lines.push(flat);
@@ -144,7 +188,13 @@ export function bakeMarkings({ ways: raw, pos, control, keep = () => true }) {
                 const len = lengthOf(pts);
                 const a = isJunction(w.refs[start]) ? setback(w.refs[start], w, start, 1) : 0;
                 const b = isJunction(w.refs[i]) ? setback(w.refs[i], w, i, -1) : 0;
-                if (len - a - b > 2) { paint(w, cut(pts, a, len - b)); stretches++; }
+                if (len - a - b > 2) {
+                    // (at a way's own ends too: a ramp that runs on into a street of another class)
+                    clipA = isJunction(w.refs[start]) || start === 0 ? overRoads(w.refs[start], w) : [];
+                    clipB = isJunction(w.refs[i]) || i === w.refs.length - 1 ? overRoads(w.refs[i], w) : [];
+                    paint(w, cut(pts, a, len - b)); stretches++;
+                    clipA = clipB = [];
+                }
             }
             start = i;
         }
@@ -201,6 +251,17 @@ export function bakeMarkings({ ways: raw, pos, control, keep = () => true }) {
         }
     }
     return { lines, stretches, bars };
+}
+
+/** How much a road's lines give way: links below every road they join, then by class. */
+function prioOf(hw) {
+    if (/_link$/.test(hw)) return 0.5;
+    return { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2 }[hw] || 1;
+}
+function pointSegDist(px, pz, [ax, az], [bx, bz]) {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+    return Math.hypot(px - ax - dx * t, pz - az - dz * t);
 }
 
 // ---- polyline helpers ----

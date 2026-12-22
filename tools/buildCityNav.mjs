@@ -428,6 +428,8 @@ for (const w of roadWays) {
                 a: gnode(pts[0]),
                 b: gnode(pts[pts.length - 1]),
                 halfW: 3.5,
+                name: t.name || '',
+                roundabout: t.junction === 'roundabout',
                 taggedWidth: parseFloat(t.width) || 0
             };
             roadEdges.push(e);
@@ -1374,6 +1376,7 @@ console.log(`doors ${doors.length} (houses ${doorCounts[0]}, apartments ${doorCo
 // ---------------------------------------------------------------------------------------------
 console.time('traffic control');
 const CONTROL_REACH = 30; // a control node further than this along its street from a junction is ignored
+const SIGNAL_REACH = 60;
 const edgesAtOsmNode = new Map(); // osm node idx -> [{ e, i }] position in each road edge's pts
 for (const e of roadEdges) {
     e.pts.forEach((r, i) => {
@@ -1390,12 +1393,12 @@ function alongEdge(e, i, toB) {
     return L;
 }
 // The junction a control node on edge e (at pts[i]) governs: the nearer junction end within reach
-function governedEnd(e, i) {
+function governedEnd(e, i, reach = CONTROL_REACH) {
     const ends = [];
     if (junctionDegree(e.a) >= 3) ends.push({ end: 0, node: e.a, d: alongEdge(e, i, false) });
     if (junctionDegree(e.b) >= 3) ends.push({ end: 1, node: e.b, d: alongEdge(e, i, true) });
     ends.sort((p, q) => p.d - q.d);
-    return ends.length && ends[0].d <= CONTROL_REACH ? ends[0] : null;
+    return ends.length && ends[0].d <= reach ? ends[0] : null;
 }
 const signalNodes = new Set();
 const stopApproaches = new Map(); // `${edgeId}:${end}` -> { e, end }
@@ -1420,7 +1423,8 @@ for (const n of taggedNodes) {
         continue;
     }
     for (const { e, i } of edgesAtOsmNode.get(n.idx) || []) {
-        const g = governedEnd(e, i);
+        // signals are often mapped on the stop line of a wide junction's approach, further out than a stop sign
+        const g = governedEnd(e, i, hw === 'traffic_signals' ? SIGNAL_REACH : CONTROL_REACH);
         if (!g) continue;
         if (hw === 'traffic_signals') signalNodes.add(g.node);
         else if (n.tags.stop === 'all') allWayNodes.add(g.node);
