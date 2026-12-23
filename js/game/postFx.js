@@ -124,6 +124,8 @@ uniform vec2 uTexel;          // a source pixel
 uniform float uThreshold;
 varying vec2 vUv;
 vec3 pick(vec3 c) {
+    // (a NaN / infinite pixel would be spread over the whole screen by the chain below)
+    if (!(c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0 && c.r < 1e4 && c.g < 1e4 && c.b < 1e4)) return vec3(0.0);
     float b = max(c.r, max(c.g, c.b));
     float knee = 0.12;
     float soft = clamp(b - uThreshold + knee, 0.0, 2.0 * knee);

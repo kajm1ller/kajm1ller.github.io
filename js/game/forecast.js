@@ -162,7 +162,7 @@ export function alerts(h) {
     else if (ahead.some((s) => s.kind === 'tornado')) out.push({ level: 'watch', kind: 'tornado', title: 'Tornado Watch', text: 'Conditions are right for tornadoes in the next few hours. Be ready to take shelter.', until: ahead.find((s) => s.kind === 'tornado').end });
     if (now.kind === 'thunderstorm') out.push({ level: 'warning', kind: 'thunderstorm', title: 'Severe Thunderstorm Warning', text: 'Damaging winds, heavy rain and frequent lightning. Stay indoors.', until: now.end });
     else if (now.kind !== 'tornado' && ahead.some((s) => s.kind === 'thunderstorm' && s.start < h + 2)) out.push({ level: 'watch', kind: 'thunderstorm', title: 'Severe Thunderstorm Watch', text: 'Storms are building and could turn severe within the next two hours.', until: h + 2 });
-    if (now.kind === 'blizzard') out.push({ level: 'warning', kind: 'blizzard', title: 'Winter Storm Warning', text: 'Heavy snow and blowing snow: near zero visibility. Avoid travel.', until: now.end });
+    if (now.kind === 'blizzard') out.push({ level: 'warning', kind: 'blizzard', title: 'Winter Storm Warning', text: 'Heavy snow and blowing snow: poor visibility. Avoid travel.', until: now.end });
     return out;
 }
 

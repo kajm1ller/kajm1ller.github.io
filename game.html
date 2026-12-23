@@ -22596,7 +22596,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const inV = playerController.getState() === 'IN_VEHICLE';
                 updateForecastWeather(false, renderDt);
                 weather.update(renderDt, {
-                    camera, now: serverNow(), fogBase: { near: FOG_NEAR, far: FOG_FAR }, sky: skyDomeMat.uniforms,
+                    camera, now: serverNow(), altitude: camera.position.y - (groundY(camera.position.x, camera.position.z) || 0), fogBase: { near: FOG_NEAR, far: FOG_FAR }, sky: skyDomeMat.uniforms,
                     sunLight, hemiLight, ambientLight, fillLight, cloudLayer, sunGroup: sunSkyGroup, skyClouds, daylight: dayNight.daylight,
                     // fair weather: some days nearly cloudless, some full of puffy cumulus (by the spell)
                     cloudBase: weather.kind === 'clear' ? 0.1 + ((weather.state.seed >>> 3) % 100) / 100 * 0.38 : 0.35,

@@ -22,7 +22,7 @@ export const WEATHER = Object.freeze({
     clouds:       { overcast: 0.6,  rain: 0,   snow: 0, fog: 0.85, wind: 0.3,  lightning: 0,   white: 0 },
     rain:         { overcast: 0.8,  rain: 0.6, snow: 0, fog: 0.6,  wind: 0.35, lightning: 0,   white: 0 },
     thunderstorm: { overcast: 0.95, rain: 1,   snow: 0, fog: 0.45, wind: 0.6,  lightning: 1,   white: 0 },
-    blizzard:     { overcast: 0.9,  rain: 0,   snow: 1, fog: 0.1,  wind: 1,    lightning: 0,   white: 1 },
+    blizzard:     { overcast: 0.9,  rain: 0,   snow: 1, fog: 0.3,  wind: 1,    lightning: 0,   white: 1 },
     tornado:      { overcast: 1,    rain: 0.7, snow: 0, fog: 0.55, wind: 0.85, lightning: 0.5, white: 0 }
 });
 export const WEATHER_KINDS = Object.keys(WEATHER);
@@ -382,7 +382,7 @@ export class WeatherSystem {
         const toGrey = (col, dim, white) => {
             const lum = col.r * 0.3 + col.g * 0.59 + col.b * 0.11;
             this._grey.setRGB(lum * dim, lum * dim, lum * dim);
-            if (white > 0) this._grey.lerp(this._snowy.copy(this._white).multiplyScalar(Math.max(lum, 0.05) * 1.4), white);
+            if (white > 0) this._grey.lerp(this._snowy.copy(this._white).multiplyScalar(Math.max(lum, 0.05) * 1.1), white);
             col.lerp(this._grey, o);
         };
         if (u && o > 0.001) {
@@ -400,8 +400,12 @@ export class WeatherSystem {
             if (this.scene.background && this.scene.background.isColor) this.scene.background.copy(fog.color);
             // the distance, from the game's own (c.fogBase), in 10 m steps (culling follows it; underwater overrides it after)
             if (c.fogBase) {
-                fog.far = Math.max(25, Math.round((c.fogBase.far * w.fog) / 10) * 10);
-                fog.near = c.fogBase.near * w.fog;
+                // (blowing snow is thickest near the ground: up in the air it thins out, else from a plane there's
+                // nothing within the fog and the whole screen is white)
+                const up = w.white > 0 && c.altitude > 0 ? w.white * Math.min(1, Math.max(0, (c.altitude - 15) / 185)) : 0;
+                const k = w.fog + (Math.max(w.fog, 0.85) - w.fog) * up;
+                fog.far = Math.max(25, Math.round((c.fogBase.far * k) / 10) * 10);
+                fog.near = c.fogBase.near * k;
             }
             for (const m of this.funnelMats) if (m.uniforms.uFogColor) { m.uniforms.uFogColor.value.copy(fog.color); m.uniforms.uFogFar.value = fog.far; }
         }
