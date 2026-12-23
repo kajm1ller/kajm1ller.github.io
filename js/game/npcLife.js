@@ -663,7 +663,8 @@ export class NpcLife {
                 ai.sawBody = true;
                 ai.gazeT = 3;
                 ai.gazeAt = { x: b.x, z: b.z };
-                this.bark(ped, 'sawBody');
+                // (always heard: someone else's shout a moment before, or their own last remark, mustn't swallow it)
+                this.bark(ped, 'sawBody', { force: true, urgent: true });
                 this.sys.emote(ped, 'coverMouth', 2.6);
                 if (amb && amb.call(b.x, b.z)) {
                     // the first to see it calls 911 (one call does for every body round here)

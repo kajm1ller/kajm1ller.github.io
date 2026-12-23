@@ -533,6 +533,7 @@ export class PoliceOfficer {
         const before = this.suppress;
         this.suppress = Math.min(1, this.suppress + k / (this.cfg.nerve || 1));
         this.settle *= 0.6;
+        if (k / (this.cfg.nerve || 1) >= 0.3) this._flinch = true;   // (a round that close: down at once, not after the next shot)
         if (before < 0.45 && this.suppress >= 0.45 && Math.random() < 0.5) this.callout('cover');
     }
 
@@ -684,11 +685,12 @@ export class PoliceOfficer {
                             this.settle *= 0.5;
                             this.shootCooldown = Math.max(this.shootCooldown, rand(0.25, 0.55));   // (finding them again over the top)
                         }
-                    } else if (this.peekT <= 0 || this.suppress > 0.75 || (this.mag <= 0 && this.reloadT <= 0)) {
+                    } else if (this.peekT <= 0 || this.suppress > 0.75 || (this._flinch && this.suppress >= 0.45) || (this.mag <= 0 && this.reloadT <= 0)) {
                         this.ducked = true;
                         this.peekT = rand(0.9, 2.2) + this.suppress * 2.5;
                         if (this.mag < this.magSize * 0.4 && this.reloadT <= 0) this._startReload();
                     }
+                    this._flinch = false;
                     stance = this.ducked ? 'kneel' : (c.low ? 'kneel' : 'stand');
                     exposed = !this.ducked;
                 }

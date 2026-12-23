@@ -103,14 +103,18 @@ test('acts keep to their time of day and who they are for', () => {
 });
 
 test('groups and passers-by near you do things together on their own, and people do little things alone', () => {
-    const { sys, life, x, z, said, step } = setup();
-    for (let i = 0; i < 6; i++) { const p = sys.spawnPersonAt(x + (i % 3), z + (i < 3 ? 0 : 1.5)); p.state = 'walking'; }
+    const { sys, life, x, z, said, step, lifeCtx } = setup();
+    const people = [];
+    for (let i = 0; i < 6; i++) { const p = sys.spawnPersonAt(x + (i % 3), z + (i < 3 ? 0 : 1.5)); p.state = 'walking'; people.push(p); }
     life.pairT = 0;
     life.momentT = 0;
     const solo = new Set(SOLO_ACTS.flatMap((S) => [...S.lines, ...(S.then ? S.then[1] : [])]));
     const pair = new Set(PAIR_ACTS.flatMap((P) => P.steps.flatMap((s) => s[2])));
     for (let t = 0; t < 60 && !(said.some((q) => pair.has(q.text)) && said.some((q) => solo.has(q.text))); t++) {
         if (t % 4 === 0) { life.pairT = 0; life.momentT = 0; }
+        // (you walk along with them: left where they started, they wander out of range and nothing more can happen)
+        lifeCtx.player.x = people.reduce((a, p) => a + p.mesh.position.x, 0) / people.length;
+        lifeCtx.player.z = people.reduce((a, p) => a + p.mesh.position.z, 0) / people.length;
         step(1);
     }
     assert.ok(said.some((q) => pair.has(q.text)), 'a pair act');

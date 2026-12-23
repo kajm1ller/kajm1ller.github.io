@@ -355,15 +355,26 @@ test('head on, two walkers do the sidewalk dance and carry on', () => {
 test('little moments only ever happen to someone near, and everyone gets over them', () => {
     const { life, x, z, sys, lifeCtx, step, said } = setup();
     lifeCtx.player = { x, z };
-    const people = [];
-    for (let i = 0; i < 10; i++) { const p = sys.spawnPersonAt(x + 3 + i, z + (i % 3)); people.push(p); }
-    // (seeded, the people's own randomness too: unseeded, one run in three or so never drew one of the three)
+    // (seeded from the start, the people's own randomness too: unseeded, one run in three or so never drew one of the three)
     let seed = 12345;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     life.rand = rnd;
     const mathRandom = Math.random;
     Math.random = rnd;
-    try { for (let i = 0; i < 90; i++) { life.momentT = 0; step(0.4); } } finally { Math.random = mathRandom; }
+    const people = [];
+    try {
+        for (let i = 0; i < 10; i++) { const p = sys.spawnPersonAt(x + 3 + i, z + (i % 3)); people.push(p); }
+        // (until each of the three has come up, at most 400 rounds: ~90 is typical)
+        const seen = (key) => said.some((q) => MOMENT_LINES[key].includes(q.text));
+        // (you stay among them: left where they started, they wander out of range and nothing more can happen)
+        const keepNear = () => {
+            const live = people.filter((p) => !p.isDead);
+            if (!live.length) return;
+            lifeCtx.player.x = live.reduce((a, p) => a + p.mesh.position.x, 0) / live.length;
+            lifeCtx.player.z = live.reduce((a, p) => a + p.mesh.position.z, 0) / live.length;
+        };
+        for (let i = 0; i < 400 && !(i >= 90 && ['sneeze', 'keys', 'watch'].every(seen)); i++) { keepNear(); life.momentT = 0; step(0.4); }
+    } finally { Math.random = mathRandom; }
     const texts = said.map((q) => q.text);
     for (const key of ['sneeze', 'keys', 'watch']) assert.ok(MOMENT_LINES[key].some((t) => texts.includes(t)), key);
     step(5);
