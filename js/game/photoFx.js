@@ -134,22 +134,6 @@ export function installPhotoShaders(chunks = THREE.ShaderChunk) {
     return missing;
 }
 
-/**
- * Lamps and headlights that are switched on and off stay lights, only dark ones. Every material's shader is written for a
- * number of lights: when the street lamps came on at dusk they were all built again, a freeze of many seconds.
- */
-export function keepLights(scene) {
-    let n = 0;
-    scene.traverse((l) => {
-        if (!l.isSpotLight || l.userData.kept) return;
-        l.userData.kept = true;
-        if (!l.visible) l.intensity = 0;
-        Object.defineProperty(l, 'visible', { get: () => true, set: (on) => { if (!on) l.intensity = 0; }, configurable: true });
-        n++;
-    });
-    return n;
-}
-
 // ---- The passes ----
 
 const VERT = 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';

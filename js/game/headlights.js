@@ -21,7 +21,7 @@ export class Headlights {
         for (let i = 0; i < HEADLIGHT_CONFIG.POOL; i++) {
             const l = new THREE.SpotLight(0xfff1cf, 0, HEADLIGHT_CONFIG.RANGE, HEADLIGHT_CONFIG.ANGLE, 0.6, 1.2);
             l.castShadow = false;
-            l.visible = false;                 // out of the shaders by day (see update)
+            l.visible = false;                
             scene.add(l, l.target);
             this.lights.push(l);
         }
@@ -33,8 +33,7 @@ export class Headlights {
     update(night, player, cars, center) {
         const C = HEADLIGHT_CONFIG;
         const on = night >= C.ON_NIGHT;
-        // By day every beam is at 0 but three.js still runs each spot light for every lit pixel; dropping them from the
-        // scene's light list costs one shader switch at dusk and dawn (like the street lamps) and none in between.
+        // (the lights stay in the scene, only dark: steadyLights.js)
         if (on !== this._on) {
             this._on = on;
             for (const l of this.lights) l.visible = on;

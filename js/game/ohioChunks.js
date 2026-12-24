@@ -5,9 +5,12 @@
  * { chunks: { "<cx>_<cz>": data } }, + index.json { block, chunk, blocks }) round the player: each chunk within `load`
  * whose `ready(cx, cz)` says so is made (`make(data, origin, key)` -> { root, dispose(), update?(camPos, viewDistance) },
  * its vertices round `origin`, the chunk's centre: precise far out), one a frame, nearest first; dropped past `drop`.
+ * `make` can be a generator that yields now and then: it's then worked on for STEP_MS a frame until it's done.
  * Used by sidewalks.js OhioSidewalks and roadMarkings.js OhioRoadMarkings.
  */
 import * as THREE from 'three';
+
+const STEP_MS = 2;
 
 export class OhioChunks {
     constructor({ baseUrl, load, drop, name = 'ohioChunks' }) {
@@ -56,6 +59,23 @@ export class OhioChunks {
         return b.data;
     }
 
+    _add(k, o) {
+        if (o) { this.root.add(o.root); this.stats.built++; }
+        this.built.set(k, o || null);
+    }
+
+    /** Works on the chunk being made. True while there's one. */
+    _step() {
+        const j = this._making;
+        if (!j) return false;
+        const t0 = performance.now();
+        do {
+            const r = j.it.next();
+            if (r.done) { this._making = null; this._add(j.k, r.value); break; }
+        } while (performance.now() - t0 < STEP_MS);
+        return true;
+    }
+
     update(x, z, camPos, viewDistance) {
         if (!this.have.size) return;
         const C = this.chunk, B = this.block, L = this.load;
@@ -74,15 +94,15 @@ export class OhioChunks {
             }
         }
         want.sort((a, b) => a[0] - b[0]);
-        for (const [, cx, cz] of want) {
+        if (!this._step()) for (const [, cx, cz] of want) {
             const bd = this._blockData(Math.floor((cx * C) / B) + '_' + Math.floor((cz * C) / B));
             if (!bd) continue;
             const data = bd.chunks[cx + '_' + cz], k = cx + ',' + cz;
             if (!data) { this.built.set(k, null); continue; }   // (nothing there: costs nothing, look on)
             if (!this.ready(cx, cz)) continue;
             const o = this.make(data, { x: (cx + 0.5) * C, z: (cz + 0.5) * C }, k);
-            if (o) { this.root.add(o.root); this.stats.built++; }
-            this.built.set(k, o);
+            if (o && typeof o.next === 'function') this._making = { k, it: o };
+            else this._add(k, o);
             break;
         }
         this.stats.chunks = this.built.size;

@@ -445,8 +445,7 @@ export class Terrain {
      */
     surfaceAt(x, z, y) {
         // (on a graded motorway / ramp: its own smooth surface is the ground there, roadDeckAt)
-        const r = this._roadGrid ? this.roadDeckAt(x, z) : null;
-        const g = r ? r.y : this.drawnAt(x, z);
+        const g = this._roadGrid && this._roadHit(x, z, 0.3) ? this._hitY : this.drawnAt(x, z);
         const d = this.deckAt(x, z);
         if (!d || d.y <= g) return g;
         if (d.ext) return d.y;                                     // on an approach ramp: that's the road there
@@ -487,21 +486,34 @@ export class Terrain {
      * { y, d (m from its centre line), half }; the nearest one's where two overlap. null elsewhere.
      */
     roadDeckAt(x, z, margin = 0.3) {
+        return this._roadHit(x, z, margin) ? { y: this._hitY, d: this._hitD, half: this._hitHalf } : null;
+    }
+
+    /**
+     * roadDeckAt without making anything (the answer's in _hitY, _hitD, _hitHalf): every car's wheels ask several times a
+     * frame, and the garbage that made (1.5 GB a minute) was collected in 40-80 ms stutters. Whole numbers (| 0) for the
+     * grid's key, and no Math.hypot: both make garbage too.
+     */
+    _roadHit(x, z, margin) {
         const G = this._roadGrid;
-        if (!G) return null;
-        const b = G.get((Math.floor(x / ROAD_CELL) + 20000) * 40000 + (Math.floor(z / ROAD_CELL) + 20000));
-        if (!b) return null;
-        let best = null, bestE = Infinity;
-        for (const s of b) {
-            const ex = s.bx - s.ax, ez = s.bz - s.az, l2 = ex * ex + ez * ez || 1;
+        if (!G) return false;
+        const b = G.get((((Math.floor(x / ROAD_CELL) | 0) + 20000) * 40000 + (Math.floor(z / ROAD_CELL) | 0) + 20000) | 0);
+        if (!b) return false;
+        let hit = null, bestE = Infinity, bestT = 0, bestD = 0;
+        for (let i = 0; i < b.length; i++) {
+            const s = b[i], ex = s.bx - s.ax, ez = s.bz - s.az, l2 = ex * ex + ez * ez || 1;
             const t = Math.max(0, Math.min(1, ((x - s.ax) * ex + (z - s.az) * ez) / l2));
-            const d = Math.hypot(x - s.ax - ex * t, z - s.az - ez * t);
-            const e = d - s.half;
-            if (e > margin || e >= bestE) continue;
-            bestE = e;
-            best = { y: s.ya + (s.yb - s.ya) * t, d, half: s.half };
+            const u = x - s.ax - ex * t, v = z - s.az - ez * t, most = s.half + margin, d2 = u * u + v * v;
+            if (d2 > most * most) continue;
+            const d = Math.sqrt(d2), e = d - s.half;
+            if (e >= bestE) continue;
+            bestE = e; bestT = t; bestD = d; hit = s;
         }
-        return best;
+        if (!hit) return false;
+        this._hitY = hit.ya + (hit.yb - hit.ya) * bestT;
+        this._hitD = bestD;
+        this._hitHalf = hit.half;
+        return true;
     }
 
     /**
@@ -510,12 +522,11 @@ export class Terrain {
      */
     drawnAt(x, z) {
         const g = this.heightAt(x, z);
-        const r = this._roadGrid ? this.roadDeckAt(x, z, ROAD_VERGE) : null;
-        if (!r) return g;
-        const e = r.d - r.half;
-        if (e <= 0) return r.y - 0.05;
+        if (!this._roadGrid || !this._roadHit(x, z, ROAD_VERGE)) return g;
+        const e = this._hitD - this._hitHalf, y = this._hitY - 0.05;
+        if (e <= 0) return y;
         const k = 1 - e / ROAD_VERGE, w = k * k * (3 - 2 * k);
-        return g + (r.y - 0.05 - g) * w;
+        return g + (y - g) * w;
     }
 
     /** The grid the ground is drawn on: { fine: {x0, z0, x1, z1, s}, coarse: {s} } (null on the flat world). */

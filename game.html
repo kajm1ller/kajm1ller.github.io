@@ -1217,7 +1217,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { ImogenAngler } from './js/game/imogenFishing.js';
         import { SpeedBlur } from './js/game/speedBlur.js';
         import { PostFx } from './js/game/postFx.js';
-        import { PhotoFx, PHOTO_CONFIG, installPhotoShaders, keepLights } from './js/game/photoFx.js';
+        import { PhotoFx, PHOTO_CONFIG, installPhotoShaders } from './js/game/photoFx.js';
+        import { installLightSkips, keepLights } from './js/game/steadyLights.js';
         import { installSoundFx, setSoundFx, soundFxState, captureMedia, muteWorld, tapeStop, tapeBypass, playClip, loadClip, playBlown, earRing, earMuffle, busTap, speakers, setVolumes, markMusic } from './js/game/soundFx.js';
         import { NetOwner, NetReplica, NetCops } from './js/game/netWorld.js';
         import { CarRiders, npcOccupants, seatWorld, seatLocal, seatRider } from './js/game/riders.js';
@@ -1302,6 +1303,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // (what the rest of the game calls low spec: no MSAA, no PBR maps, smaller shadows; 'lowest' is passed on as such)
         const photoreal = quality === 'photo';
         const lowSpecDevice = quality !== 'high' && !photoreal;
+        installLightSkips();
         if (photoreal) installPhotoShaders();      // (before any shader is compiled)
         const lowSpecTier = lowestSpec ? 'lowest' : lowSpecDevice;
         bootLog(`Graphics: ${QUALITY_NAMES[quality]}${touchDevice ? ' (touch device)' : ''}`);
@@ -21755,7 +21757,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     bootLog(`Built the bars in ${Math.round(performance.now() - t0)} ms`);
                 } catch (err) { console.warn('[Bars] build at load failed:', err); }
                 bootLog('Precompiling shaders...');
-                if (photoreal) keepLights(scene);      // (before they're compiled: dusk mustn't build them all over again)
+                keepLights(scene);      // (before they're compiled: dusk mustn't build them all over again)
                 // the Strat, the bass, the kit and the band: built now, so their first showing compiles nothing
                 buildGuitarRoom();
                 if (crew) crew.show(true, true);
@@ -21923,9 +21925,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }).catch((err) => console.warn('[Trains] none:', err));
             const roadsReady = railsBuilt.then(async () => {
                 // (cells past the fog are hidden, and hidden things aren't compiled: shown for the compile)
-                const roots = [roadMarkings.root, sidewalks.root, trains && trains.root].filter((r) => r && r.parent);
+                const roots = [roadMarkings.root, sidewalks.root, trains && trains.root, walmart && walmart.lotGroup].filter((r) => r && r.parent);
                 const shown = [];
                 for (const r of roots) r.traverse((o) => { if (!o.visible) { o.visible = true; shown.push(o); } });
+                // (the trains' cars are only made when one comes by: their paint, on a speck)
+                if (trains) roots.push(new THREE.Mesh(sharedBloodGeo, trains.material));
                 try {
                     for (const r of roots) { sweepSinglePass(r); await renderer.compileAsync(r, camera, scene); }
                 } catch (err) { console.warn('[Render] Road shader compile skipped:', err); }

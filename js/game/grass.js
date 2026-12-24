@@ -723,7 +723,8 @@ export class GrassSystem {
         for (const c of [this._blockerCache, this._groundCache]) for (const k of c.keys()) if (!live.has(k)) c.delete(k);
     }
 
-    _extractBlockers(tile) {
+    /** (a job, as _groundFor: a dense downtown tile is up to 0.1 s of sorting, a few hundred triangles at a time) */
+    *_extractBlockers(tile) {
         const geometry = tile.geometry;
         const pos = geometry.getAttribute('position');
         const index = geometry.index;
@@ -732,6 +733,7 @@ export class GrassSystem {
         const idx = index.array;
         const groups = geometry.groups.length ? geometry.groups : [{ start: 0, count: idx.length, materialIndex: 0 }];
         const out = [];
+        let steps = 0;
         const G = this.ground || (() => 0);
         for (const group of groups) {
             const mat = tile.material[group.materialIndex];
@@ -741,6 +743,7 @@ export class GrassSystem {
             if (!hard && friendly) continue;
             const end = group.start + group.count;
             for (let i = group.start; i < end; i += 3) {
+                if (++steps % 250 === 0) yield;
                 const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
                 // (heights above the ground under each corner)
                 const ay = p[a + 1] - G(p[a], p[a + 2]), by = p[b + 1] - G(p[b], p[b + 2]), cy = p[c + 1] - G(p[c], p[c + 2]);
@@ -765,11 +768,12 @@ export class GrassSystem {
     }
 
     /** The up-facing triangles of a tile lying on the ground (x, y, z per corner): what grass stands on. */
-    _groundFor(tile) {
+    *_groundFor(tile) {
         let out = this._groundCache.get(tile.uuid);
         if (out) return out;
         const geometry = tile.geometry, pos = geometry.getAttribute('position'), index = geometry.index;
         const list = [];
+        let steps = 0;
         if (pos && index) {
             const p = worldPositions(tile, pos.array), idx = index.array, G = this.ground || (() => 0);
             const groups = geometry.groups.length ? geometry.groups : [{ start: 0, count: idx.length, materialIndex: 0 }];
@@ -778,6 +782,7 @@ export class GrassSystem {
                 const mat = Array.isArray(tile.material) ? tile.material[group.materialIndex] : tile.material;
                 if (!mat || (!terrain && !mat.userData.grassFriendly)) continue;
                 for (let i = group.start, end = group.start + group.count; i < end; i += 3) {
+                    if (++steps % 250 === 0) yield;
                     const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
                     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
                     const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
@@ -800,7 +805,7 @@ export class GrassSystem {
         for (const tile of this.groundTiles) {
             const bb = this._bounds(tile);
             if (!bb || bb.maxX < ox || bb.minX > ox + size || bb.maxZ < oz || bb.minZ > oz + size) continue;
-            const t = this._groundFor(tile);
+            const t = yield* this._groundFor(tile);
             yield;
             for (let i = 0; i < t.length; i += 9) {
                 const x0 = t[i], y0 = t[i + 1], z0 = t[i + 2], x1 = t[i + 3], y1 = t[i + 4], z1 = t[i + 5], x2 = t[i + 6], y2 = t[i + 7], z2 = t[i + 8];
@@ -845,13 +850,11 @@ export class GrassSystem {
         return this.ground ? this.ground(x, z) : 0;
     }
 
-    _blockersFor(tile) {
+    *_blockersFor(tile) {
         let cached = this._blockerCache.get(tile.uuid);
         if (!cached) {
-            const t0 = performance.now();
-            cached = this._extractBlockers(tile);
+            cached = yield* this._extractBlockers(tile);
             this._blockerCache.set(tile.uuid, cached);
-            this.maxExtractMs = Math.max(this.maxExtractMs || 0, performance.now() - t0);
         }
         return cached;
     }
@@ -904,7 +907,7 @@ export class GrassSystem {
         const lists = [];
         for (const t of tiles) {
             const had = this._blockerCache.has(t.uuid);
-            lists.push(this._blockersFor(t));
+            lists.push(yield* this._blockersFor(t));
             if (!had) yield;   // (a tile not seen before is a few ms to sort through)
         }
         if (this._insideTris) lists.push(this._insideTris);
@@ -1071,8 +1074,10 @@ export class GrassSystem {
             const h = o.maskSize / 2, reach = h - o.distantHalfSize;
             const covered = Math.abs(cameraPosition.x - this.maskOrigin.x - h) < reach && Math.abs(cameraPosition.z - this.maskOrigin.y - h) < reach;
             this._runJob(covered ? 2 : Infinity);
-        } else if (this._prefetchQueue.length > 0) {
-            this._blockersFor(this._prefetchQueue.pop());
+        } else if (this._prefetch || this._prefetchQueue.length > 0) {
+            const t0 = performance.now();
+            this._prefetch = this._prefetch || this._blockersFor(this._prefetchQueue.pop());
+            while (this._prefetch && performance.now() - t0 < 1.5) if (this._prefetch.next().done) this._prefetch = null;
         }
 
         // (the wind's clock is vegetationWind.js updateWind's; kept going here too for a GrassSystem on its own)

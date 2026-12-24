@@ -17,14 +17,15 @@ const POST_H = 0.78, BEAM_LO = 0.5, BEAM_HI = 0.82, POST_W = 0.15, BOX_EVERY = 2
 let _mat = null;
 const material = () => _mat || (_mat = new THREE.MeshStandardMaterial({ color: 0xb4b9bd, roughness: 0.45, metalness: 0.55, side: THREE.DoubleSide }));
 
-/** The rails' triangles (positions round `origin`, normals): posts and the beam's two faces. */
-export function railGeometry(lines, ground, origin) {
+/** The rails' triangles (positions round `origin`, normals): posts and the beam's two faces. A job: yields as it goes. */
+export function* railGeometry(lines, ground, origin) {
     const pos = [], nor = [];
     const quad = (a, b, c, d, n) => { for (const p of [a, b, c, a, c, d]) { pos.push(p[0] - origin.x, p[1], p[2] - origin.z); nor.push(n[0], n[1], n[2]); } };
     for (const f of lines) {
         const p = [];
         for (let i = 0; i + 1 < f.length; i += 2) { const x = f[i] / 10, z = f[i + 1] / 10; p.push([x, ground(x, z), z]); }
         for (let i = 0; i < p.length; i++) {
+            if (i % 16 === 0) yield;
             const [x, y, z] = p[i];
             const q = p[Math.min(p.length - 1, i + 1)], o = p[Math.max(0, i - 1)];
             let dx = q[0] - o[0], dz = q[2] - o[2];
@@ -69,9 +70,9 @@ export class OhioGuardrails extends OhioChunks {
         return true;
     }
 
-    make(data, origin) {
+    *make(data, origin) {
         const lines = data.lines || [];
-        const { pos, nor } = railGeometry(lines, this.ground, origin);
+        const { pos, nor } = yield* railGeometry(lines, this.ground, origin);
         if (!pos.length) return null;
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -87,6 +88,7 @@ export class OhioGuardrails extends OhioChunks {
         const cols = [];
         if (this.addCollider) {
             for (const f of lines) {
+                yield;
                 for (let i = 0; i + 3 < f.length; i += 2 * BOX_EVERY / 2) {
                     const x0 = f[i] / 10, z0 = f[i + 1] / 10, x1 = f[i + 2] / 10, z1 = f[i + 3] / 10, y = this.ground(x0, z0);
                     const e = this.addCollider(Math.min(x0, x1) - 0.12, y - 0.2, Math.min(z0, z1) - 0.12, Math.max(x0, x1) + 0.12, y + POST_H, Math.max(z0, z1) + 0.12);
