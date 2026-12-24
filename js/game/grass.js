@@ -957,6 +957,7 @@ export class GrassSystem {
 
         for (const [rx0, rz0, rx1, rz1] of this.blockRects) {
             const ix0 = Math.max(0, Math.floor((rx0 - ox) / res)), ix1 = Math.min(n - 1, Math.ceil((rx1 - ox) / res));
+            if (ix1 < ix0) continue;   // (off to one side: a negative end below would count from the array's end and clear every blade)
             const iz0 = Math.max(0, Math.floor((rz0 - oz) / res)), iz1 = Math.min(n - 1, Math.ceil((rz1 - oz) / res));
             for (let iz = iz0; iz <= iz1; iz++) data.fill(0, iz * n + ix0, iz * n + ix1 + 1);
         }

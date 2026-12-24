@@ -8,7 +8,7 @@
  * ground (the lidar's water level: lakes come out flat, rivers follow their fall), lifted LIFT; the lines are ribbons
  * sampled every few metres, each cross-section at the highest ground across it. Grass keeps off them.
  *
- *   const ow = new OhioWater({ ground, terrain, material: () => waterSystem.material, grass: () => grassSystem });
+ *   const ow = new OhioWater({ ground, terrain, material: () => waterSystem.material, water: () => waterSystem, grass: () => grassSystem });
  *   await ow.init();  scene.add(ow.root);  ow.update(x, z, cameraPosition, viewDistance) each frame
  */
 import * as THREE from 'three';
@@ -66,9 +66,9 @@ export function waterGeometry(data, ground, origin) {
 }
 
 export class OhioWater extends OhioChunks {
-    constructor({ ground = null, terrain = null, material = null, grass = null, baseUrl = '/mapohio/water/' } = {}) {
+    constructor({ ground = null, terrain = null, material = null, water = null, grass = null, baseUrl = '/mapohio/water/' } = {}) {
         super({ baseUrl, load: 1500, drop: 2300, name: 'ohioWater' });
-        Object.assign(this, { ground, terrain, material, grass });
+        Object.assign(this, { ground, terrain, material, water, grass });
         this._fallback = null;
     }
 
@@ -102,6 +102,8 @@ export class OhioWater extends OhioChunks {
         mesh.position.set(origin.x, 0, origin.z);
         mesh.updateMatrix();
         mesh.matrixAutoUpdate = false;
+        const W = this.water && this.water();
+        if (W) W.addSurface('ohio:' + k, tris, pos);      // (to swim in, and its depth)
         const g2 = this.grass && this.grass();
         if (g2 && g2.setBlockerSet) g2.setBlockerSet('ohiowater:' + k, Float32Array.from(tris));
         return {
@@ -111,6 +113,8 @@ export class OhioWater extends OhioChunks {
     }
 
     dropped(k) {
+        const W = this.water && this.water();
+        if (W) W.removeSurface('ohio:' + k);
         const g = this.grass && this.grass();
         if (g && g.setBlockerSet) g.setBlockerSet('ohiowater:' + k, null);
     }

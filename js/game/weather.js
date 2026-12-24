@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { WET, Wetness, setSky } from './wetGround.js';
 
 // Rain and snow: blended as usual, but leaving the picture's alpha be (photoFx.js keeps what mirrors what there)
-const DROP_BLEND = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+export const DROP_BLEND = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
 
 /** What each kind of weather is at full intensity. */
 export const WEATHER = Object.freeze({

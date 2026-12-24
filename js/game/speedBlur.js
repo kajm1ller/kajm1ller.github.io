@@ -122,6 +122,7 @@ export class SpeedBlur {
         this._prevViewProj = new THREE.Matrix4();
         this._prevCamPos = new THREE.Vector3();
         this._hasPrev = false;
+        this.mirror = null;           // water.js WaterMirror: takes the finished picture for the water to reflect
         this.post = null;             // postFx.js: AO, bloom and grading in the same pass (every frame)
         this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
         this.mat = new THREE.ShaderMaterial({
@@ -202,6 +203,7 @@ export class SpeedBlur {
             }
             renderer.setRenderTarget(prevTarget);
             renderer.render(this.quadScene, this.camera);
+            if (this.mirror) this.mirror.grab(renderer, u.tScene.value, this.rt.depthTexture, camera, this.rt.width, this.rt.height);
         } else {
             renderer.render(scene, camera);
         }

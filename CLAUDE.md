@@ -112,7 +112,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Blood pools**: game.html `createBloodPool`.
 - **Driver's seat feel**, **Radio hotkeys, key and handbrake**: camera.js, carInterior.js, steeringHands.js, beatTracker.js; `__RADIO__`; tests steeringHands, beatTracker, rimTapping.
 - **The car radio (real Ohio stations)**: radioTuner.js, data/radioStations.json (tools/buildRadioStations.mjs), server.js `/api/radio/:id` + `/api/radio-now`; `__RADIO__` (`stats()`, `tune()`, `source()`); test radioTuner.
-- **Water**, **Fishing**: water.js, ohioWater.js (+ tools/ohio/buildOhioWater.mjs, mapohio/water/; `__OHIOWATER__`; test ohioWater), fishing.js, fishFight.js, fishingUI.js, fishSpecies.js; `__WATER__`, `__FISHING__`; tools/fishingPreview.html; tests fishFight, fishSpecies.
+- **Water**, **Swimming**, **Under water**, **Fishing**: water.js, swimming.js, underwater.js, ohioWater.js (+ tools/ohio/buildOhioWater.mjs, mapohio/water/; `__OHIOWATER__`; test ohioWater), fishing.js, fishFight.js, fishingUI.js, fishSpecies.js; `__WATER__`, `__SWIM__`, `__UNDERWATER__`, `__FISHING__`; tools/fishingPreview.html; tests swimming, fishFight, fishSpecies.
 - **The flying car**: flyingCar.js; `__FLYCAR__`; test flyingCar.
 - **Imogen**: imogen.js, imogenIntros.js, imogenComet.js, imogenFishing.js, imogenSwarm.js; `__IMOGEN__`.
 - **Graded roads (Ohio)** (and road surfaces: terrain.js `roadDeckAt` / `drawnAt`), **Guard rails on ramps**: tools/ohio/gradeRoads.mjs, terrain.js, mapPartParse.js, mapStream.js `_buildGround`, guardrails.js (+ tools/ohio/buildGuardrails.mjs); `__GUARDRAILS__`; test guardrails.

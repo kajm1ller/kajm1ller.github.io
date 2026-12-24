@@ -997,7 +997,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             <section data-tab="controls" data-name="Controls">
                 <div data-settings="controls"></div>
                 <h3>On foot</h3>
-<dl class="set-keys"><dt>W A S D</dt><dd>Walk (Shift runs, Space jumps)</dd><dt>E</dt><dd>Use, open, get in, talk</dd><dt>Left / right click</dt><dd>Use what you hold / aim, or cover up</dd><dt>Tab</dt><dd>Weapon wheel</dd><dt>R</dt><dd>Reload</dd><dt>K / middle click</dt><dd>Kick people, doors, cars and things (look down at someone to stomp)</dd><dt>G / F</dt><dd>Grab / pin to a wall (bare hands)</dd><dt>Up arrow</dt><dd>Phone</dd><dt>Y</dt><dd>Set the phone down to film</dd></dl>                <h3>Driving and flying</h3>
+<dl class="set-keys"><dt>W A S D</dt><dd>Walk (Shift runs, Space jumps). In water: swim where you look, Space up, C down</dd><dt>E</dt><dd>Use, open, get in, talk</dd><dt>Left / right click</dt><dd>Use what you hold / aim, or cover up</dd><dt>Tab</dt><dd>Weapon wheel</dd><dt>R</dt><dd>Reload</dd><dt>K / middle click</dt><dd>Kick people, doors, cars and things (look down at someone to stomp)</dd><dt>G / F</dt><dd>Grab / pin to a wall (bare hands)</dd><dt>Up arrow</dt><dd>Phone</dd><dt>Y</dt><dd>Set the phone down to film</dd></dl>                <h3>Driving and flying</h3>
 <dl class="set-keys"><dt>W A S D</dt><dd>Drive (Space is the handbrake)</dd><dt>V</dt><dd>Driver or chase view</dd><dt>H</dt><dd>Horn</dd><dt>R / N</dt><dd>Radio / next song</dd><dt>O or Alt</dt><dd>Nitrous or boosters, held</dd><dt>K</dt><dd>Flying cars: take off and land</dd></dl>                <h3>Everywhere</h3>
 <dl class="set-keys"><dt>` or Esc</dt><dd>This menu</dd><dt>/</dt><dd>Console</dd><dt>T</dt><dd>Chat (multiplayer)</dd><dt>F12</dt><dd>Fly camera</dd></dl>
             </section>
@@ -1152,6 +1152,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { GrassSystem } from './js/game/grass.js';
         import { updateWind } from './js/game/vegetationWind.js';
         import { WaterSystem } from './js/game/water.js';
+        import { Underwater } from './js/game/underwater.js';
+        import { SWIM, Swimmer, SwimArms } from './js/game/swimming.js';
         import { FishingGame, FISHING_ROD_ID } from './js/game/fishing.js';
         import { FlyingCars, setFlight } from './js/game/flyingCar.js';
         import { SpaceWorld, SPACE } from './js/game/spaceWorld.js';
@@ -1580,7 +1582,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let autoShopView = null;     // (the camera's view to go back to after the mod screen)         // Redline Auto & Speed (js/game/autoShop.js): built with it
         const _grassCars = [], _grassNear = [];
         // The ponds and streams: live surface, splashes, depth (water.js); swimming / sinking cars below (WATER)
-        let waterSystem = null;
+        let waterSystem = null, underwater = null;
         const grassFeetPos = new THREE.Vector3();
 
         // ============ CITY-WIDE ROAD & SIDEWALK NETWORK ============
@@ -5181,6 +5183,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             viewmodelRoot.scale.x = -1;
             viewmodelScene.add(viewmodelRoot);
             viewmodelScene.add(kickLeg.root);     // (not in the mirrored root: it's your right leg)
+            viewmodelScene.add(swimArms.root);
 
             const handsVM = createHandsViewmodel();
             viewmodelSprayCan = createSprayCanViewmodel();
@@ -16816,11 +16819,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         
         // ============ WATER: swimming, diving, drowning, sinking cars, the view from under it ============
-        // The water's depth comes from the shore (water.js depthAt). Under WADE_DEPTH you wade along the bed; deeper you
-        // swim, floating with your head out (C dives, Space comes up). Under the surface your breath runs down
-        // (BREATH s), then you drown. A car that goes in floods, slows, stalls and sinks nose-first.
-        const SWIM = { WADE_DEPTH: 1.3, FLOAT: 1.5, DIVE: 1.5, RISE: 1.7, BUOY: 0.9, BREATH: 30, STROKE: 0.85 };
-        const swim = { on: false, wading: false, under: false, surface: 0, breath: 1, strokeT: 0, drownT: 0, up: false, down: false, vy: 0 };
+        // How you move in it is swimming.js (Swimmer): wading, swimming at the surface (Shift sprints), diving (look down and
+        // swim, or C; Space comes up). Under the surface your breath runs down (BREATH s), then you drown. A car that goes in
+        // floods, slows, stalls and sinks nose-first.
+        const BREATH = 45;
+        const swim = { on: false, wading: false, under: false, surface: 0, breath: 1, drownT: 0, up: false, down: false, bubbleT: 0, roll: 0 };
+        const swimmer = new Swimmer(), swimArms = new SwimArms();
+        window.__SWIM__ = { swim, swimmer, arms: swimArms };
         const swimHud = document.createElement('div');
         swimHud.id = 'breath-meter';
         swimHud.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);width:180px;height:8px;border-radius:4px;background:rgba(0,0,0,0.45);display:none;z-index:30;overflow:hidden';
@@ -16828,55 +16833,63 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         document.body.appendChild(swimHud);
         const underwaterEl = document.createElement('div');
         underwaterEl.id = 'underwater';
-        underwaterEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:none;z-index:5;background:radial-gradient(ellipse at center, rgba(40,80,55,0.18) 0%, rgba(10,30,20,0.62) 100%)';
+        underwaterEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:none;z-index:5;background:radial-gradient(ellipse at center, rgba(20,90,90,0) 45%, rgba(2,24,28,0.5) 100%)';
         document.body.appendChild(underwaterEl);
 
-        /** On foot: in the water? Moves the player up / down in it and returns true (false on dry land). */
-        function updateSwimming(dt, moving) {
-            const s = waterSystem ? waterSystem.surfaceAt(myPosition.x, myPosition.z) : null;
-            if (s === null) {
-                if (swim.on) { swim.on = swim.wading = swim.under = false; swim.up = swim.down = false; }
-                return false;
-            }
-            const depth = waterSystem.depthAt(myPosition.x, myPosition.z);
-            const bed = s - depth;
+        /** The water you'd be in at (x, z) with your feet at y: its surface height, or null (dry land, up on a bridge, still in the air over it). */
+        function waterOnFoot(x, z, y) {
+            const s = waterSystem ? waterSystem.surfaceAt(x, z) : null;
+            if (s === null || y > s + 0.3) return null;
+            return floorUnder(x, z, y) > s + 0.5 ? null : s;
+        }
+
+        /** On foot in the water (its surface at `s`): one step of it, moving you. */
+        function swimStep(dt, s, input) {
+            const W = waterSystem, x0 = myPosition.x, z0 = myPosition.z;
             if (!swim.on) {
-                // in we go: a splash the size of how fast
-                waterSystem.splash(myPosition.x, s, myPosition.z, 0.5 + Math.min(1, footMotion.speed ? footMotion.speed / 6 : 0.5));
-                swim.vy = 0;
+                // in you go, with the speed you had
+                swimmer.reset();
+                swimmer.vx = footMotion.vx;
+                swimmer.vz = footMotion.vz;
+                swimmer.vy = Math.max(-11, fall.vy);
+                const hit = Math.hypot(swimmer.vx, swimmer.vz) / 9 + Math.abs(swimmer.vy) / 5;
+                W.splash(x0, s, z0, 0.3 + Math.min(1.7, hit));
+                swim.on = true;
             }
-            swim.on = true;
+            fall.vy = 0;
+            fall.air = 0;
             swim.surface = s;
-            swim.wading = depth < SWIM.WADE_DEPTH;
-            const floatY = s - SWIM.FLOAT;             // feet with the head just out
-            if (swim.wading) {
-                // walking on the bed
-                myPosition.y += (bed - myPosition.y) * Math.min(1, dt * 6);
-                swim.vy = 0;
-            } else {
-                // swimming: C dives, Space comes up, otherwise you float up to the surface
-                let want = swim.down ? -SWIM.DIVE : swim.up ? SWIM.RISE : (myPosition.y < floatY - 0.05 ? SWIM.BUOY : 0);
-                swim.vy += (want - swim.vy) * Math.min(1, dt * 4);
-                myPosition.y += swim.vy * dt;
-                if (myPosition.y > floatY) {
-                    // bobbing at the surface
-                    myPosition.y += (floatY + Math.sin(performance.now() / 600) * 0.04 - myPosition.y) * Math.min(1, dt * 5);
-                    if (swim.vy > 0) swim.vy = 0;
-                }
-                if (myPosition.y < bed) { myPosition.y = bed; swim.vy = Math.max(0, swim.vy); }
-                // strokes: a splash and a ring at the surface, a soft swish underneath
-                if (moving) {
-                    swim.strokeT -= dt;
-                    if (swim.strokeT <= 0) {
-                        swim.strokeT = SWIM.STROKE;
-                        const atTop = myPosition.y > floatY - 0.3;
-                        if (atTop) waterSystem.splash(myPosition.x - Math.sin(fpCameraYaw) * 0.5, s, myPosition.z - Math.cos(fpCameraYaw) * 0.5, 0.22, true);
-                        else waterSystem.splashSound(0.3, 0.25);
-                        waterSystem.ripple(myPosition.x, myPosition.z, atTop ? 0.04 : 0.015);
-                    }
-                }
+            const r = swimmer.step(dt, input, { y: myPosition.y, surface: s, depth: W.depthAt(x0, z0) });
+            if (r.dx || r.dz) movePlayerBy(r.dx, r.dz);
+            // (deep down you can't swim in under the bank: only up at the surface can you climb out)
+            if (W.surfaceAt(myPosition.x, myPosition.z) === null && r.y < s - 1.75) { myPosition.x = x0; myPosition.z = z0; }
+            swimmer.blocked(myPosition.x - x0, myPosition.z - z0, dt);
+            myPosition.y = r.y;
+            swim.wading = swimmer.mode === 'wade';
+            const fx = -Math.sin(fpCameraYaw), fz = -Math.cos(fpCameraYaw);
+            if (r.stroke) {
+                if (swimmer.mode === 'surface') {
+                    // the hand going in, out in front
+                    const hx = myPosition.x + fx * 0.75 - fz * 0.2 * r.stroke, hz = myPosition.z + fz * 0.75 + fx * 0.2 * r.stroke;
+                    W.splash(hx, s, hz, 0.1 + swimmer.effort * 0.12, false);
+                    W.splashSound(0.25 + swimmer.effort * 0.3, 0.5);
+                    W.ripple(myPosition.x, myPosition.z, 0.03 + swimmer.effort * 0.03);
+                } else W.splashSound(1.6, 0.16);
             }
-            return true;
+            if (swim.wading && swimmer.speed > 1) {
+                swim.bubbleT -= dt * swimmer.speed;
+                if (swim.bubbleT <= 0) { swim.bubbleT = 1.5; W.splash(myPosition.x, s, myPosition.z, 0.14, false); W.splashSound(0.3, 0.45); }
+            }
+            if (r.entered === 'under') { W.splash(myPosition.x, s, myPosition.z, 0.5); W.bubbles(myPosition.x + fx * 0.3, myPosition.y + 1.5, myPosition.z + fz * 0.3, s, 26, 0.35); }
+            else if (r.entered === 'surface') W.splash(myPosition.x + fx * 0.2, s, myPosition.z + fz * 0.2, 0.45);
+        }
+
+        function leaveWater() {
+            // (out onto the bank at the pace you came)
+            footMotion.vx = swimmer.vx * 0.6;
+            footMotion.vz = swimmer.vz * 0.6;
+            swim.on = swim.wading = swim.under = swim.up = swim.down = false;
+            swimmer.reset();
         }
 
         /** Breath, drowning and the murky view when the camera is under the surface (every frame, after dayNight). */
@@ -16887,24 +16900,36 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const s = waterSystem.surfaceAt(camera.position.x, camera.position.z);
             const under = s !== null && camera.position.y < s - 0.02;
             swim.under = under && swim.on;
-            // the view: dense green-brown murk (Bowling Green's ponds aren't clear)
+            // the view: green-blue water closing in, darker the deeper you are and by night
             if (under && scene.fog) {
                 if (!_fogSave.saved) { _fogSave.saved = true; _fogSave.near = scene.fog.near; _fogSave.far = scene.fog.far; }
-                const deep = Math.min(1, (s - camera.position.y) / 4);
-                scene.fog.color.setRGB(0.09 - 0.05 * deep, 0.19 - 0.08 * deep, 0.13 - 0.05 * deep);
-                scene.fog.near = 0.3;
-                scene.fog.far = 9 - 4 * deep;
+                const deep = Math.min(1, (s - camera.position.y) / 6), day = 0.1 + 0.9 * dayNight.daylight;
+                scene.fog.color.setRGB((0.13 - 0.07 * deep) * day, (0.4 - 0.16 * deep) * day, (0.41 - 0.14 * deep) * day);
+                underwater.direct = !(speedBlur && speedBlur.post);
+                if (underwater.direct) scene.fog.color.convertSRGBToLinear();
+                scene.fog.near = 0.5;
+                scene.fog.far = 19 - 4 * deep;
                 if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color);
             } else if (_fogSave.saved) {
                 scene.fog.near = _fogSave.near;
                 scene.fog.far = _fogSave.far;
                 _fogSave.saved = false;
             }
+            if (underwater) underwater.update(dt, camera, under ? s : null, scene.fog && scene.fog.color);
+            if (swim.under && playerHealth > 0) {
+                // you breathe out as you go
+                swim.bubbleT -= dt;
+                if (swim.bubbleT <= 0) {
+                    swim.bubbleT = 1.6 + Math.random() * 1.8;
+                    const fx = -Math.sin(fpCameraYaw), fz = -Math.cos(fpCameraYaw);
+                    waterSystem.bubbles(camera.position.x + fx * 0.3, camera.position.y - 0.35, camera.position.z + fz * 0.5, s, 7, 0.1);
+                }
+            }
             underwaterEl.style.display = under ? 'block' : 'none';
             // breath: runs down under the surface (on foot or sinking in a car), comes back up top
             const alive = playerHealth > 0;
             if (under && alive) {
-                swim.breath = Math.max(0, swim.breath - dt / SWIM.BREATH);
+                swim.breath = Math.max(0, swim.breath - dt / BREATH);
                 if (swim.breath <= 0) {
                     swim.drownT += dt;
                     if (swim.drownT >= 1) { swim.drownT = 0; damagePlayer(12, true); }
@@ -16924,15 +16949,24 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function updateCarInWater(v, dt) {
             if (v.flight && v.flight.on) return;   // (up on its lift fans)
             if (!waterSystem) return;
-            const s = waterSystem.surfaceAt(v.position.x, v.position.z);
+            let s = waterSystem.surfaceAt(v.position.x, v.position.z);
+            if (s !== null && !(v._water && v._water.sink > 0.05) && v.position.y > s + 0.6) s = null;      // (over it on a bridge, or in the air)
             const W = v._water || (v._water = { t: 0, sink: 0, stalled: false, bubbleT: 0 });
             if (s === null) {
                 if (W.t > 0 && W.sink < 0.3) { W.t = 0; W.sink = 0; v.waterPitch = 0; v.position.y = groundY(v.position.x, v.position.z); }
                 return;
             }
+            const shallow = waterSystem.depthAt(v.position.x, v.position.z);
+            if (shallow < 0.6 && W.sink < 0.3) {
+                // only a creek or the edge: through it, throwing spray
+                v.speed *= Math.exp(-0.5 * dt);
+                W.bubbleT -= dt * Math.abs(v.speed);
+                if (W.bubbleT <= 0 && Math.abs(v.speed) > 1) { W.bubbleT = 1.2; waterSystem.splash(v.position.x, s, v.position.z, Math.min(1.6, 0.3 + Math.abs(v.speed) / 14), W.fordT !== 1); W.fordT = 1; }
+                return;
+            }
             if (W.t === 0) waterSystem.splash(v.position.x, s, v.position.z, 2.2 + Math.min(2, Math.abs(v.speed) / 8));
             W.t += dt;
-            const depth = waterSystem.depthAt(v.position.x, v.position.z);
+            const depth = shallow;
             // the water drags it to a stop; once it's sinking it can't be driven at all
             v.speed *= Math.exp(-(W.sink > 0.4 ? 6 : 2.2) * dt);
             v.velocity.x *= Math.exp(-(W.sink > 0.4 ? 6 : 2.2) * dt);
@@ -17005,7 +17039,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const haul = (grab && (grab.mode === 'drag' || grab.mode === 'neck')) || (pvp && (pvp.mode === 'drag' || pvp.mode === 'neck')) ? 0.5
                 : walmart && walmart.pushing ? 0.8 : 1;   // (a shopping cart: no running with it)
             footMotion.hurt = Math.max(0, Math.min(1, (45 - playerHealth) / 35));   // below 45 hp you start to limp
-            const want = footMotion.update(dt, { fwd: inFwd, side: inSide, yaw: fpCameraYaw, speed: baseMoveSpeed * 60 * haul, running: isRunning && haul === 1 });
+            const wetAt = waterOnFoot(myPosition.x, myPosition.z, myPosition.y);
+            if (wetAt === null && swim.on) leaveWater();
+            const want = footMotion.update(dt, { fwd: wetAt === null ? inFwd : 0, side: wetAt === null ? inSide : 0, yaw: fpCameraYaw, speed: baseMoveSpeed * 60 * haul, running: isRunning && haul === 1 });
             const startX = myPosition.x, startZ = myPosition.z;
             let mdx = want.dx, mdz = want.dz;
             if (houseSleep && houseSleep.t < SLEEP.FADE + SLEEP.DARK) mdx = mdz = 0;   // (asleep)
@@ -17016,25 +17052,26 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 mdx += _pRight.x * k;
                 mdz += _pRight.z * k;
             }
-            // In the water: wading is slow going, swimming slower
-            if (swim.on) { const k = swim.wading ? 0.6 : (swim.under ? 0.5 : 0.42); mdx *= k; mdz *= k; }
             const preX = myPosition.x, preZ = myPosition.z;
-            if (mdx || mdz) movePlayerBy(mdx, mdz);   // with wall sliding
+            if (wetAt !== null) {
+                swimStep(dt, wetAt, { fwd: inFwd, side: inSide, yaw: fpCameraYaw, pitch: fpCameraPitch, up: swim.up && !rooted, down: swim.down && !rooted, sprint: isRunning,
+                    scale: drugEffects.state.moveScale * haul });
+                if (lurch) movePlayerBy(mdx, mdz);
+            } else if (mdx || mdz) movePlayerBy(mdx, mdz);   // with wall sliding
             // a cart you're pushing rolls ahead of you; where it can't go, neither can you
             if (walmart && walmart.pushing && !walmart.playerMoved(myPosition, fpCameraYaw + Math.PI, dt)) { myPosition.x = preX; myPosition.z = preZ; }
-            // (deep down you can't swim in under the bank: only up at the surface can you climb out)
-            if (swim.on && waterSystem && waterSystem.surfaceAt(myPosition.x, myPosition.z) === null && myPosition.y < swim.surface - 1.75) {
-                myPosition.x = preX; myPosition.z = preZ;
-            }
             // Stairs and upstairs floors (the upstairs bars); at street level, up onto kerbs and sidewalks
             // (eased, so stepping up 15 cm doesn't jolt the view)
-            if (!updateSwimming(dt, (inFwd || inSide) && !helpless)) {
+            if (wetAt === null) {
                 const upstairs = Math.max(barSystem.upperFloorAt(myPosition.x, myPosition.z, myPosition.y), (garage && garage.contains(myPosition.x, myPosition.z) ? -Infinity : kajHouse.floorAt(myPosition.x, myPosition.z, myPosition.y)), interiors ? interiors.floorAt(myPosition.x, myPosition.z, myPosition.y) : -Infinity);
                 if (upstairs > -Infinity) { myPosition.y = upstairs; footLift = 0; }
                 else {
                     footLift += (sidewalkHeight(myPosition.x, myPosition.z) - footLift) * Math.min(1, dt * 14);
                     // the terrain (+ kerb / sidewalk); in a bar its own level floor
-                    const stand = floorUnder(myPosition.x, myPosition.z, myPosition.y, footLift);
+                    // (over water there's nothing to stand on: you drop in)
+                    let stand = floorUnder(myPosition.x, myPosition.z, myPosition.y, footLift);
+                    const pool = waterSystem ? waterSystem.surfaceAt(myPosition.x, myPosition.z) : null;
+                    if (pool !== null && stand < pool + 0.5) stand = Math.hypot(startX - fall.lastX, startZ - fall.lastZ) > 3 ? pool : pool - 6;
                     // (climbing out of the water: up the bank over a moment)
                     // (a teleport or a respawn, put down at y = 0 or anywhere, snaps straight onto it)
                     // Off a ledge (not a teleport): fall, and land on your legs
@@ -17052,7 +17089,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     } else {
                         fall.vy = 0;
                         fall.air = 0;
-                        myPosition.y = myPosition.y < stand - 0.05 && myPosition.y > stand - 1.6 ? Math.min(stand, myPosition.y + dt * 2.2) : stand;
+                        myPosition.y = myPosition.y < stand - 0.05 && myPosition.y > stand - 1.6 ? Math.min(stand, myPosition.y + dt * 3.4) : stand;
                     }
                 }
             }
@@ -17069,7 +17106,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     if (barShove.t <= 0) barShove = null;
                 }
             }
-            const footDown = footMotion.afterMove(myPosition.x - startX, myPosition.z - startZ, dt) && fall.air === 0;
+            const footDown = footMotion.afterMove(swim.on ? 0 : myPosition.x - startX, swim.on ? 0 : myPosition.z - startZ, dt) && fall.air === 0;
+            if (swim.on) footMotion.speed = swimmer.speed;
             fall.lastX = myPosition.x;
             fall.lastZ = myPosition.z;
 
@@ -17095,6 +17133,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             _pCameraTarget.copy(camera.position).addScaledVector(_pCameraForward, 10);
             camera.lookAt(_pCameraTarget);
             if (fc.roll) camera.rotateZ(fc.roll);
+            // the crawl rocks you from arm to arm; under water you bank into your turns
+            swim.roll += ((swim.on && swimmer.mode === 'surface' ? Math.sin(swimmer.phase * Math.PI * 2) * 0.035 * swimmer.effort : 0) - swim.roll) * Math.min(1, dt * 10);
+            if (Math.abs(swim.roll) > 1e-4) camera.rotateZ(swim.roll);
             if (dragCam > 0.01) {
                 // Dragging someone: the view pulls back behind and above you, over them
                 const bx = -Math.sin(fpCameraYaw), bz = -Math.cos(fpCameraYaw);
@@ -18058,6 +18099,19 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
             a.t += dt;
             movePlayerBy(a.vx * dt, a.vz * dt);
+
+            if (a.type === 'dive' && a.phase !== 'rise' && !swim.on && (a.phase === 'ground' || a.t > DIVE_AIR_TIME * 0.55)) {
+                // a dive into water: head first, and on under with the speed of it
+                const s = waterOnFoot(myPosition.x, myPosition.z, myPosition.y);
+                if (s !== null && waterSystem.depthAt(myPosition.x, myPosition.z) > SWIM.WADE) {
+                    footMotion.vx = a.vx * 0.75;
+                    footMotion.vz = a.vz * 0.75;
+                    fall.vy = -5.5;
+                    myPosition.y = s - 1.3;
+                    resetPlayerAction();
+                    return;
+                }
+            }
 
             if (a.type === 'dive') {
                 if (a.phase === 'air') {
@@ -21434,7 +21488,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     workers: lowSpecDevice ? 1 : 3,
                     radius: lowSpecDevice ? 1400 : 2200,
                     // new materials compile before the cell shows (a compile on screen freezes the game)
-                    prepare: (group) => { sweepSinglePass(group); return renderer.compileAsync(group, camera, scene); }
+                    prepare: (group) => { if (waterSystem) waterSystem.dress(group); sweepSinglePass(group); return renderer.compileAsync(group, camera, scene); }
                 });
                 // (out in Ohio a cell waits for the terrain tiles: its ground comes from them)
                 mapStream.tilesReady = terrain._tileAttach || null;
@@ -21585,7 +21639,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             window.__OHIOMARKS__ = ohioRoadMarkings;
             // Ohio's lakes, rivers and creeks round the player (ohioWater.js, tools/ohio/buildOhioWater.mjs), in the live water material
             if (new URLSearchParams(location.search).get('ohiowater') !== '0') {
-                ohioWater = new OhioWater({ ground: groundY, terrain, material: () => waterSystem && waterSystem.material, grass: () => grassSystem });
+                ohioWater = new OhioWater({ ground: groundY, terrain, material: () => waterSystem && waterSystem.material, water: () => waterSystem, grass: () => grassSystem });
                 scene.add(ohioWater.root);
                 ohioWater.init().then((o) => { if (o.have.size) bootLog(`Ohio water: ${o.have.size} blocks`, 'ok'); });
             }
@@ -21644,7 +21698,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             townProps.init().then((t) => { if (t.stats.towers) bootLog(`Modelled towns: ${t.stats.towers} water tower(s), hand-made looks for their buildings`, 'ok'); });
             window.__TOWNPROPS__ = townProps;
             try {
-                waterSystem = new WaterSystem(scene, anothermapoLoader.tiles, { audio: () => _carAudioCtx });
+                waterSystem = new WaterSystem(scene, anothermapoLoader.tiles, { audio: () => _carAudioCtx, sky: skyDomeMat.uniforms });
+                if (speedBlur) speedBlur.mirror = waterSystem.mirror;
+                underwater = new Underwater({ water: waterSystem, sun: skyDomeMat.uniforms.uSunDir, ground: () => [...anothermapoLoader.tiles, scene.getObjectByName('anothermapo_terrain_filler')] });
+                scene.add(underwater.root);
+                window.__UNDERWATER__ = underwater;
                 window.__WATER__ = waterSystem;   // debug: surfaceAt, depthAt, splash, ripple, getStats
                 bootLog(`Filled ${waterSystem.triangles} water surfaces`);
             } catch (err) {
@@ -21675,7 +21733,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             try {
                 const hiddenForCompile = [];
                 scene.traverse((o) => {
-                    if (o.isMesh && !o.visible && (o.name.startsWith('trees_') || o.name === 'grass_field')) {
+                    if (!o.visible && ((o.isMesh && (o.name.startsWith('trees_') || o.name === 'grass_field')) || o.name === 'underwater')) {
                         o.visible = true;
                         hiddenForCompile.push(o);
                     }
@@ -22117,7 +22175,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         bindMobileButton(document.getElementById('m-fire'), () => fireMouse('mousedown', 0), () => fireMouse('mouseup', 0, document), touchLook);
         // Aim down the sights / block: the right mouse button
         bindMobileButton(document.getElementById('m-aim'), () => fireMouse('mousedown', 2), () => fireMouse('mouseup', 2, document), touchLook);
-        bindMobileButton(document.getElementById('m-jump'), () => startDive());
+        bindMobileButton(document.getElementById('m-jump'), () => { if (swim.on) swim.up = true; else startDive(); }, () => { swim.up = false; });
         bindMobileButton(document.getElementById('m-reload'), () => startReload());
         bindMobileButton(document.getElementById('m-grab'), () => toggleGrab());
         bindMobileButton(document.getElementById('m-pin'), () => pinToWall());
@@ -22943,6 +23001,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             updateBrawl(renderDt);
             updateViewmodel();
             kickLeg.update(kicker.pose(), fpCameraPitch);
+            {
+                // in the water your arms swim (what you held is put away; wading, only empty hands are out for balance)
+                const wet = swim.on && playerController.getState() === 'ON_FOOT' && (!swim.wading || currentWeaponType() === 'hands') && !drugUse && phoneAmount < 0.01 && !brawler.act;
+                swimArms.update(renderDt, swimmer, fpCameraPitch, wet);
+                if (viewmodelRoot && (wet || swimArms.hid)) { swimArms.hid = wet; viewmodelRoot.visible = !wet; }
+            }
             updateDashBagVM();
             updateWmCartVM();
             updateWmHoldVM(renderDt);
@@ -23177,7 +23241,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // the auto shop's mod screen flies the camera round the car (autoShop.js / shopView.js)
             const modShopCam = !!(autoShop && autoShop.placeCamera(camera, renderDt));
             // Viewmodel (on foot OR in vehicle first-person aiming), lit like the world around it
-            const showViewmodel = !modShopCam && ((playerController.getState() === 'ON_FOOT' && !(swim.on && !swim.wading) && !vehicleTransition && !net.riding && !(lsdTrip && lsdTrip.phase !== 'colors')) ||
+            const showViewmodel = !modShopCam && ((playerController.getState() === 'ON_FOOT' && !vehicleTransition && !net.riding && !(lsdTrip && lsdTrip.phase !== 'colors')) ||
                 aircraftGunUp ||
                 (cameraController && cameraController.aimTransition > 0.4) ||
                 (drugUse && !vehicleTransition && !(lsdTrip && lsdTrip.phase !== 'colors')) ||
