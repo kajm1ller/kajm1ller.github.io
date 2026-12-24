@@ -1117,6 +1117,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { CloudLayer, createSkyMaterial, createSkyClouds, SKY_COLORS } from './js/game/environment.js';
         import { WeatherSystem, WEATHER_KINDS, TORNADO } from './js/game/weather.js';
         import { setWetEnabled, puddleAt } from './js/game/wetGround.js';
+        import { roadHeight } from './js/game/roadWear.js';
         import { GroundFx, surfaceGrip } from './js/game/groundFx.js';
         import { Wipers, WIPERS } from './js/game/wipers.js';
         import { Kicker, KickLeg } from './js/game/kick.js';
@@ -1808,7 +1809,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             for (const v of spawnedVehicles) near(v);
             if (policeSystem) for (const v of policeSystem.policeCars) near(v);
             near(playerVehicle);
-            if (mine) mine.surfaceGrip = surfaceGrip(softGroundAt(mine.position.x, mine.position.z), wet);
+            if (mine) {
+                const { x, z } = mine.position, soft = softGroundAt(x, z);
+                mine.surfaceGrip = surfaceGrip(soft, wet);
+                // the bumps you see in the road, through the suspension (roadWear.js)
+                const h = lowestSpec || soft ? 0 : roadHeight(x, z), up = h - (mine._roadHeight || 0);
+                mine._roadHeight = h;
+                if (up && Math.abs(up) < 0.03) mine.bump(up * 14, up > 0);
+            }
             groundFx.update(dt, { cars: _wxCars, mine, soft: softGroundAt, ground: groundY, wet, rain: w.rain, eye: camera.position, inside: inside || !!mine, audioCtx: _carAudioCtx,
                 walker: inV ? null : { x: myPosition.x, y: groundY(myPosition.x, myPosition.z, myPosition.y), z: myPosition.z, speed: footMotion.speed || 0 } });
             wipers.update(dt, { cars: _wxCars, mine, rain: inside ? 0 : Math.max(w.rain, w.snow * 0.5), eye: camera.position, light: 0.25 + 0.75 * dayNight.daylight });

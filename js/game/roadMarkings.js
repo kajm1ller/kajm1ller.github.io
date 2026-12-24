@@ -10,6 +10,7 @@
  *   scene.add(rm.root)
  */
 import * as THREE from 'three';
+import { wetMaterial } from './wetGround.js';
 import { OhioChunks } from './ohioChunks.js';
 
 let _mat = null;   // (one material for BG's markings and every Ohio chunk: compiled once)
@@ -62,7 +63,7 @@ export class RoadMarkings {
             for (const piece of pieces) this.stats.quads += ribbon(c, piece, C.WIDTH[kind] / 2, col[kind], C.LIFT);
             this.stats.lines++;
         }
-        const mat = _mat || (_mat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+        const mat = _mat || (_mat = wetMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), { worn: 'paint' }));
         for (const c of cells.values()) {
             if (!c.idx.length) continue;
             if (ox || oz) for (let i = 0; i < c.pos.length; i += 3) { c.pos[i] -= ox; c.pos[i + 2] -= oz; }

@@ -854,7 +854,10 @@ export class AnothermapoLoader {
             applyMapMaterialClass(batchMaterial, materialClass);
             batchMaterial.userData.batchKey = batchKey;
             // rain: wet roads and pavements with puddles, darker earth (wetGround.js)
-            if (surface !== 'water' && ['ROAD', 'PAVEMENT', 'MARKING', 'TERRAIN', 'GROUND'].includes(materialClass)) wetMaterial(batchMaterial, { puddles: materialClass === 'ROAD' || materialClass === 'PAVEMENT' });
+            if (surface !== 'water' && ['ROAD', 'PAVEMENT', 'MARKING', 'TERRAIN', 'GROUND'].includes(materialClass)) {
+                const asphalt = materialClass === 'ROAD' && /ASPHALT/.test(mName + (map && map.userData && map.userData.sourceUrl || '').toUpperCase());
+                wetMaterial(batchMaterial, { puddles: materialClass === 'ROAD' || materialClass === 'PAVEMENT', worn: asphalt ? 'road' : null });
+            }
             // Tags for GrassSystem: hard ground surfaces clear grass, natural ground keeps it
             const texUrl = map && map.userData ? (map.userData.sourceUrl || '') : '';
             batchMaterial.userData.grassBlocker = GRASS_BLOCKER_TEXTURES.test(texUrl) ||
