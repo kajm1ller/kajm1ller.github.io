@@ -9,7 +9,7 @@ test('someone keeps their voice, of their sex, and a crowd sounds like a crowd',
     for (let i = 1; i <= 400; i++) {
         const female = i % 2 === 0, V = ttsVoiceFor(i * 7919, female);
         assert.ok((female ? TTS_VOICES.f : TTS_VOICES.m).includes(V.voice), V.voice);
-        assert.ok(V.speed >= 0.8 && V.speed <= 1.25);
+        assert.ok(V.speed >= 0.8 && V.speed <= 1.5);
         assert.ok(female ? V.detune >= 0.98 : V.detune <= 1.02, `${V.detune}`);
         used.add(V.voice);
         sounds.add(`${V.voice}/${V.speed}/${V.detune.toFixed(3)}`);

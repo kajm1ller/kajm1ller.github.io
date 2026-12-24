@@ -22,7 +22,7 @@ const QUEUE_MAX = 24;
 const JOB_TIMEOUT = 20000;
 
 const normText = (t) => String(t || '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
-const normSpeed = (s) => Math.round(Math.max(0.8, Math.min(1.25, +s || 1)) * 20) / 20;
+const normSpeed = (s) => Math.round(Math.max(0.8, Math.min(1.5, +s || 1)) * 20) / 20;
 const cacheKey = (text, voice, speed) => crypto.createHash('sha1').update(`${voice}|${speed}|${text}`).digest('hex');
 /** Which engine says it: Kokoro's voices are af_heart-style ids, Kitten's capitalised names. */
 const engineOf = (voice) => (/^[ab][fm]_[a-z]+$/.test(voice) ? 'kokoro' : 'kitten');

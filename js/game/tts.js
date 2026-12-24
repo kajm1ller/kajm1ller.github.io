@@ -28,7 +28,7 @@ export const TTS_CFG = Object.freeze({
 });
 /** Fixed people: Kaj (seed 90210, his commentary and orders), the 911 operator / police dispatcher. */
 export const KAJ_SEED = 90210;
-const FIXED = { [KAJ_SEED]: { voice: 'Leo', speed: 1.05, detune: 1 }, 91100911: { voice: 'Bella', speed: 1, detune: 1 } };
+const FIXED = { [KAJ_SEED]: { voice: 'Leo', speed: 1.35, detune: 1 }, 91100911: { voice: 'Bella', speed: 1, detune: 1 } };
 
 /** Whether the server makes voices: null (not known yet), true, false (never: the old voices). */
 export const KOKORO = { ok: null, voices: null, tries: 0 };

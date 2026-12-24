@@ -41,7 +41,7 @@ export function voiceRate(who, female, seed = 1) {
 export function maleVoiceUrl(text, who, seed = 1) {
     const r = mix(seed, 9);
     const pitch = who === 'kaj' ? 6 : who === 'unit' ? -32 + Math.round(r * 14) : -24 + Math.round(r * 22);
-    const rate = who === 'kaj' ? 1.15 : who === 'unit' ? 1.12 : 1.02 + r * 0.12;
+    const rate = who === 'kaj' ? 1.35 : who === 'unit' ? 1.12 : 1.02 + r * 0.12;
     return `/api/vlog-voice?text=${encodeURIComponent(text)}&pitch=${pitch}&rate=${rate.toFixed(2)}`;
 }
 /** Whether the server's male voice works (cleared the first time it doesn't: Google's from then on). */

@@ -499,7 +499,7 @@ app.get('/api/radio-now', (req, res) => {
 });
 
 // Everyone's voices (js/game/tts.js): Kitten TTS and Kokoro made here, or baked ahead (tools/bakeVoices.mjs) (kokoroTts.js, in a worker thread), a WAV per line, kept.
-// voice: one of /api/tts/voices; speed: 0.8..1.25 in steps of 0.05 (few steps: more lines found already made);
+// voice: one of /api/tts/voices; speed: 0.8..1.5 in steps of 0.05 (few steps: more lines found already made);
 // p=1: someone talking to you (made before passing remarks). A line whose asker hung up before it was started is skipped.
 const kokoro = require('./kokoroTts');
 kokoro.start();

@@ -25,6 +25,7 @@ const tts = createRequire(import.meta.url)(path.join(ROOT, 'kokoroTts.js'));
 const args = process.argv.slice(2);
 const DRY = args.includes('--dry');
 const ONLY = (args.find((a) => a.startsWith('--only=')) || '').slice(7) || null;
+const VOICE = (args.find((a) => a.startsWith('--voice=')) || '').slice(8) || null;      // (just this one: --voice=Leo is Kaj)
 
 const strings = (v, out) => { if (typeof v === 'string') out.push(v); else if (Array.isArray(v)) v.forEach((x) => strings(x, out)); else if (v && typeof v === 'object') Object.values(v).forEach((x) => strings(x, out)); return out; };
 const theirs = strings(THEY, []), yours = strings(YOU, []);
@@ -38,6 +39,7 @@ const jobs = { kitten: [], kokoro: [] };
 const add = (texts, voice, speed) => {
     const engine = tts.engineOf(voice);
     if (ONLY && engine !== ONLY) return;
+    if (VOICE && voice !== VOICE) return;
     for (const text of texts) {
         const key = tts.cacheKey(text, voice, tts.normSpeed(speed));
         if (fs.existsSync(path.join(tts.CACHE_DIR, key + '.mp3')) || fs.existsSync(path.join(tts.CACHE_DIR, key + '.wav'))) continue;
