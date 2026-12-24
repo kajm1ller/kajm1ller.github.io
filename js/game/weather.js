@@ -17,6 +17,9 @@
 import * as THREE from 'three';
 import { WET, Wetness, setSky } from './wetGround.js';
 
+// Rain and snow: blended as usual, but leaving the picture's alpha be (photoFx.js keeps what mirrors what there)
+const DROP_BLEND = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+
 /** What each kind of weather is at full intensity. */
 export const WEATHER = Object.freeze({
     clear:        { overcast: 0,    rain: 0,   snow: 0, fog: 1,    wind: 0.1,  lightning: 0,   white: 0 },
@@ -98,7 +101,7 @@ function buildRain(count) {
     g.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
     g.setAttribute('aEnd', new THREE.BufferAttribute(ends, 1));
     const mat = new THREE.ShaderMaterial({
-        name: 'WeatherRain', transparent: true, depthWrite: false, fog: false,
+        name: 'WeatherRain', transparent: true, depthWrite: false, fog: false, ...DROP_BLEND,
         uniforms: precipUniforms(60, 30, 14, 0xaebccc, { uLen: { value: 0.9 } }),
         vertexShader: WRAP + `
             uniform float uLen;
@@ -129,7 +132,7 @@ function buildSnow(count) {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
     const mat = new THREE.ShaderMaterial({
-        name: 'WeatherSnow', transparent: true, depthWrite: false, fog: false,
+        name: 'WeatherSnow', transparent: true, depthWrite: false, fog: false, ...DROP_BLEND,
         uniforms: precipUniforms(50, 24, 1.6, 0xf4f7ff, { uSize: { value: 0.07 }, uScale: { value: 500 } }),
         vertexShader: WRAP + `
             uniform float uSize, uScale;

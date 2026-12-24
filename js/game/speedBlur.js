@@ -178,13 +178,15 @@ export class SpeedBlur {
             const u = this.mat.uniforms;
             u.uBlur.value = blur ? 1 : 0;
             u.uPost.value = this.post ? 1 : 0;
+            let lit = null;           // (photoFx.js: the scene with its rays' light in)
             if (this.post) {
                 const fx = this.post.run(renderer, this.rt, camera);
                 u.tAo.value = fx.ao;
                 u.tBloom.value = fx.bloom;
                 u.uBloom.value = fx.bloomStrength;
+                lit = fx.scene || null;
             }
-            u.tScene.value = this.rt.texture;
+            u.tScene.value = lit || this.rt.texture;
             u.tDepth.value = this.rt.depthTexture;
             u.uProjInv.value.copy(camera.projectionMatrixInverse);
             u.uViewInv.value.copy(camera.matrixWorld);

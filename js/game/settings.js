@@ -21,6 +21,9 @@ export const SETTINGS = [
     { key: 'shadows', tab: 'graphics', label: 'Sun shadows', type: 'toggle', def: true },
     { key: 'ao', tab: 'graphics', label: 'Ambient occlusion', type: 'toggle', def: true, hint: 'Soft shading in corners.' },
     { key: 'bloom', tab: 'graphics', label: 'Bloom', type: 'toggle', def: true, hint: 'Glow round bright lights.' },
+    { key: 'rayTracing', tab: 'graphics', label: 'Ray tracing', type: 'select', def: 'high', options: [['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], hint: 'How finely light is traced. Lower runs faster.' },
+    { key: 'rtReflections', tab: 'graphics', label: 'Ray traced reflections', type: 'toggle', def: true, hint: 'Puddles, glass and car paint mirror what is really there.' },
+    { key: 'sunbeams', tab: 'graphics', label: 'Sunbeams', type: 'toggle', def: true },
     { key: 'motionBlur', tab: 'graphics', label: 'Motion blur when driving', type: 'range', min: 0, max: 1, step: 0.05, def: 1, fmt: pct },
     { key: 'grass', tab: 'graphics', label: 'Grass', type: 'toggle', def: true },
 

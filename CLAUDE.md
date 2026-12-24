@@ -123,6 +123,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Trains**: train.js; `__TRAINS__`. **Downtown cruiser**: downtownCruiser.js; `__CRUISER__`.
 - **Drive-throughs**, **Drive-thrus you use**: parkedCars.js, driveThru.js, driveThruMenu.js; `__DRIVETHRU__`; test driveThru.
 - **Speed blur**, **Post-processing and render cost (High)**, **Headlights**, **Drive benchmark**: speedBlur.js, postFx.js, headlights.js, tools/driveBench.js; `__POST__`, `__GFX__`.
+- **Photorealistic (ray traced)**: photoFx.js, rtScene.js, rtWorker.js, rtBvh.js; `__POST__` (`info()`, `show`, `level`); test photoFx.
 - **Sound effects bus**: soundFx.js.
 - **Gas stations**: gasStations.js; `__GAS__`; test gasStations.
 - **Map**, **Map data**, **Road widths (US)**, **Map loading**, **Terrain and bridges**: tools/usRoadWidths.mjs, tools/exportBg.mjs, cityMap.js, ohioMap.js (+ tools/buildOhioMap.mjs, tools/ohioMapPreview.html, test ohioMap), mapLoader.js, mapPartWorker.js, mapPartParse.js, terrain.js, bridges.js; `__TERRAIN__`, `__BRIDGES__`; tests mapPartParse, terrain, mapDrape.

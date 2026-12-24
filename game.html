@@ -774,6 +774,7 @@
                 <button type="button" class="gfx-option" data-quality="lowest"><b>Super low</b><span>Phones and weak laptops. Very Ugly</span></button>
                 <button type="button" class="gfx-option" data-quality="low"><b>Low</b><span>Balanced. For Mid range computers</span></button>
                 <button type="button" class="gfx-option" data-quality="high"><b>High</b><span>Play the Way Kaj intended you to play. Meant for Desktops</span></button>
+                <button type="button" class="gfx-option" data-quality="photo"><b>Photorealistic</b><span>Ray traced light, shadows and reflections. Needs a strong graphics card</span></button>
             </div>
             <button type="button" id="gfx-confirm">Load game</button>
         </div>
@@ -835,7 +836,7 @@
 
             // Graphics choice. ?quality= skips the question; otherwise the game module waits on
             // window.__gfxChoice before it builds anything (downloads carry on meanwhile). The last pick is preselected.
-            const QUALS = ['lowest', 'low', 'high'];
+            const QUALS = ['lowest', 'low', 'high', 'photo'];
             const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
             const loadingEl = document.getElementById('loading');
             const optionEls = Array.from(document.querySelectorAll('.gfx-option'));
@@ -1213,6 +1214,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { ImogenAngler } from './js/game/imogenFishing.js';
         import { SpeedBlur } from './js/game/speedBlur.js';
         import { PostFx } from './js/game/postFx.js';
+        import { PhotoFx, PHOTO_CONFIG, installPhotoShaders, keepLights } from './js/game/photoFx.js';
         import { installSoundFx, setSoundFx, soundFxState, captureMedia, muteWorld, tapeStop, tapeBypass, playClip, loadClip, playBlown, earRing, earMuffle, busTap, speakers, setVolumes, markMusic } from './js/game/soundFx.js';
         import { NetOwner, NetReplica, NetCops } from './js/game/netWorld.js';
         import { CarRiders, npcOccupants, seatWorld, seatLocal, seatRider } from './js/game/riders.js';
@@ -1287,15 +1289,17 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         window.__RANGE_FOG__ = THREE.ShaderChunk.fog_vertex.includes('length( mvPosition.xyz )');
 
-        // Graphics quality: 'lowest' (super low: for phones), 'low' or 'high'. Chosen on the loading screen
+        // Graphics quality: 'lowest' (super low: for phones), 'low', 'high' or 'photo' (High, ray traced: photoFx.js). Chosen on the loading screen
         // (or with ?quality=); changed later from the dev / settings menu, which reloads to apply it.
         const touchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-        const QUALITIES = ['lowest', 'low', 'high'];
-        const QUALITY_NAMES = { lowest: 'Super low', low: 'Low', high: 'High' };
+        const QUALITIES = ['lowest', 'low', 'high', 'photo'];
+        const QUALITY_NAMES = { lowest: 'Super low', low: 'Low', high: 'High', photo: 'Photorealistic' };
         const quality = await (window.__gfxChoice || Promise.resolve(touchDevice ? 'lowest' : 'high'));
         const lowestSpec = quality === 'lowest';
         // (what the rest of the game calls low spec: no MSAA, no PBR maps, smaller shadows; 'lowest' is passed on as such)
-        const lowSpecDevice = quality !== 'high';
+        const photoreal = quality === 'photo';
+        const lowSpecDevice = quality !== 'high' && !photoreal;
+        if (photoreal) installPhotoShaders();      // (before any shader is compiled)
         const lowSpecTier = lowestSpec ? 'lowest' : lowSpecDevice;
         bootLog(`Graphics: ${QUALITY_NAMES[quality]}${touchDevice ? ' (touch device)' : ''}`);
 
@@ -1338,7 +1342,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         renderer.setPixelRatio(lowestSpec ? Math.min(window.devicePixelRatio, 0.55) : Math.min(window.devicePixelRatio, 1.5));
         renderer.shadowMap.enabled = !lowestSpec;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        renderer.toneMapping = lowestSpec ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+        renderer.toneMapping = lowestSpec ? THREE.NoToneMapping : photoreal ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.05;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.domElement.classList.add('game-view');
@@ -1437,12 +1441,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         sunLight.name = 'sun_directional_light';
         sunLight.position.set(80, 180, 60);
         sunLight.castShadow = !lowestSpec;
-        const shadowMapSize = lowSpecDevice ? 1024 : 2048;
+        const shadowMapSize = photoreal ? Math.min(PHOTO_CONFIG.SHADOW_MAP, renderer.capabilities.maxTextureSize) : lowSpecDevice ? 1024 : 2048;
         sunLight.shadow.mapSize.width = shadowMapSize;
         sunLight.shadow.mapSize.height = shadowMapSize;
         sunLight.shadow.camera.near = 20;
         sunLight.shadow.camera.far = 400;
-        const shadowExtent = lowSpecDevice ? 60 : 85;
+        const shadowExtent = photoreal ? PHOTO_CONFIG.SHADOW_EXTENT : lowSpecDevice ? 60 : 85;
         sunLight.shadow.camera.left = -shadowExtent;
         sunLight.shadow.camera.right = shadowExtent;
         sunLight.shadow.camera.top = shadowExtent;
@@ -3695,6 +3699,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const q = new URLSearchParams(location.search).get('post');
             let off = q === '0';
             try { if (q === null && localStorage.getItem('kajsim.post') === '0') off = true; } catch (e) { /* no storage */ }
+            if (photoreal) return new PhotoFx({ scene, renderer, sunLight, sky: skyDomeMat.uniforms });
             return off ? null : new PostFx();
         })();
         if (speedBlur) speedBlur.post = postFx;
@@ -21363,7 +21368,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // quarter of the memory (uncompressed they need ~1.9 GB, more than a phone gives a tab). ?ktx2=1 / 0 forces it.
         const ktx2Param = new URLSearchParams(location.search).get('ktx2');
         let mapKtx2 = null;
-        if (ktx2Param === '1' || (ktx2Param !== '0' && touchDevice && quality === 'high')) {
+        if (ktx2Param === '1' || (ktx2Param !== '0' && touchDevice && !lowSpecDevice)) {
             try {
                 mapKtx2 = new KTX2Loader().setTranscoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/basis/').detectSupport(renderer);
             } catch (err) { console.warn('[Map] KTX2 textures unavailable:', err); }
@@ -21684,6 +21689,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     bootLog(`Built the bars in ${Math.round(performance.now() - t0)} ms`);
                 } catch (err) { console.warn('[Bars] build at load failed:', err); }
                 bootLog('Precompiling shaders...');
+                if (photoreal) keepLights(scene);      // (before they're compiled: dusk mustn't build them all over again)
                 // the Strat, the bass, the kit and the band: built now, so their first showing compiles nothing
                 buildGuitarRoom();
                 if (crew) crew.show(true, true);
@@ -22369,6 +22375,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             });
             S.on('ao', (on) => { if (postFx) postFx.enabled.ao = on; });
             S.on('bloom', (on) => { if (postFx) postFx.enabled.bloom = on; });
+            if (photoreal) {
+                S.on('rayTracing', (v) => { postFx.level = v; });
+                S.on('rtReflections', (on) => { postFx.reflections = on; });
+                S.on('sunbeams', (on) => { postFx.beams = on; });
+            }
             S.on('grass', (on) => { if (grassSystem) grassSystem.root.visible = on; });
             // -- Display --
             S.on('fov', (v) => { BASE_FOV = v; if (menuPaused()) { camera.fov = v; camera.updateProjectionMatrix(); } });   // (seen at once, though the game's stopped)
@@ -22405,6 +22416,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (lowestSpec) hide.add('brightness');
             if (!postFx) { hide.add('ao'); hide.add('bloom'); }
             if (!speedBlur) hide.add('motionBlur');
+            for (const k of photoreal ? ['ao'] : ['rayTracing', 'rtReflections', 'sunbeams']) hide.add(k);
             const root = document.getElementById('dev-menu');
             buildSettingRows(S, root, { hide });
 
@@ -22989,6 +23001,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 sunLight.intensity *= 0.15;
                 fillLight.intensity = 0;
                 renderer.toneMappingExposure = dayNight._baseExposure || 1.05;
+            }
+            if (photoreal) {
+                postFx.inside = inWalmart || !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z)));
+                postFx.light({ sunLight, hemiLight, ambientLight, fillLight });
             }
             updateWaterView(renderDt);
             if (garage) {

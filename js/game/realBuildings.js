@@ -1331,6 +1331,18 @@ export function toGeometry(o) {
 // neighbouring windows differ: blinds at different heights, curtains, a dark room, and at night only some rooms are lit.
 const CELL_PX = 128;
 
+/**
+ * Marks a patch of a wall's texture as glass: slightly see-through, which the material (it's opaque) ignores, except on
+ * Photorealistic, where photoFx.js makes a mirror of it.
+ */
+function markGlass(ctx, x, y, w, h) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+}
+
 /** One window: frame, sashes, glass with the sky in its top half, what's behind it (blinds / curtains / dark). */
 function drawWindow(ctx, x, y, w, h, o) {
     const { lit, variant, frame = '#f3f1ea', sash = true, grid = 0, sill = null, lintel = null, warm = '#ffd7a0' } = o;
@@ -1356,6 +1368,7 @@ function drawWindow(ctx, x, y, w, h, o) {
     if (variant === 1) { ctx.fillStyle = 'rgba(230,226,214,0.85)'; ctx.fillRect(x, y, w, h * 0.38); for (let k = y + 3; k < y + h * 0.38; k += 4) { ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(x, k, w, 1); } }
     if (variant === 2) { ctx.fillStyle = 'rgba(15,20,26,0.55)'; ctx.fillRect(x, y + h * 0.45, w, h * 0.55); }
     if (variant === 3) { ctx.fillStyle = 'rgba(176,150,120,0.8)'; ctx.fillRect(x, y, w * 0.24, h); ctx.fillRect(x + w * 0.76, y, w * 0.24, h); }
+    markGlass(ctx, x, y, w, h);
     // sashes: the meeting rail, then the muntins of each sash (grid = lights per sash across)
     ctx.fillStyle = frame;
     if (sash) ctx.fillRect(x, y + h / 2 - 2, w, 4);
@@ -1418,6 +1431,7 @@ function drawCell(ctx, style, lit, variant = 0) {
                 const g = ctx.createLinearGradient(0, 0, S, S);
                 g.addColorStop(0, '#9db4c6'); g.addColorStop(0.5, '#56708a'); g.addColorStop(1, '#3a5068');
                 ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+                markGlass(ctx, 0, 0, S, S);
                 ctx.fillStyle = '#7a8a96'; ctx.fillRect(0, 108, S, 20);       // spandrel
                 ctx.fillStyle = '#d8dde0';
                 for (const x of [0, 42, 85]) ctx.fillRect(x, 0, 3, S);
@@ -1507,6 +1521,7 @@ function makeMaterials() {
         };
 
         const m = new THREE.MeshLambertMaterial({ map: make(false), vertexColors: true, emissive: 0xffffff, emissiveMap: make(true), emissiveIntensity: 0 });
+        m.defines = { PHOTO_GLASS: '( 1.0 - smoothstep( 0.9, 0.97, sampledDiffuseColor.a ) )' };      // (markGlass; only photoFx.js reads it)
         mats[style] = m;
         lights.push(m);
     }
@@ -1516,6 +1531,7 @@ function makeMaterials() {
     mats.awning = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x2a2a2a });
     // shop and window glass: dark by day, warm at night
     mats.glass = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffd7a0, emissiveIntensity: 0 });
+    mats.glass.defines = { PHOTO_GLASS: '1.0' };
     lights.push(mats.glass);
     // signs: lit from within at night
     SIGN_ATLAS.ensure();

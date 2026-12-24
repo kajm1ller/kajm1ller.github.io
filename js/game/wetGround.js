@@ -122,6 +122,9 @@ const FRAG_END = `
         vec3 wetSky = mix( uWetHorizon, uWetZenith, clamp( -wetDir.y * 1.3 + wetWave * 0.3, 0.0, 1.0 ) );
         float wetMirror = wetPool * ( 0.16 + 0.74 * wetGlance ) + ( 1.0 - wetPool ) * uWet * wetUp * wetGlance * 0.3;
         gl_FragColor.rgb = mix( gl_FragColor.rgb, wetSky, wetMirror ) + wetSky * max( 0.0, wetWave ) * wetPool * 0.35;
+        #if defined( PHOTO_LIT ) && defined( OPAQUE )
+            if ( wetMirror > 0.02 ) gl_FragColor.a = photoMirror( wetMirror - 0.02, phSky );      // (a mirror for photoFx.js's rays)
+        #endif
     }
 `;
 
