@@ -345,6 +345,9 @@ export class Interiors {
         const A = this.audio;
         if (!A) return;
         if (kind === 'rattle') A.rattle();
+        else if (kind === 'thud') A.kickThud(speed);
+        else if (kind === 'burst') A.burst();
+        else if (kind === 'kicked') A.kicked();
         else if (kind === 'unlatch') A.unlatch();
         else if (kind === 'latch') A.latch();
         else if (kind === 'slam') { A.slam(speed); if (this.active && d === this.active.door && this.talk) this._closeTalk(); }
@@ -497,6 +500,14 @@ export class Interiors {
         return true;
     }
 
+    /** The middle of a door, in the world (where a voice from behind it is heard), or null. */
+    _doorPos(spot) {
+        const d = this._doorOf(spot), A = this.active;
+        if (!d || !A) return null;
+        const [u, v] = d.at(0.5, 0), [x, z] = toWorld(A.plan.frame, u, v);
+        return { x, y: A.base + d.y, z };
+    }
+
     /** A lock's been picked. */
     unlock(spot) {
         const s = this.visits.state(spot.key, this.night);
@@ -505,6 +516,35 @@ export class Interiors {
         const d = this._doorOf(spot);
         if (d) { d.locked = false; d.latched = false; d.angle = 0.05; d.moved = true; }
         if (this.audio) this.audio.open();
+    }
+
+    /**
+     * Your foot in a door you're at (a prompt()'s spot). 'thud' (it held), 'burst' (the lock gave: it's broken for good, and
+     * whoever's in knows it), 'open', 'swing', or null (no door there).
+     */
+    kick(spot, pos, power = 0.4) {
+        const d = this._doorOf(spot), A = this.active;
+        if (!d || !A) return null;
+        const s = spot.key ? this.visits.state(spot.key, this.night) : null;
+        if (spot.portal && s) d.locked = s.locked && !s.picked && !s.guest;
+        this.release();
+        const [u, v] = toLocal(A.plan.frame, pos.x, pos.z), r = d.kick(u, v, power);
+        const home = !!s && !!spot.knock, someone = home && this.visits.home(s, this.night);
+        if (r === 'thud') { if (someone && Math.random() < 0.5) this.noise(spot); }
+        else if (r === 'burst') {
+            if (s) { s.picked = true; s.locked = false; s.tired = s.tired || someone; }
+            this.knocking = null;
+            if (someone && this.hooks.shout) this.hooks.shout(this.visits.line('fightWords'), this._doorPos(spot));
+            // (someone's home, or a shut shop's alarm: the police hear about it)
+            if (this.hooks.crime && (someone || !home)) this.hooks.crime('trespassing');
+        }
+        // whoever's right behind it gets it in the face
+        if (r !== 'thud') for (const p of this.people) {
+            if (p.ped.isDead || p.ped.state !== 'bar') continue;
+            const [pu, pv] = this._localOf(p);
+            if (Math.abs(p.spot.y - d.y) < 1 && d.dist(pu, pv, 0.6) < 0.75 && this.hooks.doorHit) this.hooks.doorHit(p.ped);
+        }
+        return r;
     }
 
     /** The lock's being worked and it's loud: someone in may come and look. */
@@ -533,7 +573,7 @@ export class Interiors {
         if (!K) return;
         K.t -= dt;
         if (K.shout && K.t < K.shoutAt) {
-            if (this.hooks.shout) this.hooks.shout(K.shout);
+            if (this.hooks.shout) this.hooks.shout(K.shout, this._doorPos(K.spot));
             K.shout = null;
         }
         if (K.t > 0) return;

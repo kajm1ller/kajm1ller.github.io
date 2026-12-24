@@ -583,6 +583,7 @@
         #m-reload { right: calc(var(--sa-r) + 46px);  bottom: calc(var(--sa-b) + 130px); }
         #m-grab   { right: calc(var(--sa-r) + 46px);  bottom: calc(var(--sa-b) + 130px); }
         #m-pin    { right: calc(var(--sa-r) + 190px); bottom: calc(var(--sa-b) + 146px); }
+        #m-kick   { right: calc(var(--sa-r) + 254px); bottom: calc(var(--sa-b) + 92px); }
         #m-use    { right: calc(var(--sa-r) + 206px); bottom: calc(var(--sa-b) + 56px); }
         #m-gas    { right: calc(var(--sa-r) + 24px);  bottom: calc(var(--sa-b) + 24px); }
         #m-brake  { right: calc(var(--sa-r) + 112px); bottom: calc(var(--sa-b) + 24px); }
@@ -995,7 +996,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             <section data-tab="controls" data-name="Controls">
                 <div data-settings="controls"></div>
                 <h3>On foot</h3>
-<dl class="set-keys"><dt>W A S D</dt><dd>Walk (Shift runs, Space jumps)</dd><dt>E</dt><dd>Use, open, get in, talk</dd><dt>Left / right click</dt><dd>Use what you hold / aim, or cover up</dd><dt>Tab</dt><dd>Weapon wheel</dd><dt>R</dt><dd>Reload</dd><dt>G / F</dt><dd>Grab / pin to a wall (bare hands)</dd><dt>Up arrow</dt><dd>Phone</dd><dt>Y</dt><dd>Set the phone down to film</dd></dl>                <h3>Driving and flying</h3>
+<dl class="set-keys"><dt>W A S D</dt><dd>Walk (Shift runs, Space jumps)</dd><dt>E</dt><dd>Use, open, get in, talk</dd><dt>Left / right click</dt><dd>Use what you hold / aim, or cover up</dd><dt>Tab</dt><dd>Weapon wheel</dd><dt>R</dt><dd>Reload</dd><dt>K / middle click</dt><dd>Kick people, doors, cars and things (look down at someone to stomp)</dd><dt>G / F</dt><dd>Grab / pin to a wall (bare hands)</dd><dt>Up arrow</dt><dd>Phone</dd><dt>Y</dt><dd>Set the phone down to film</dd></dl>                <h3>Driving and flying</h3>
 <dl class="set-keys"><dt>W A S D</dt><dd>Drive (Space is the handbrake)</dd><dt>V</dt><dd>Driver or chase view</dd><dt>H</dt><dd>Horn</dd><dt>R / N</dt><dd>Radio / next song</dd><dt>O or Alt</dt><dd>Nitrous or boosters, held</dd><dt>K</dt><dd>Flying cars: take off and land</dd></dl>                <h3>Everywhere</h3>
 <dl class="set-keys"><dt>` or Esc</dt><dd>This menu</dd><dt>/</dt><dd>Console</dd><dt>T</dt><dd>Chat (multiplayer)</dd><dt>F12</dt><dd>Fly camera</dd></dl>
             </section>
@@ -1040,6 +1041,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         <button class="mb" id="m-jump" data-modes="foot" data-icon="jump"></button>
         <button class="mb small" id="m-reload" data-modes="foot" data-w="gun" data-icon="reload"></button>
         <button class="mb small" id="m-grab" data-modes="foot" data-w="hands" data-icon="grab"></button>
+        <button class="mb small" id="m-kick" data-modes="foot" data-icon="kick"></button>
         <button class="mb small" id="m-pin" data-modes="foot" data-w="hands" data-icon="pin"></button>
         <button class="mb" id="m-use" data-modes="foot car plane" data-icon="use"></button>
         <!-- Driving -->
@@ -1116,6 +1118,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { setWetEnabled, puddleAt } from './js/game/wetGround.js';
         import { GroundFx, surfaceGrip } from './js/game/groundFx.js';
         import { Wipers, WIPERS } from './js/game/wipers.js';
+        import { Kicker, KickLeg } from './js/game/kick.js';
         import { createSettings, buildSettingRows } from './js/game/settings.js';
         import { createLocalConsole } from './js/game/localConsole.js';
         // The game's own log, for the local console's tail (from here on)
@@ -4682,6 +4685,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // mouse with a slap or hook, or walk into it, for weight); right mouse covers up, G grabs (and drags) someone, F pins them to a wall,
         // looking down at someone on the ground stomps
         const brawler = new Brawler();
+        const kicker = new Kicker(), kickLeg = new KickLeg();   // K / middle mouse, whatever's in your hands (kick.js; FIST FIGHTS below)
         let brawlDt = 1 / 60;
         const footMotion = new FootMotion();
         const bodySounds = new BodySounds();   // breathing, heartbeat, landing thuds, grunts (bodySounds.js)
@@ -4747,25 +4751,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             };
             group.userData.lead = hand(1);
             group.userData.rear = hand(-1);
-            // The stomping leg (only seen mid-stomp): jeans and a sneaker, sole down
-            const leg = new THREE.Group();
-            const jeans = new THREE.MeshLambertMaterial({ color: 0x31435e });
-            const shoeM = new THREE.MeshLambertMaterial({ color: 0xe8e8e8 });
-            // the shin runs from the foot back towards you and out of the bottom of the view
-            const shin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.6, 0.15), jeans);
-            shin.position.set(0, -0.23, 0.19);
-            shin.rotation.x = -0.69;
-            leg.add(shin);
-            const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.3), shoeM);
-            shoe.position.set(0, 0.0, -0.08);
-            leg.add(shoe);
-            const sole = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.03, 0.31), new THREE.MeshLambertMaterial({ color: 0x333333 }));
-            sole.position.set(0, -0.05, -0.08);
-            leg.add(sole);
-            leg.position.set(0.06, -0.95, -0.4);
-            leg.visible = false;
-            group.add(leg);
-            group.userData.leg = leg;
             return group;
         }
 
@@ -5190,6 +5175,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             viewmodelRoot.name = 'viewmodel_left_handed';
             viewmodelRoot.scale.x = -1;
             viewmodelScene.add(viewmodelRoot);
+            viewmodelScene.add(kickLeg.root);     // (not in the mirrored root: it's your right leg)
 
             const handsVM = createHandsViewmodel();
             viewmodelSprayCan = createSprayCanViewmodel();
@@ -5215,7 +5201,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             else if (w.type === 'lockpick') help = 'Look at a locked door and click to pick its lock · Hold Tab weapon wheel';
             else if (w.type === 'rod') help = 'Hold click: cast · Click when it bites · Hold click: reel, A/D: steer the rod · R bait · J fish log';
             else if (w.type === 'guitar') help = 'Click: the fretboard (play, tune, record a sequence) · E at the amp: plug in, tone · E at the stand: put it back';
-            else if (w.type === 'hands') help = 'Click slap, then shove · keep clicking to punch (flick the mouse with a slap or hook to put weight in) · look down to stomp · Right cover up · G grab/drag · F pin to wall · Tab weapon wheel';
+            else if (w.type === 'hands') help = 'Click slap, then shove · keep clicking to punch (flick the mouse with a slap or hook to put weight in) · K or middle click kicks (doors too) · Right cover up · G grab/drag · F pin to wall · Tab weapon wheel';
             else if (w.type === 'drug') help = 'Click to use · Hold Tab weapon wheel';
             else if (w.type === 'thing') help = 'Click: toss it · Hold click / Q: wind up a throw · Tap Q: put it down · Hold Tab weapon wheel';
             else if (w.type === 'psychic') help = (w.power === 'head' ? 'Hold click and stare at someone'
@@ -7061,12 +7047,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function speakPed(ped, text, priority = false) {
             if (!ped || !ped.mesh) return false;
             if (witnesses.active && witnesses.active.call && witnesses.active.call.state !== 'dial') return false;   // (a 911 call's being heard)
-            const d = Math.hypot(ped.mesh.position.x - myPosition.x, ped.mesh.position.z - myPosition.z);
-            if (!priority && d > 12) return false;
+            const d = Math.hypot(ped.mesh.position.x - camera.position.x, ped.mesh.position.z - camera.position.z);
+            if (!priority && d > 16) return false;
             // ('shout': cuts in like a priority line, but it's someone across the street, not someone talking to you)
-            if (priority === 'shout' && d > 35) return false;
-            const volume = priority === true ? 1 : priority === 'shout' ? Math.max(0.3, 1 - d / 42) : Math.max(0.2, 1 - d / 14);
-            return npcVoices.say(text, { seed: pedSeed(ped), female: pedFemale(ped), priority: !!priority, volume, who: ped, pos: ped.mesh.position });
+            if (priority === 'shout' && d > 45) return false;
+            // (how loud: npcVoice.js, by how far off they are every moment they're talking, both of you moving)
+            return npcVoices.say(text, { seed: pedSeed(ped), female: pedFemale(ped), priority: !!priority, shout: priority === 'shout', who: ped, pos: ped.mesh.position });
         }
 
         // ============ WITNESSES (witnesses.js): crimes get called in by whoever saw them ============
@@ -7257,11 +7243,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         function escapeHtmlText(t) { return String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]); }
         const _wMark = new THREE.Vector3();
-        const _voiceEar = { x: 0, z: 0, rx: 1, rz: 0 };
+        const _voiceEar = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
         function updateWitnesses(dt) {
             // (where people's voices are heard from: the camera, its right hand)
             const m = camera.matrixWorld.elements, rl = Math.hypot(m[0], m[2]) || 1;
-            _voiceEar.x = camera.position.x; _voiceEar.z = camera.position.z; _voiceEar.rx = m[0] / rl; _voiceEar.rz = m[2] / rl;
+            _voiceEar.x = camera.position.x; _voiceEar.y = camera.position.y; _voiceEar.z = camera.position.z; _voiceEar.rx = m[0] / rl; _voiceEar.rz = m[2] / rl;
             npcVoices.update(_voiceEar);
             witnesses.update(dt);
             policeRadioVoices.update(dt);
@@ -7278,10 +7264,20 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         window.__WITNESS__ = { sys: witnesses, crime: (type) => policeSystem.triggerCrime(type, myPosition.clone()), state: () => { const a = witnesses.active; return { pending: witnesses.pending, incidents: witnesses.incidents.map((i) => ({ types: i.types, level: i.level, wit: i.wit.length, call: i.call && { state: i.call.state, i: i.call.i, of: i.call.lines.length, who: i.call.who, text: i.call.text } })), calls: witnesses.calls, cut: witnesses.cut, active: !!a }; } };
 
         // ---- Drive-thrus (driveThru.js): order at the board, pay at the first window, the food at the second
+        /** Where the crew's voice comes from: the board's speaker or the window you're at, whichever's nearest. */
+        function driveThruVoiceAt(R) {
+            let best = null, bd = Infinity;
+            for (const p of [R.plan.board, ...(R.plan.windows || [])]) {
+                if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+                const d = Math.hypot(p.x - myPosition.x, p.z - myPosition.z);
+                if (d < bd) { bd = d; best = p; }
+            }
+            return best ? { x: best.x, y: groundY(best.x, best.z), z: best.z } : null;
+        }
         const driveThrus = new DriveThrus({
             scene, peds: pedestrianSystem, Person: SalviaPerson, parked: parkedCars, ground: (x, z) => groundY(x, z),
             // (the crew over the speaker / at the window; you're Kaj)
-            say: (who, text, R) => npcVoices.say(text, who === 'you' ? { seed: 90210, female: false, strict: true, priority: true } : { seed: R.def.voice, female: R.def.voice % 2 === 1, priority: true }),
+            say: (who, text, R) => npcVoices.say(text, who === 'you' ? { seed: 90210, female: false, strict: true, priority: true } : { seed: R.def.voice, female: R.def.voice % 2 === 1, priority: true, volume: 1, shout: true, pos: driveThruVoiceAt(R) }),
             pay: (total, label) => wallet.spend(total, label),
             give: (ids, lines) => {
                 let full = false;
@@ -8055,10 +8051,12 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             interiors = new Interiors({ scene, pedestrians: pedestrianSystem, realBuildings, groundY: (x, z) => groundY(x, z, 0), grass: () => grassSystem, audio: doorAudio, hooks: {
                 toast: (t, ms) => showToast(t, ms),
-                shout: (t) => { showToast(`From inside: "${t}"`, 2400); npcVoices.say(t, { seed: 1 + (t.length * 7919), female: t.length % 2 === 0, volume: 0.5, priority: true }); },
+                shout: (t, pos) => { showToast(`From inside: "${t}"`, 2400); npcVoices.say(t, { seed: 1 + (t.length * 7919), female: t.length % 2 === 0, volume: 0.6, priority: true, shout: true, pos }); },
                 say: (ped, t) => sayBubble(ped, t, 3),
                 talk: (node) => { showDoorTalk(node); if (node && node.ped) speakPed(node.ped, node.text, true); },
                 knocked: () => { knockAnim = KNOCK_TIME; },
+                // (someone right behind a door you kicked in)
+                doorHit: (ped) => { pedestrianSystem.punchPed(ped, { dirX: -Math.sin(fpCameraYaw), dirZ: -Math.cos(fpCameraYaw), damage: 18, knock: 1, side: 1, move: 'kick', power: 0.4, x: ped.mesh.position.x, y: ped.mesh.position.y + 1.2, z: ped.mesh.position.z }); },
                 crime: (type) => { if (policeSystem) policeSystem.triggerCrime(type, myPosition.clone()); },
                 money: (n) => wallet.add(n, 'handout'),
                 heldGun: () => currentWeaponType() === 'gun',
@@ -9351,6 +9349,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function blowImpact(act) {
             const p = act.power || 0;
             if (act.move === 'stomp') return 2;
+            if (act.move === 'kick') return 1.6 + p;
             if (act.move === 'shove') return 0.8 + p * 0.8;
             return 1.2 + p * 1.6;
         }
@@ -9362,6 +9361,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
          */
         function playBlowSound(act, on) {
             if (act.move === 'stomp') { playPunchSound(!!on); return; }
+            if (act.move === 'kick') { playPunchSound(!!on); if (on) playWallThud(); return; }     // (a boot in the ribs: the thump of it)
             const ctx = ensureCarAudioEngine();
             if (!ctx) return;
             const p = act.power || 0;
@@ -9504,6 +9504,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (isBlocking || playerController.getState() !== 'ON_FOOT') return null;
             if (tackle || (grab && grab.mode === 'drag' && grab.ped.ai.held && grab.ped.ai.held.lying) || (pvp && pvp.mode === 'drag')) return null;
             const stomp = !grab && !pvp && !victim && fpCameraPitch < -0.5 && !!brawlTarget(1.9, 0.3, true);
+            if (stomp) return throwKick();
             const hold = grab || pvp;
             const pinned = !!(hold && (hold.mode === 'pin' || hold.mode === 'mount'));
             // walking or running into it puts your weight behind it (your speed the way you're looking)
@@ -9513,11 +9514,83 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return move ? { move } : null;
         }
 
+        const _kickLook = new THREE.Vector3();
+        /** K or the middle mouse button, any time you're on your feet: a kick, or a stomp on someone lying where you're looking. */
+        function throwKick() {
+            if (playerController.getState() !== 'ON_FOOT' || playerHealth <= 0 || playerAction.type || vehicleTransition || tackle || victimDownT > 0 || swim.on || seatedAtDrums() || picking || ampDesk.active) return null;
+            if (interiors && interiors.talk) return null;
+            if ((grab && (grab.mode === 'mount' || grab.mode === 'drag')) || (pvp && pvp.mode !== 'neck' && pvp.mode !== 'pin') || (victim && victim.lying)) return null;
+            const down = !grab && !pvp && !victim ? brawlTarget(2.4, 0.3, true) : null, up = brawlTarget(PUNCH_MOVES.kick.reach, 0.6, false);
+            const momentum = footMotion.vx * -Math.sin(fpCameraYaw) + footMotion.vz * -Math.cos(fpCameraYaw);
+            const move = down && fpCameraPitch < -0.5 ? 'stomp' : 'kick';
+            const did = kicker.request(move, { low: !!(down && !up) || (!up && fpCameraPitch < -0.75), power: Math.max(0, momentum) / 7 });
+            return did ? { move } : null;
+        }
+        /** The foot gets there: a person, a door, a thing lying about, a car, a wall, or nothing. */
+        function landKick(act) {
+            camera.getWorldDirection(_kickLook);
+            const person = victim || pvp || act.move === 'stomp' || grab || brawlTarget(PUNCH_MOVES.kick.reach, 0.6, false) || (act.low && brawlTarget(2.4, 0.3, true))
+                || remoteTarget(PUNCH_MOVES.kick.reach + 0.3, 0.6) || (imogen && imogen.inReach(myPosition, _punchFwd, PUNCH_MOVES.kick.reach + 0.5) !== null);
+            let r = null;
+            if (person) {
+                r = landBlow(act);
+                brawler.hitStop = 0;            // (the foot's, not the next punch's)
+                if (r && r.landed) kicker.impact(1.4);
+                return r;
+            }
+            _punchFwd.set(_kickLook.x, 0, _kickLook.z).normalize();
+            const px = myPosition.x + _punchFwd.x * 0.95, pz = myPosition.z + _punchFwd.z * 0.95;
+            // a door
+            const spot = interiors && !act.low ? interiors.prompt(myPosition, _kickLook, false) : null;
+            const door = spot ? interiors.kick(spot, myPosition, 0.34 + Math.random() * 0.14 + act.power * 0.4) : null;
+            if (door) {
+                kicker.impact(door === 'thud' ? 1.8 : 1);
+                crashShake = Math.max(crashShake, door === 'thud' ? 0.05 : 0.09);
+                if (door === 'burst') splinters(px, myPosition.y + 1.05, pz, 34);
+                else if (door === 'thud') splinters(px, myPosition.y + 1.1, pz, 5);
+                npcLife.notice('punchCar');
+                return { landed: true, move: 'kick', door };
+            }
+            // a thing lying about: away it goes
+            let thing = null, bestD = 1.5;
+            for (const b of propPhysics.bodies) {
+                const p = b.object.position, dx = p.x - myPosition.x, dz = p.z - myPosition.z, d = Math.hypot(dx, dz);
+                if (d < bestD && p.y > myPosition.y - 0.4 && p.y < myPosition.y + 1.3 && (d < 0.4 || (dx * _punchFwd.x + dz * _punchFwd.z) / d > 0.6)) { bestD = d; thing = b; }
+            }
+            if (thing) {
+                const v = 6 + 5 * act.power + Math.random() * 2;
+                propPhysics.wake(thing, _kickV.set(_punchFwd.x * v, 2.4 + Math.random() * 1.4, _punchFwd.z * v), new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 14));
+                playPunchSound(true);
+                kicker.impact(0.4);
+                return { landed: true, move: 'kick', thing: true };
+            }
+            const car = punchCar(act, PUNCH_MOVES.kick);
+            if (car) { brawler.hitStop = 0; kicker.impact(1.6); return car; }
+            // a wall
+            if (_kickLook.y > -0.9 && crashes._blocked(null, px, pz)) {
+                playPunchSound(true);
+                playWallThud();
+                kicker.impact(1.6);
+                return { landed: true, move: 'kick', wall: true };
+            }
+            playBlowSound(act, null);
+            return { landed: false, move: act.move };
+        }
+        window.__KICK__ = { kick: throwKick, kicker, leg: kickLeg };
+        const _splinterCols = [new THREE.Color(0xc9a877), new THREE.Color(0x9b7a4c), new THREE.Color(0xe6d3ad)];
+        function splinters(x, y, z, n) {
+            for (let i = 0; i < n; i++) {
+                const s = 1 + Math.random() * 3.4;
+                groundFx.bits.emit(x + (Math.random() - 0.5) * 0.25, y + (Math.random() - 0.5) * 0.5, z + (Math.random() - 0.5) * 0.25, _punchFwd.x * s + (Math.random() - 0.5) * 2.2, Math.random() * 2.4, _punchFwd.z * s + (Math.random() - 0.5) * 2.2,
+                    0.02 + Math.random() * 0.05, 0.5 + Math.random() * 0.5, 1, _splinterCols[i % 3]);
+            }
+        }
+
         // Hitting cars: how hard each move is on a panel (dent depth, m) and on a side window (a window goes at 1);
         // a full-weight swing does up to twice that
         const CAR_PUNCH = {
             slap: { dent: 0.008, glass: 0.18 }, jab: { dent: 0.008, glass: 0.18 }, cross: { dent: 0.012, glass: 0.26 }, hook: { dent: 0.012, glass: 0.24 },
-            uppercut: { dent: 0.01, glass: 0.2 }, shove: { dent: 0.012, glass: 0 }
+            uppercut: { dent: 0.01, glass: 0.2 }, shove: { dent: 0.012, glass: 0 }, kick: { dent: 0.026, glass: 0 }
         };
         const _carFist = new THREE.Vector3();
         /**
@@ -9560,11 +9633,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 scene.add(v.mesh);
                 if (typeof v._updateMeshTransform === 'function') v._updateMeshTransform(0);
             }
-            const hitY = (v.position.y || 0) + (act.move === 'shove' ? 1.05 : 1.2);
+            const hitY = (v.position.y || 0) + (act.move === 'kick' ? 0.85 : act.move === 'shove' ? 1.05 : 1.2);
             _carFist.set(myPosition.x + _punchFwd.x * bestT, hitY, myPosition.z + _punchFwd.z * bestT);
             const ctx = ensureCarAudioEngine();
             // the side glass, between the pillars
-            const which = best.face === 'side' && Math.abs(best.along) < best.hl * 0.32 ? (best.side > 0 ? 'right' : 'left') : null;
+            const which = act.move !== 'kick' && best.face === 'side' && Math.abs(best.along) < best.hl * 0.32 ? (best.side > 0 ? 'right' : 'left') : null;
             let broke = false;
             if (which && !glassShatter.isBroken(v, which) && getWindowFrames(v.model || 'civic')[which]) {
                 v.glassHits = v.glassHits || {};
@@ -9605,7 +9678,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             let best;
             if (act.move === 'stomp') best = brawlTarget(1.9, 0.3, true);
             else if (grab && (grab.mode === 'pin' || grab.mode === 'mount')) best = grab.ped;     // pinned / under you: every blow lands
-            else best = brawlTarget(M.reach, 0.6, false) || (grab ? grab.ped : null);
+            else best = brawlTarget(M.reach, 0.6, false) || (act.low ? brawlTarget(2.4, 0.3, true) : null) || (grab ? grab.ped : null);
             if (best) { best._vlogBy = performance.now(); best._vlogFist = true; }     // (your fist: the vlog may say so)
             // Another player in the way (nearer than any person): they take it
             const rp = act.move !== 'stomp' && !grab ? remoteTarget(M.reach + 0.3, 0.6) : null;
@@ -9636,7 +9709,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             const dmg = blowDamage(M, act);   // (more with your weight behind it)
             const lying = best.state === 'downed' || (best.state === 'held' && best.ai && best.ai.held && best.ai.held.lying);
-            const hitY = best.mesh.position.y + (lying ? 0.25 : (act.move === 'shove' ? 1.3 : 1.62) * (best.mesh.scale.y || 1));
+            const hitY = best.mesh.position.y + (lying ? 0.25 : (act.move === 'kick' ? 1.1 : act.move === 'shove' ? 1.3 : 1.62) * (best.mesh.scale.y || 1));
             const stateBefore = best.state;
             // A slap or a hook knocks them along the hand's path: across the view (the way it swings) and a little away
             let bx = _punchFwd.x, bz = _punchFwd.z;
@@ -9656,7 +9729,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 power: act.power || 0,
                 x: best.mesh.position.x - _punchFwd.x * 0.2, y: hitY, z: best.mesh.position.z - _punchFwd.z * 0.2
             });
-            playBlowSound(act, lying ? 'body' : 'face');
+            playBlowSound(act, lying || act.move === 'kick' ? 'body' : 'face');
             if (!best.isPoliceOfficer) npcLife.event('fight', best.mesh.position.x, best.mesh.position.z, { victim: best, same: peopleWhoSee(best.mesh.position.x, best.mesh.position.z) });
             // Imogen watching: they've squared up to you, or they've legged it
             if (imogen && imogen.sees(myPosition.x, myPosition.z) && !best.isPoliceOfficer) {
@@ -10763,7 +10836,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const landed = brawler.update(dt);
             if (landed && onFoot) landBlow(landed);
             // Stepping into heavy punches
-            const step = brawler.takeLunge();
+            const foot = kicker.update(dt);
+            if (foot && onFoot) landKick(foot);
+            if (!onFoot) { kicker.act = null; kicker.queued = null; }
+            brawler.jolt(kicker.takeJolt());
+            const step = brawler.takeLunge() + kicker.takeLunge();
             if (step && onFoot && !playerAction.type) {
                 camera.getWorldDirection(_punchFwd);
                 _punchFwd.y = 0;
@@ -14750,7 +14827,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 blockAmount += ((isBlocking ? 1 : 0) - blockAmount) * 0.3;
                 const b = blockAmount;
                 const P = brawler.pose({ moving: Math.min(1, footMotion.speed / 4), walkPhase: viewmodelBobTime, blocking: b, grip: tackle ? (tackle.hit ? 'collar' : 'reach') : (grab || pvp) ? (grab || pvp).mode : 'none', dt: brawlDt });
-                const lead = activeVM.userData.lead, rear = activeVM.userData.rear, leg = activeVM.userData.leg;
+                const lead = activeVM.userData.lead, rear = activeVM.userData.rear;
                 activeVM.position.set(bobX, bobY, 0);
                 activeVM.rotation.set(0, P.twist, 0);
                 for (const key of ['lead', 'rear']) {
@@ -14774,13 +14851,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     if (sig !== g.userData.shapeSig) {
                         g.userData.shapeSig = sig;
                         arm.setPose(kq === 0 ? HAND_POSES[a] : kq === 16 ? HAND_POSES[bb] : lerpPose(HAND_POSES[a], HAND_POSES[bb], kq / 16));
-                    }
-                }
-                if (leg) {
-                    leg.visible = !!P.leg;
-                    if (P.leg) {
-                        leg.position.set(0.06, P.leg.y, P.leg.z);
-                        leg.rotation.set(P.leg.rx, 0, 0);
                     }
                 }
             } else if (currentWeaponType() === 'rod') {
@@ -20551,6 +20621,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (phoneOpen && vlogRecording() && !casinoAppOpen) setPhoneOpen(false);     // (filming: the phone back in the right hand, and on with the click)
             if (!gameStarted || devMode || devMenuOpen || chatOpen || mpNameOpen || consoleOpen || playerHealth <= 0 || (playerAction.type && playerAction.type !== 'wmride') || phoneOpen || dmtLocked) return;
             if (fishing.uiOpen) return;
+            if (e.button === 1 && playerController.getState() === 'ON_FOOT') { e.preventDefault(); throwKick(); return; }   // (the wheel's button: a kick, whatever's in your hands)
             if (dashBagClick(e)) return;   // (a DoorDash order in your hand: put it down / pick it up)
             if (garage && playerController.getState() === 'ON_FOOT' && garage.mouseDown(e.button)) return;   // (working on the car in the garage)
             // ordering at Subway: a click picks what you look at (the menu, the bread, the bins...), never a punch
@@ -21122,7 +21193,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 case '\\': if (!event.repeat) radioHotkey('playpause'); break;
                 case 'j': if (!event.repeat) fishing.toggleLog(); break;
                 case 'z': if (!event.repeat) barTalk('defuse'); break;
-                case 'k': if (!event.repeat && playerController.getState() === 'IN_VEHICLE') skimmers.toggle(playerController.getVehicle()); break;
+                case 'k':      // a kick; in a flying car, up or down
+                    if (event.repeat) break;
+                    if (playerController.getState() === 'IN_VEHICLE') skimmers.toggle(playerController.getVehicle()); else throwKick();
+                    break;
                 case 'o': nosKey = true; break;   // nitrous / rocket boosters, held (carSim.js)
                 case 'alt': nosKey = true; event.preventDefault(); break;
                 case 'r':
@@ -21847,6 +21921,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             jump: '<svg viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></svg>',
             reload: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
             grab: '<svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5a1.5 1.5 0 0 1 3 0V11m0-5a1.5 1.5 0 0 1 3 0v5.5m0-3a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1.5A6.5 6.5 0 0 1 5 16l-1.5-3.5a1.5 1.5 0 0 1 2.6-1.4L8 13"/></svg>',
+            kick: '<svg viewBox="0 0 24 24"><path d="M5 3v7l5 3h7M17 9v9M10 13l-4 8"/></svg>',
             pin: '<svg viewBox="0 0 24 24"><path d="M4 3v18M9 12h11M15 7l5 5-5 5"/></svg>',
             use: '<svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11l4 .6a2 2 0 0 1 1.7 2.2l-.6 4.5A3 3 0 0 1 14.1 21H11a3 3 0 0 1-2.4-1.2L5.5 15.6a1.6 1.6 0 0 1 2.4-2.1L9 14.5"/></svg>',
             gas: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
@@ -22040,6 +22115,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         bindMobileButton(document.getElementById('m-reload'), () => startReload());
         bindMobileButton(document.getElementById('m-grab'), () => toggleGrab());
         bindMobileButton(document.getElementById('m-pin'), () => pinToWall());
+        bindMobileButton(document.getElementById('m-kick'), () => throwKick());
         bindMobileButton(document.getElementById('m-use'), () => tapVirtualKey('e'));
         // ---- Driving: pedals that go part of the way (slide up the pedal to press harder) ----
         const pedals = { gas: 0, brake: 0 };
@@ -22854,6 +22930,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             sunHaloMesh.lookAt(camera.position);
             updateBrawl(renderDt);
             updateViewmodel();
+            kickLeg.update(kicker.pose(), fpCameraPitch);
             updateDashBagVM();
             updateWmCartVM();
             updateWmHoldVM(renderDt);

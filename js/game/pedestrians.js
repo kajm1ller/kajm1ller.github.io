@@ -2917,7 +2917,7 @@ export class PedestrianSystem {
             // Someone else's person: they decide whether it lands; we just show the stagger
             if (this.net) this.net.cmd('punch', { id: ped.net.id, hit: pickHit(hit) });
             ai.flinch = 1;
-            ai.flinchMove = hit.move || 'cross';
+            ai.flinchMove = hit.move === 'kick' ? 'shove' : hit.move || 'cross';
             ai.flinchPower = hit.power || 0;
             ai.flinchSide = hit.side || (Math.random() < 0.5 ? 1 : -1);
             this._knockLean(ped, hit, ped.state === 'downed');
@@ -2927,12 +2927,12 @@ export class PedestrianSystem {
         const p = ped.mesh.position;
         const grounded = ped.state === 'downed' || (ped.state === 'held' && ai.held && ai.held.lying);
         const pinned = ped.state === 'held' && ai.held && (ai.held.mode === 'pin' || ai.held.mode === 'mount');
-        if (hit.move && hit.move !== 'shove') this.bruiseFace(ped, (pinned ? 1 : 0.5) * (hit.move === 'slap' ? 0.5 + 0.5 * (hit.power || 0) : 1));
+        if (hit.move && hit.move !== 'shove' && hit.move !== 'kick') this.bruiseFace(ped, (pinned ? 1 : 0.5) * (hit.move === 'slap' ? 0.5 + 0.5 * (hit.power || 0) : 1));
         // Stagger back along the blow over a moment (not when lying down, or held against a wall). A shove sends
         // them back a metre or two, further with your weight behind it
         if (!grounded && ped.state !== 'held') {
-            if (hit.move === 'shove') {
-                const v = 6 + 5 * (hit.power || 0);      // (they travel v * dur / 2)
+            if (hit.move === 'shove' || hit.move === 'kick') {
+                const v = (hit.move === 'kick' ? 8.5 : 6) + 5 * (hit.power || 0);      // (they travel v * dur / 2)
                 ai.shoveX = hit.dirX * v;
                 ai.shoveZ = hit.dirZ * v;
                 ai.shoveT = ai.shoveDur = 0.42;
@@ -2954,7 +2954,7 @@ export class PedestrianSystem {
             }
         }
         ai.flinchPower = hit.power || 0;
-        ai.flinchMove = hit.move || 'cross';
+        ai.flinchMove = hit.move === 'kick' ? 'shove' : hit.move || 'cross';    // (folded back by it, as by a shove)
         ai.flinch = 1;
         ai.flinchSide = hit.side || (Math.random() < 0.5 ? 1 : -1);
         this._knockLean(ped, hit, grounded);

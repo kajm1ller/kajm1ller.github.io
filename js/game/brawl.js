@@ -29,7 +29,9 @@ export const PUNCH_MOVES = {
     cross: { hand: 'rear', w: 0.10, s: 0.09, r: 0.20, dmg: [21, 27], reach: 1.75, knock: 0.07, at: 0.7 },
     hook: { hand: 'lead', w: 0.14, s: 0.11, r: 0.24, dmg: [25, 31], reach: 1.6, knock: 0.18, at: 0.6 },
     uppercut: { hand: 'rear', w: 0.16, s: 0.11, r: 0.26, dmg: [29, 37], reach: 1.55, knock: 0.3, at: 0.65 },
-    stomp: { hand: 'leg', w: 0.22, s: 0.10, r: 0.30, dmg: [26, 34], reach: 1.6, knock: 0, at: 0.6 }
+    stomp: { hand: 'leg', w: 0.22, s: 0.10, r: 0.30, dmg: [26, 34], reach: 1.6, knock: 0, at: 0.6 },
+    // (thrown and timed by kick.js; here for what it does)
+    kick: { hand: 'leg', w: 0.17, s: 0.085, r: 0.36, dmg: [22, 30], reach: 1.95, knock: 0.45, at: 0.85 }
 };
 
 /** Mouse travel (pixels) the way a slap or hook goes for a full-weight swing; how quickly a flick before the click fades. */
@@ -59,6 +61,7 @@ export function blowKnock(M, act) {
     const p = act.power || 0;
     if (act.move === 'shove') return Math.min(0.85, M.knock + 0.12 * Math.max(0, (act.chain || 1) - 1) + 0.5 * p);
     if (act.move === 'stomp') return 0;
+    if (act.move === 'kick') return Math.min(0.95, M.knock + 0.5 * p);
     return Math.min(0.7, M.knock + 0.35 * p * p);
 }
 
@@ -69,7 +72,7 @@ export function blowKnock(M, act) {
  * `rand` in [0, 1).
  */
 export function comboNext(prev, sinceEnd, opts = {}, rand = Math.random()) {
-    const going = prev && prev !== 'stomp' && sinceEnd <= COMBO_WINDOW;
+    const going = prev && prev !== 'stomp' && prev !== 'kick' && sinceEnd <= COMBO_WINDOW;
     if (opts.rearBusy) return going && prev === 'jab' ? 'hook' : 'jab';
     if (!going) return 'slap';
     if (prev === 'slap') return 'shove';
@@ -203,6 +206,9 @@ export class Brawler {
         this._sv = new Float32Array(14);
         this._spInit = false;
     }
+
+    /** Knocks the head round on its springs [yaw, pitch, roll] (kick.js). */
+    jolt(j) { for (let i = 0; i < 3; i++) this._kickVel[i] += j[i]; }
 
     /** Distance to step forward into the blow since last asked. */
     takeLunge() {

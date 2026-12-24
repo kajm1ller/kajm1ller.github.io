@@ -21,6 +21,7 @@ export const DOOR = Object.freeze({
     THICK: 0.022,       // half the leaf's thickness
     SLAM: 1.6,          // rad/s into the frame that makes a bang
     REACH: 1.9,         // m: how far you can reach to take a handle
+    KICKED: 9,          // rad/s: how fast a kick sends it round
     LET_GO: 2.3         // m: walk this far from the handle and it pulls out of your hand
 });
 
@@ -39,6 +40,8 @@ export class SwingDoor {
         this.vel = 0;
         this.latched = this.angle <= 0;
         this.locked = !!o.locked;
+        this.strain = 0;         // 0..1: how near a locked one is to giving way (kick)
+        this.broken = false;     // the frame's split: it never latches or locks again
         this.held = false;
         this.hand = [0, 0];
         this.goal = null;        // swinging by itself to this angle (a person opening it, E)
@@ -84,6 +87,39 @@ export class SwingDoor {
     }
 
     release() { this.held = false; }
+
+    /**
+     * A kick from someone at (u, v), `power` about 0.35..0.6 of what a lock can take. A locked door holds ('thud') until it's
+     * had enough and the frame splits ('burst'); one that's only shut flies open ('open'); one that's ajar is sent round.
+     */
+    kick(u, v, power = 0.4) {
+        this.goal = null;
+        this.held = false;
+        if (this.shut) {
+            let kind = 'open';
+            if (this.locked) {
+                this.strain += power;
+                if (this.strain < 1) { this._emit('thud', this.strain); return 'thud'; }
+                this.locked = false;
+                this.broken = true;
+                kind = 'burst';
+            }
+            // it goes away from the foot, even if it's hung the other way: the stop goes with the frame
+            if ((u - this.hu) * this.su + (v - this.hv) * this.sv > 0) { this.su = -this.su; this.sv = -this.sv; this.broken = true; }
+            this.latched = false;
+            this.angle = 0.06;
+            this.vel = DOOR.KICKED;
+            this.moved = true;
+            this._emit(kind === 'burst' || this.broken ? 'burst' : 'kicked');
+            return kind;
+        }
+        const [tu, tv] = this.at(), ex = tu - this.hu, ey = tv - this.hv;
+        const side = (ex * (v - this.hv) - ey * (u - this.hu)) * (this.cu * this.sv - this.cv * this.su);
+        this.latched = false;
+        this.vel = (side > 0 ? -1 : 1) * DOOR.KICKED;
+        this._emit('kicked');
+        return 'swing';
+    }
 
     /** Moves the hand: (du, dv) in the plan. */
     drag(du, dv) {
@@ -161,6 +197,11 @@ export class SwingDoor {
             this.vel = -this.vel * DOOR.BOUNCE;
         } else if (a <= DOOR.LATCH && this.vel <= 0 && !this.held) {
             // into the frame: it latches, or at speed bangs and latches
+            if (this.broken) {      // (nothing left to latch to: it knocks against what's left of the frame)
+                if (this.vel < -0.6) this._emit('stop', -this.vel);
+                this.angle = 0; this.vel = this.vel < -0.6 ? -this.vel * DOOR.BOUNCE : 0; this.goal = null; this.moved = true;
+                return;
+            }
             if (Math.abs(this.vel) > DOOR.SLAM) this._emit('slam', -this.vel);
             else if (prev > 0) this._emit('latch');
             this.angle = 0; this.vel = 0; this.latched = true; this.goal = null; this.moved = true;
@@ -236,6 +277,11 @@ export class DoorAudio {
     unlatch() { this._hit(0, { f: 3200, q: 4, gain: 0.2, dur: 0.035 }); this._hit(0.05, { f: 1800, q: 3, gain: 0.14, dur: 0.04 }); }
     latch() { this._hit(0, { f: 2400, q: 3, gain: 0.24, dur: 0.05 }); this._thud(0, 170, 0.28, 0.08); }
     slam(v = 2) { const k = Math.min(1.4, v / 3); this._thud(0, 90, 0.8 * k, 0.24); this._hit(0, { f: 700, q: 0.7, gain: 0.5 * k, dur: 0.12 }); this._hit(0.02, { f: 3000, q: 2, gain: 0.14 * k, dur: 0.06 }); }
+    /** A foot on a door that holds: a boom, the frame creaking more the nearer it is to going. */
+    kickThud(k = 0.5) { this._thud(0, 68, 1.0, 0.28); this._hit(0, { f: 420, q: 0.7, gain: 0.7, dur: 0.1 }); this._hit(0.03, { f: 2400, q: 3, gain: 0.14, dur: 0.06 }); if (k > 0.45) for (const t of [0.05, 0.09]) this._hit(t, { f: 1700, q: 5, gain: 0.3 * k, dur: 0.05 }); }
+    /** ...and one that doesn't: the frame splitting, the lock tearing out. */
+    burst() { this._thud(0, 58, 1.1, 0.35); this._hit(0, { f: 600, q: 0.5, gain: 0.9, dur: 0.16 }); for (let i = 0; i < 7; i++) this._hit(0.005 + i * 0.018 + Math.random() * 0.012, { f: 1300 + Math.random() * 2600, q: 3, gain: 0.45 - i * 0.045, dur: 0.045 }); this._hit(0.12, { f: 4200, q: 6, gain: 0.16, dur: 0.09 }); }
+    kicked() { this._thud(0, 78, 0.9, 0.22); this._hit(0, { f: 800, q: 0.7, gain: 0.55, dur: 0.09 }); this._hit(0.01, { f: 2600, q: 3, gain: 0.22, dur: 0.05 }); }
     stop(v = 2) { const k = Math.min(1, v / 3); this._thud(0, 120, 0.4 * k, 0.12); }
 
     /** Called as a door moves: a hinge's creak now and then, louder the faster it's going. */

@@ -81,6 +81,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Aircraft** (and **Armed aircraft**): aircraft.js, plane.js, rotorcraft.js, airWeapons.js; `__AIR__`, `__AIRWEAPONS__`; tools/aircraftPreview.html; test airWeapons.
 - **Real buildings**: realBuildings.js, signLogos.js, data/buildings.json, data/buildingLooks.json (+ tools/add*Looks.mjs); `__RB__`; test realBuildings. **Hand-built buildings**: buildingModels.js.
 - **Fist fights**: brawl.js (+ pedestrians.js downed / held); `__BRAWL__`; tests brawl, brawlPeds.
+- **Kicking** (K / middle mouse: people, doors, cars, things): kick.js, game.html FIST FIGHTS `throwKick`, doors.js / interiors.js `kick`; `__KICK__`; test kick.
 - **Carjacks, gore, crashes**: game.html, seatbelt.js; `__CARJACK__`, `__GORE__`, `__EJECT__`.
 - **Psychic powers**: psychic.js; `__PSY__`; test psychic.
 - **Dropped things**: propPhysics.js; `__ITEMS__`. **Loose things** (things lying about people own): looseThings.js, looseFoods.js, interiorFurnish.js `it.top`; `__THINGS__`; test looseThings.

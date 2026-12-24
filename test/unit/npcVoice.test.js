@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NpcVoices, sortVoices, voiceFor, speakable, VOICE_CFG } from '../../js/game/npcVoice.js';
+import { NpcVoices, voiceLoudness, sortVoices, voiceFor, speakable, VOICE_CFG } from '../../js/game/npcVoice.js';
 import { openingLine, chatReply, chatOptions, nameFor, lineCount, timeOfDay, DISTRICT_LINES, snagLine, SNAG_LINES } from '../../js/game/npcTalk.js';
 import { SMALL_TALK, SmallTalkDeck } from '../../js/game/npcSmallTalk.js';
 
@@ -181,5 +181,33 @@ test('Kokoro voices talk over each other: each person one line at a time, remark
         assert.equal(V.playing, 4, 'never more than AT_ONCE');
         V.stop();
         assert.equal(V.speaking, false);
+    } finally { globalThis.fetch = oldFetch; }
+});
+
+test('a voice is as loud as its speaker is near, the whole time either of you moves', () => {
+    assert.equal(voiceLoudness(1), 1);
+    for (let d = 2, last = 1; d < 40; d += 1) { const g = voiceLoudness(d); assert.ok(g <= last && (g < last || g === 0), `fainter at ${d}`); last = g; }
+    assert.equal(voiceLoudness(31), 0);
+    assert.ok(voiceLoudness(25, true) > voiceLoudness(25) * 1.5, 'a shout carries');
+    const set = [], node = () => ({ gain: { value: 1, setTargetAtTime: (v) => set.push(['gain', v]) }, pan: { setTargetAtTime: (v) => set.push(['pan', v]) }, connect() {}, disconnect() {} });
+    const ctx = { state: 'running', currentTime: 0, destination: {}, createGain: node, createStereoPanner: node };
+    const oldFetch = globalThis.fetch;
+    globalThis.fetch = () => new Promise(() => {});
+    try {
+        const V = new NpcVoices({ synth: null, Utterance: null, AudioCtor: null, storage: null, ctx: () => ctx, kokoro: { ok: true } });
+        const ear = { x: 0, y: 1.6, z: 0, rx: 1, rz: 0 }, pos = { x: 12, y: 0, z: 0 };
+        const now = () => { set.length = 0; V.update(ear); return { gain: set.find((s) => s[0] === 'gain')[1], pan: set.find((s) => s[0] === 'pan')[1] }; };
+        V.update(ear);
+        assert.ok(V.say('Walking over to you.', { seed: 5, priority: true, who: {}, pos }));
+        const far = now();
+        pos.x = 2;                       // they walk up
+        const near = now();
+        assert.ok(near.gain > far.gain * 2.5, `${far.gain} -> ${near.gain}`);
+        assert.ok(near.pan > 0.5, 'on your right');
+        pos.x = -4;                      // past you, to the other side
+        assert.ok(now().pan < -0.5);
+        ear.x = 100;                     // and you leave
+        assert.equal(now().gain, 0);
+        assert.equal(V.say('Hello?', { seed: 6, priority: true, who: {}, pos }), false, 'not started out of earshot');
     } finally { globalThis.fetch = oldFetch; }
 });

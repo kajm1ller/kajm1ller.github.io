@@ -18,6 +18,10 @@ export const VOICE_CFG = Object.freeze({
     KOKORO_GAIN: 1.35,       // (Kokoro's lines are quieter than the browser's voices were)
     AT_ONCE: 4,              // most Kokoro lines heard at once (the oldest is cut for a new one)
     REMARKS_WITH: 2,         // a passing remark is dropped once this many are already talking
+    // How loud a voice is by how far off it is: full within `near` m, half as loud every so often past it (`fall` m), and
+    // nothing at all by `far`
+    TALK: { near: 1.6, fall: 3.6, far: 30 },
+    SHOUT: { near: 3.5, fall: 9, far: 75 },
     ACCENTS: ['en', 'en-GB', 'en-AU', 'en-IN', 'en-CA', 'en-ZA'],
     STORAGE: 'kajsim.npcVoices'
 });
@@ -36,6 +40,15 @@ export function sortVoices(list) {
         else { f.push(v); m.push(v); }
     }
     return { f, m, fs, ms, all: en };     // (fs / ms: only the voices whose names say which they are)
+}
+
+/** 0..1: how much of a voice gets to someone `d` metres off. */
+export function voiceLoudness(d, shout = false) {
+    const C = shout ? VOICE_CFG.SHOUT : VOICE_CFG.TALK;
+    if (!(d > C.near)) return 1;
+    if (d >= C.far) return 0;
+    const out = Math.min(1, (C.far - d) / (C.far * 0.4));      // (eased to nothing over the last stretch)
+    return C.fall / (C.fall + d - C.near) * out;
 }
 
 function mix(seed, salt) {
@@ -89,6 +102,7 @@ export class NpcVoices {
         this.volume = 1;
         this.sorted = sortVoices([]);
         this.audio = null;
+        this.audioAt = null;       // { pos, shout, base }: whose the server's clip is
         this.spoken = 0;
         this.last = null;
         try { this.enabled = !this.storage || this.storage.getItem(VOICE_CFG.STORAGE) !== '0'; } catch (e) { this.enabled = true; }
@@ -159,7 +173,8 @@ export class NpcVoices {
 
     /**
      * Says it. @param {Object} o { seed, female, volume, priority, who (whoever cut(who) should stop), pos (where they are, a
-     * live {x, z}: heard from there) }. Kokoro's voices talk over each other (up to AT_ONCE; a passing remark only while
+     * live {x, y, z}: heard from there, louder and fainter as either of you moves; without it, right by you), shout
+     * (carries further) }. Kokoro's voices talk over each other (up to AT_ONCE; a passing remark only while
      * fewer than REMARKS_WITH are talking); the old voices are one at a time: priority (someone talking to you) cuts off
      * whoever was speaking, a passing remark is dropped. Someone's new line always cuts off their own last one.
      * `text` can be a few lines one after the other (a cut-in, then what they meant to say): each is fetched as baked.
@@ -170,6 +185,7 @@ export class NpcVoices {
         const line = parts.join(' ');
         if (!this.enabled || !line || this.quiet()) return false;
         if (this.synth && this.sorted.all.length === 0) this._load();
+        if (o.pos && this.ear && voiceLoudness(this._dist(o.pos), !!o.shout) <= 0) return false;      // (nobody'd hear it)
         const seed = o.seed || 1, vol = Math.max(0, Math.min(1, (o.volume === undefined ? 1 : o.volume) * this.volume));
         if (!VOICE_LANG.lang && this.kokoro.ok) {
             const live = this._live();
@@ -223,7 +239,7 @@ export class NpcVoices {
         });
         L.pos = o.pos || null;
         L.base = vol * VOICE_CFG.KOKORO_GAIN;
-        L.d0 = null;
+        L.shout = !!o.shout;
         L.who = o.who || null;
         L.priority = !!o.priority;
         L.at = at;
@@ -232,24 +248,34 @@ export class NpcVoices {
         return true;
     }
 
-    /** Where you're hearing from: { x, z, rx, rz } (rx, rz: your right). Each frame; the line being said follows its speaker. */
+    /** How far off `p` is (a floor up or down counts for more than the same distance along the street). */
+    _dist(p) {
+        const e = this.ear;
+        return e ? Math.hypot(p.x - e.x, p.z - e.z, e.y !== undefined && p.y !== undefined ? Math.max(0, Math.abs(p.y + 1.5 - e.y) - 0.6) * 2 : 0) : 0;
+    }
+
+    /** Where you're hearing from: { x, y, z, rx, rz } (rx, rz: your right). Each frame; the lines being said follow their speakers. */
     update(ear) {
         this.ear = ear;
         for (const L of this.lines) if (L.active && L.pos) this._place(L);
+        const A = this.audioAt;
+        if (A && A.pos && this.audio) { try { this.audio.volume = Math.max(0, Math.min(1, A.base * voiceLoudness(this._dist(A.pos), A.shout))); } catch (e) { /* */ } }
     }
 
     _place(L) {
         const e = this.ear, p = L.pos;
         if (!e || !p) return;
         const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
-        if (L.d0 === null) L.d0 = d;
-        // (to one side as they are, never all the way; louder as you get closer than when they started, fainter as you leave)
-        const pan = d > 0.6 ? ((dx * e.rx + dz * e.rz) / d) * 0.7 : 0;
-        L.place(pan, L.base * Math.max(0.12, Math.min(1.6, (L.d0 + 3) / (d + 3))));
+        // (to the side they're on, more so the further round and the further off, never all the way)
+        const pan = d > 0.3 ? ((dx * e.rx + dz * e.rz) / d) * 0.85 * Math.min(1, d / 1.5) : 0;
+        L.place(pan, L.base * voiceLoudness(this._dist(p), L.shout));
     }
 
     /** The old voices: the browser's own, else the server's Google / system voice. */
     _classic(line, o, seed, vol) {
+        // (the browser's own speech can't be turned up or down once it's going: it's as loud as they are far off when they start)
+        this.audioAt = o.pos ? { pos: o.pos, shout: !!o.shout, base: vol } : null;
+        if (o.pos) vol *= voiceLoudness(this._dist(o.pos), !!o.shout);
         let V = voiceFor(seed, !!o.female, this.sorted, !!o.strict);
         if (VOICE_LANG.lang) {
             // the browser's voices in that language (each person still their own pitch and pace), else the server's
