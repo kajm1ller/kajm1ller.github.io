@@ -329,6 +329,7 @@ export class ParticlePool {
         this.gravity = o.gravity || 0;
         this.drag = o.drag || 0;
         this.grow = o.grow || 0;
+        this.noFloor = !!o.noFloor;     // (they fall past y = 0: the ground's elsewhere)
         this.onLand = null;
         const n = o.capacity;
         this.pos = new Float32Array(n * 3);
@@ -401,7 +402,7 @@ export class ParticlePool {
             this.pos[k] += this.vel[k] * dt;
             this.pos[k + 1] += this.vel[k + 1] * dt;
             this.pos[k + 2] += this.vel[k + 2] * dt;
-            if (this.gravity > 0 && this.pos[k + 1] < GROUND_Y + 0.02) {
+            if (this.gravity > 0 && !this.noFloor && this.pos[k + 1] < GROUND_Y + 0.02) {
                 // Landed
                 if (this.onLand) this.onLand(this.pos[k], this.pos[k + 2], this.size[i]);
                 this.life[i] = 0;

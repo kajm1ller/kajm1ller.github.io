@@ -873,6 +873,12 @@ export class GrassSystem {
         this._runJob(Infinity);
     }
 
+    /** Whether (x, z) is grass or earth rather than something paved over it (false outside the window round the camera). */
+    softAt(x, z) {
+        const o = this.opts, i = Math.floor((x - this.maskOrigin.x) / o.maskResolution), j = Math.floor((z - this.maskOrigin.y) / o.maskResolution), n = this.maskTexels;
+        return this.rebuilds > 0 && i >= 0 && j >= 0 && i < n && j < n && this.maskData[j * n + i] > 127;
+    }
+
     /** Steps the rebuild job for up to `budgetMs`. */
     _runJob(budgetMs) {
         const t0 = performance.now();

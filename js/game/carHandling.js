@@ -211,7 +211,8 @@ export function stepPlayerCar(v, dt, top, power) {
         const transfer = m * axPrev * H.h / H.L;
         const fzF = Math.max(0.2 * m * g, m * g * H.b / H.L - transfer);
         const fzR = Math.max(0.2 * m * g, m * g * H.a / H.L + transfer);
-        const capF = H.mu * fzF, capR = H.mu * C.REAR_MU * fzR;
+        const mu = H.mu * (v.surfaceGrip || 1);      // (grass, a wet road: groundFx.js surfaceGrip, set by game.html on your car)
+        const capF = mu * fzF, capR = mu * C.REAR_MU * fzR;
 
         // ---- longitudinal force per axle (brakes oppose motion), limited by grip ----
         const dir = Math.sign(vx) || 1;
@@ -243,8 +244,8 @@ export function stepPlayerCar(v, dt, top, power) {
         if (hb && Math.hypot(urx, ury) > 0.3) {
             // locked: the rubber slides straight against its own velocity
             const u = Math.hypot(urx, ury);
-            fxRb = -C.HANDBRAKE_MU * H.mu * fzR * urx / u;
-            fyR = -C.HANDBRAKE_MU * H.mu * fzR * ury / u;
+            fxRb = -C.HANDBRAKE_MU * mu * fzR * urx / u;
+            fyR = -C.HANDBRAKE_MU * mu * fzR * ury / u;
             alphaR = Math.atan2(Math.abs(ury), Math.abs(urx)) + 0.5;
         } else {
             alphaR = -Math.atan2(ury, Math.max(0.5, Math.abs(urx)));

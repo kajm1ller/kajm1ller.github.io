@@ -135,6 +135,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Shared world (multiplayer)**, **Servers**, **Serving over the internet**: multiplayerServer.js (protocol at its top), netWorld.js, multiplayer.js, server.js; `__NET__`; tests sharedWorldServer, netWorld.
 - **Settings menu** (` or Esc; was the dev menu): settings.js, game.html SETTINGS MENU; `__SETTINGS__`; test settings.
 - **Admin console and weather**, **The weather by itself (forecast)**, **The Weather app**: adminConsole.js, localConsole.js, weather.js, forecast.js (also run by multiplayerServer.js), game.html `updateForecastWeather` / `drawWeatherApp`; `__WEATHER__`; tests adminConsole, localConsole, forecast.
+- **Rain on the ground, wipers, off-road** (puddles, tyre spray / dirt, windshield rain): wetGround.js, groundFx.js, wipers.js; `__GROUNDFX__`; test rainOnThings.
 - **Sky and clouds**: environment.js (`createSkyMaterial`, `createSkyClouds`), dayNight.js.
 - Car physics and traffic AI (in the **No build step** paragraph of FEATURES.md): vehicle.js, carHandling.js, carModels.js, carInterior.js, instancedFleet.js, traffic.js, trafficNet.js, roadNetwork.js.
 

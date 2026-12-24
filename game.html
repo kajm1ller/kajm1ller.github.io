@@ -1113,6 +1113,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { updateAnchor, RENDER_ANCHOR, anchoredMeshes, anchorInstances } from './js/game/renderAnchor.js';
         import { CloudLayer, createSkyMaterial, createSkyClouds, SKY_COLORS } from './js/game/environment.js';
         import { WeatherSystem, WEATHER_KINDS, TORNADO } from './js/game/weather.js';
+        import { setWetEnabled, puddleAt } from './js/game/wetGround.js';
+        import { GroundFx, surfaceGrip } from './js/game/groundFx.js';
+        import { Wipers, WIPERS } from './js/game/wipers.js';
         import { createSettings, buildSettingRows } from './js/game/settings.js';
         import { createLocalConsole } from './js/game/localConsole.js';
         // The game's own log, for the local console's tail (from here on)
@@ -1305,6 +1308,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         scene.matrixAutoUpdate = false;
         const FOG_NEAR = lowestSpec ? 35 : 140;
         const FOG_FAR = lowestSpec ? 330 : 950;
+        if (lowestSpec) setWetEnabled(false);
         const fogBase = { near: FOG_NEAR, far: FOG_FAR };      // (times the View distance setting)
         scene.background = new THREE.Color(SKY_COLORS.fog);
         scene.fog = new THREE.Fog(SKY_COLORS.fog, FOG_NEAR, FOG_FAR);
@@ -1779,6 +1783,27 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // Tire smoke drifting particle system
         const tireSmokeSystem = new TireSmokeSystem(scene, 80);
+        // what tyres throw up off grass, earth and wet roads (groundFx.js), and the cars' wipers (wipers.js)
+        const groundFx = new GroundFx(scene), wipers = new Wipers(scene), _wxCars = [];
+        window.__GROUNDFX__ = { fx: groundFx, wipers, soft: (x, z) => softGroundAt(x, z), puddleAt };
+        const softGroundAt = (x, z) => !!(grassSystem && grassSystem.softAt(x, z));
+        /** Each frame, after the weather. */
+        function updateGroundFx(dt, inside) {
+            const inV = playerController.getState() === 'IN_VEHICLE', pv = inV ? playerController.getVehicle() : null, mine = pv && !pv.isPlane ? pv : null;
+            const w = weather.cur, wet = weather.wetness.wet;
+            _wxCars.length = 0;
+            if (mine) _wxCars.push(mine);
+            const r2 = WIPERS.RANGE * WIPERS.RANGE;
+            const near = (v) => { if (v && v !== mine && v.position && (v.position.x - camera.position.x) ** 2 + (v.position.z - camera.position.z) ** 2 < r2 && !_wxCars.includes(v)) _wxCars.push(v); };
+            for (const v of trafficVehicles) near(v);
+            for (const v of spawnedVehicles) near(v);
+            if (policeSystem) for (const v of policeSystem.policeCars) near(v);
+            near(playerVehicle);
+            if (mine) mine.surfaceGrip = surfaceGrip(softGroundAt(mine.position.x, mine.position.z), wet);
+            groundFx.update(dt, { cars: _wxCars, mine, soft: softGroundAt, ground: groundY, wet, rain: w.rain, eye: camera.position, inside: inside || !!mine, audioCtx: _carAudioCtx,
+                walker: inV ? null : { x: myPosition.x, y: groundY(myPosition.x, myPosition.z, myPosition.y), z: myPosition.z, speed: footMotion.speed || 0 } });
+            wipers.update(dt, { cars: _wxCars, mine, rain: inside ? 0 : Math.max(w.rain, w.snow * 0.5), eye: camera.position, light: 0.25 + 0.75 * dayNight.daylight });
+        }
 
         // ============ DRIVER'S SEAT: CAR INTERIOR & DRIVER WINDOW ============
         const glassShatter = new GlassShatterSystem(scene);
@@ -22656,7 +22681,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // the handbrake, or the tyres sliding past their grip (carHandling.js tyreSlip)
             const isSpaceDrifting = !!(playerController && playerController.keys && playerController.keys.space) ||
                 !!(smokeCar && (smokeCar.tyreSlip || 0) > 0.35);
-            tireSmokeSystem.update(dt, smokeCar, isSpaceDrifting);
+            // (no burnt rubber off grass, or a soaked road: groundFx.js throws dirt and water there)
+            const smokeless = !!smokeCar && (softGroundAt(smokeCar.position.x, smokeCar.position.z) || weather.wetness.wet > 0.6);
+            tireSmokeSystem.update(dt, smokeless ? null : smokeCar, isSpaceDrifting && !smokeless);
 
             // Update police pursuit vehicles, sirens & wanted state
             if (policeSystem) {
@@ -22847,7 +22874,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     pixelScale: renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)),
                     onLightning: weatherLightning
                 });
-                if (!menuPaused()) updateTornado(renderDt);
+                if (!menuPaused()) {
+                    updateTornado(renderDt);
+                    updateGroundFx(renderDt, !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || inWalmart || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z))));
+                }
                 dayNight.afterWeather(weather.cur ? weather.cur.overcast : 0);   // (the sky reflections, greyed with it)
             }
             chineseDragons.update(renderDt, camera.position);
@@ -22997,7 +23027,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (ohioGuardrails) ohioGuardrails.update(myPosition.x, myPosition.z, camera.position, viewDistance);   // (every frame: chunks come in as their ground does)
             // The wind the grass, the wild plants and the trees all move in (harder in a storm), and where their light comes from
             updateWind(nowMs / 1000, { sunDir: dayNight.lightDirection, sunUp: dayNight.daylight, strength: 0.55 + (weather.cur ? weather.cur.wind : 0.1) * 2.6 });
-            if (grassSystem && grassSystem.root.visible) {
+            if (grassSystem && (grassSystem.root.visible || playerController.getState() === 'IN_VEHICLE')) {   // (off, it still says what's under your tyres)
                 // Blades only part around the player while walking
                 const onFoot = playerController.getState() === 'ON_FOOT' && !devMode;
                 if (onFoot) grassFeetPos.set(myPosition.x, 0, myPosition.z);

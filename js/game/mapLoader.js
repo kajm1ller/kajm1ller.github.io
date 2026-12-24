@@ -21,6 +21,7 @@
 
 import * as THREE from 'three';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { wetMaterial } from './wetGround.js';
 import { parseMapPart, materialLift, MAP_PART_DEFAULTS, terrainKey } from './mapPartParse.js';
 
 export const ANOTHERMAPO_CONFIG = Object.freeze({
@@ -852,6 +853,8 @@ export class AnothermapoLoader {
             }
             applyMapMaterialClass(batchMaterial, materialClass);
             batchMaterial.userData.batchKey = batchKey;
+            // rain: wet roads and pavements with puddles, darker earth (wetGround.js)
+            if (surface !== 'water' && ['ROAD', 'PAVEMENT', 'MARKING', 'TERRAIN', 'GROUND'].includes(materialClass)) wetMaterial(batchMaterial, { puddles: materialClass === 'ROAD' || materialClass === 'PAVEMENT' });
             // Tags for GrassSystem: hard ground surfaces clear grass, natural ground keeps it
             const texUrl = map && map.userData ? (map.userData.sourceUrl || '') : '';
             batchMaterial.userData.grassBlocker = GRASS_BLOCKER_TEXTURES.test(texUrl) ||

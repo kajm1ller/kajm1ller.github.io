@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import { OhioChunks } from './ohioChunks.js';
+import { wetMaterial } from './wetGround.js';
 
 export const SIDEWALK_CONFIG = {
     CELL: 400,                 // m: merge cell
@@ -156,6 +157,7 @@ function sidewalkMaterials() {
     const brick = new THREE.MeshStandardMaterial({ map: brickTexture(), roughness: 0.95, metalness: 0 });
     // (the kerb texture's joint line is every metre along, so stretch it out)
     kerb.map.repeat.set(1 / 3, 1);
+    for (const m of [concrete, kerb, plaza, brick]) wetMaterial(m);
     return (_materials = { walk: concrete, kerb, plaza, brick });
 }
 

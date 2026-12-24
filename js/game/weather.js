@@ -15,6 +15,7 @@
  * is game.html's (updateTornado, from `tornadoNow`). Lightning is handed to ctx.onLightning.
  */
 import * as THREE from 'three';
+import { WET, Wetness, setSky } from './wetGround.js';
 
 /** What each kind of weather is at full intensity. */
 export const WEATHER = Object.freeze({
@@ -350,6 +351,7 @@ export class WeatherSystem {
         this.funnelMats = f.mats;
         scene.add(this.funnel);
         this.audio = null;
+        this.wetness = new Wetness();   // the ground (wetGround.js)
         this.siren = 0;              // 0..1: the town's tornado siren (game.html, while a tornado warning is on)
     }
 
@@ -443,6 +445,14 @@ export class WeatherSystem {
             this.cloudWind = 4 + w.wind * 26;
         }
 
+        // ---- The ground: wet, puddles filling, drying out after ----
+        this.wetness.step(dt, w.rain);
+        WET.uWet.value = this.wetness.wet;
+        WET.uPuddle.value = this.wetness.puddle;
+        WET.uWetRain.value = w.rain;
+        WET.uWetTime.value = time % 1000;
+        if (u && WET.uWetZenith.value !== u.uZenithColor.value) setSky(u.uZenithColor.value, u.uHorizonColor.value);
+
         // ---- Rain and snow ----
         const wind = w.wind * 9, wa = 0.6 + (this.state.seed % 628) / 100;
         for (const [mesh, amount, maxOpacity] of [[this.rain, w.rain, 0.55], [this.snow, w.snow, 0.95]]) {
@@ -501,7 +511,7 @@ export class WeatherSystem {
 
     /** For debugging. */
     stats() {
-        return { kind: this.kind, intensity: this.intensity, now: Object.fromEntries(KEYS.map((k) => [k, +this.cur[k].toFixed(2)])), tornado: this.tornadoNow,
+        return { kind: this.kind, intensity: this.intensity, now: Object.fromEntries(KEYS.map((k) => [k, +this.cur[k].toFixed(2)])), tornado: this.tornadoNow, wet: +this.wetness.wet.toFixed(2), puddle: +this.wetness.puddle.toFixed(2),
             fogFar: this.scene.fog && this.scene.fog.far };
     }
 }
