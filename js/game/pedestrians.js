@@ -4706,6 +4706,7 @@ export class PedestrianSystem {
         const here = districtAt(c.x, c.z);
         const hereProfile = districtProfile(here, night);
         const density = Math.max(PED_CONFIG.DENSITY_MIN, Math.min(PED_CONFIG.DENSITY_MAX, hereProfile.peds));
+        const crowd = this.crowdScale === undefined ? 1 : this.crowdScale;    // the settings menu's People
         // Only the player's district is loaded (districtStreaming.js): nobody spawns outside it, and
         // the numbers shrink with the share of the spawn ring it covers
         const st = this.streamer;
@@ -4748,9 +4749,9 @@ export class PedestrianSystem {
         }
 
         const scale = this.lowest ? 0.22 : this.lowSpec ? PED_CONFIG.LOW_SPEC_SCALE : 1;
-        const targetWalkers = Math.round(this.targets.walkers * density * coverage);
-        const targetSitters = Math.round(this.targets.sitters * Math.min(1.6, density) * coverage);
-        const targetGroups = Math.round(this.targets.groupPeople * density * coverage);
+        const targetWalkers = Math.round(this.targets.walkers * density * coverage * crowd);
+        const targetSitters = Math.round(this.targets.sitters * Math.min(1.6, density) * coverage * crowd);
+        const targetGroups = Math.round(this.targets.groupPeople * density * coverage * crowd);
 
         // Too many people for the time of day (the park after dark): some head home
         if (!initial) this._thinOut(ctx, walkers - Math.round(targetWalkers * 1.25) - 2, sitters - targetSitters - 2, groupPeople - targetGroups - 3);
@@ -4762,7 +4763,7 @@ export class PedestrianSystem {
         const minR = initial ? 0 : PED_CONFIG.SPAWN_MIN;
         const maxR = PED_CONFIG.SPAWN_MAX;
         const streetHere = Object.keys(here.def.day.street).length + Object.keys(here.def.night.street).length;
-        const targetStreet = streetHere ? Math.round(PED_CONFIG.STREET_SCENE_PEOPLE * scale * density * coverage * (0.55 + 0.45 * night)) : 0;
+        const targetStreet = streetHere ? Math.round(PED_CONFIG.STREET_SCENE_PEOPLE * scale * density * coverage * crowd * (0.55 + 0.45 * night)) : 0;
 
         // Sitters on benches, lawn chairs and café patios
         if (sitters < targetSitters && budget > 0) {

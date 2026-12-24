@@ -290,7 +290,7 @@ export class NpcVoices {
         this.sayAt = this.now();
         if (V.voice && this.synth && this.Utterance && !VOICE_LANG.server) {
             const u = new this.Utterance(line);
-            u.voice = V.voice; u.lang = V.voice.lang; u.pitch = V.pitch; u.rate = V.rate; u.volume = vol;
+            u.voice = V.voice; u.lang = V.voice.lang; u.pitch = V.pitch; u.rate = V.rate; u.volume = vol * (this.master === undefined ? 1 : this.master);   // (the browser's speech goes round the game's master volume)
             this.synth.speak(u);
             return true;
         }

@@ -843,6 +843,7 @@ export class TrafficManager {
         this._populationTimer = 0;
         // Optional (x, z) -> 0..1 street busyness (districts.js); fewer cars around quiet places
         this.densityAt = options.densityAt || null;
+        this.densityScale = 1;      // the settings menu's Traffic (0..1)
         // Optional districtStreaming.js streamer: cars only drive in the player's district; the
         // rest of the fleet sleeps (no AI, no rendering) until it's wanted there
         this.streamer = options.streamer || null;
@@ -1043,8 +1044,8 @@ export class TrafficManager {
             if (dx * dx + dz * dz < despawn2 && (!st || st.contains(p.x, p.z))) nearCount++;
         }
         const nearTarget = density || st
-            ? fleet * (density ? Math.max(0.25, Math.min(1, density(center.x, center.z) * 1.15)) : 1) * coverage
-            : Infinity;
+            ? fleet * (density ? Math.max(0.25, Math.min(1, density(center.x, center.z) * 1.15)) : 1) * coverage * this.densityScale
+            : this.densityScale < 1 ? fleet * this.densityScale : Infinity;
         const spawn = () => {
             const pts = this.roadNetwork.getSpawnPointsNear(
                 center.x, center.z,
@@ -1053,6 +1054,19 @@ export class TrafficManager {
             );
             return pts.length ? pts[0] : null;
         };
+
+        // Traffic turned down in the settings menu: the cars over the target go to sleep as soon as nobody's looking
+        if (this.densityScale < 1) {
+            for (let i = this.agents.length - 1; i >= 0 && nearCount > nearTarget; i--) {
+                const agent = this.agents[i], v = agent.vehicle;
+                if (agent.retired || v.isPlayer || v.driverDead || v.hasWindowBlood || (v.mesh && v.mesh.parent)) continue;
+                const dx = v.position.x - center.x, dz = v.position.z - center.z, d2 = dx * dx + dz * dz;
+                if (d2 >= despawn2 || (st && !st.contains(v.position.x, v.position.z))) continue;    // (wasn't counted)
+                if (d2 < inView2 && viewDir && (dx * viewDir.x + dz * viewDir.z) / Math.sqrt(d2 || 1) > 0.35) continue;
+                this._sleep(i);
+                nearCount--;
+            }
+        }
 
         let budget = cfg.POPULATION_MAX_PER_CHECK;
         let noRoom = false;

@@ -24,8 +24,45 @@ let bus = null;
 // has long started, and a play() hook put in then never saw it.
 const playing = new Set();
 const watchedPlay = typeof window !== 'undefined' && window.HTMLMediaElement && window.HTMLMediaElement.prototype.play;
+
+// The settings menu's volumes. An <audio>'s own `volume` stays what the game set; what the browser gets is that times the
+// music level (elements marked `__music`) and, unless it plays through the bus (which has its own master), the master.
+const levels = { master: 1, music: 1 };
+const nativeVolume = watchedPlay ? Object.getOwnPropertyDescriptor(window.HTMLMediaElement.prototype, 'volume') : null;
+function applyVolume(el) {
+    if (!nativeVolume) return;
+    const own = el.__volume === undefined ? nativeVolume.get.call(el) : el.__volume;
+    el.__volume = own;
+    nativeVolume.set.call(el, own * (el.__music ? levels.music : 1) * (el.__fxRouted ? 1 : levels.master));
+}
+if (nativeVolume) {
+    Object.defineProperty(window.HTMLMediaElement.prototype, 'volume', {
+        configurable: true, enumerable: true,
+        get() { return this.__volume === undefined ? nativeVolume.get.call(this) : this.__volume; },
+        set(v) {
+            if (!(v >= 0 && v <= 1)) { nativeVolume.set.call(this, v); return; }   // (the browser's own error)
+            this.__volume = Number(v);
+            applyVolume(this);
+        }
+    });
+}
+/** Master and music volume, 0..1 (the settings menu); `music` elements are those given to markMusic. */
+export function setVolumes({ master = levels.master, music = levels.music } = {}) {
+    levels.master = master;
+    levels.music = music;
+    if (bus) bus.master.gain.setTargetAtTime(master, bus.ctx.currentTime, 0.02);
+    for (const el of playing) applyVolume(el);
+    for (const el of musicEls) applyVolume(el);
+}
+export const volumes = () => ({ ...levels });
+const musicEls = new Set();
+export function markMusic(...els) {
+    for (const el of els) { el.__music = true; musicEls.add(el); applyVolume(el); }
+}
+
 if (watchedPlay) {
     window.HTMLMediaElement.prototype.play = function (...args) {
+        applyVolume(this);
         if (!this.__fxRouted && longRunning(this)) playing.add(this);
         return watchedPlay.apply(this, args);
     };
@@ -54,6 +91,9 @@ export function installSoundFx(ctx) {
     if (bus || !ctx || typeof window === 'undefined') return bus;
     const dest = ctx.destination;
     const nativeConnect = AudioNode.prototype.connect;
+    const master = ctx.createGain();      // the settings menu's master volume, last before the speakers
+    master.gain.value = levels.master;
+    nativeConnect.call(master, dest);
     const input = ctx.createGain();
     const dry = ctx.createGain();
     const verb = ctx.createConvolver();
@@ -102,7 +142,7 @@ export function installSoundFx(ctx) {
     const trim = ctx.createGain();
     trim.gain.value = 0.82;
     nativeConnect.call(limiter, trim);
-    nativeConnect.call(trim, dest);
+    nativeConnect.call(trim, master);
     // Muffling (ears ringing after something deafening: earRing): a low-pass in front of the limiter, wide open normally
     const muffle = ctx.createBiquadFilter();
     muffle.type = 'lowpass';
@@ -121,17 +161,17 @@ export function installSoundFx(ctx) {
     nativeConnect.call(echoTone, echoGain);
     nativeConnect.call(echoGain, muffle);
     bus = { ctx, input, dry, verb, verbGain, delay, feedback, echoGain, pulse, lfo, lfoDepth, verbOn: false, echoOn: false, active: false, offAt: 0, nativeConnect, nativeSource: null,
-        direct, tape, tapeGain, tapeUntil: 0, tapeTimer: null, tapeQuiet: [0, 0], limiter, muffle, muffleGain, dest, trim, captureAll: false, taps: 0 };
+        direct, tape, tapeGain, tapeUntil: 0, tapeTimer: null, tapeQuiet: [0, 0], limiter, muffle, muffleGain, dest, master, trim, captureAll: false, taps: 0 };
 
     // Everything bound for the speakers goes through the bus
     AudioNode.prototype.connect = function (target, ...rest) {
-        if (target === dest && this !== trim && this.context === ctx) return nativeConnect.call(this, input, ...rest);
+        if (target === dest && this !== master && this.context === ctx) return nativeConnect.call(this, input, ...rest);
         return nativeConnect.call(this, target, ...rest);
     };
     // Elements the game sources itself (bars.js) are already in the graph
     const nativeSource = ctx.createMediaElementSource.bind(ctx);
     bus.nativeSource = nativeSource;
-    ctx.createMediaElementSource = (el) => { el.__fxRouted = true; return nativeSource(el); };
+    ctx.createMediaElementSource = (el) => { el.__fxRouted = true; applyVolume(el); return nativeSource(el); };
     const M = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
     if (M && M.play) {
         const nativePlay = M.play;
@@ -143,6 +183,7 @@ export function installSoundFx(ctx) {
             // (and while something's recording the game's sound, busTap: everything, so the recording has it all)
             if (!this.__fxRouted && bus && (bus.active || bus.captureAll) && bus.ctx.state === 'running' && (bus.captureAll || longRunning(this))) {
                 this.__fxRouted = true;
+                applyVolume(this);
                 try { nativeConnect.call(nativeSource(this), input); } catch (e) { /* cross-origin or already sourced */ }
             }
             // While a tape stop has the sound halted, one-shot clips (outside the bus) wait it out too
@@ -170,6 +211,7 @@ export function muteWorld(on) {
 export function captureMedia(el) {
     if (!bus || !el || el.__fxRouted || bus.ctx.state !== 'running') return;
     el.__fxRouted = true;
+    applyVolume(el);
     try { bus.nativeConnect.call(bus.nativeSource(el), bus.input); } catch (e) { /* cross-origin or already sourced */ }
 }
 
@@ -348,7 +390,7 @@ export function playBlown(url, { gain = 1.6, duck = 0.3 } = {}) {
     shaper.curve = curve;
     shaper.oversample = '4x';
     const out = ctx.createGain(); out.gain.value = gain;
-    nc.call(src, shelf); nc.call(shelf, sub); nc.call(sub, pre); nc.call(pre, shaper); nc.call(shaper, out); nc.call(out, bus.dest);
+    nc.call(src, shelf); nc.call(shelf, sub); nc.call(sub, pre); nc.call(pre, shaper); nc.call(shaper, out); nc.call(out, bus.master);
     src.start(t);
     // everything else ducks under it, and comes back as it ends
     bus.input.gain.cancelScheduledValues(t);
@@ -379,7 +421,7 @@ export function earRing(seconds = 60) {
     g.gain.exponentialRampToValueAtTime(0.09, t + 0.4);
     g.gain.setTargetAtTime(0.0001, t + 1.5, seconds * 0.22);
     const oscs = [3950, 3957].map((f) => { const o = ctx.createOscillator(); o.frequency.value = f; nc.call(o, g); o.start(t); o.stop(t + seconds + 2); return o; });
-    nc.call(g, bus.dest);
+    nc.call(g, bus.master);
     ring = { stop: () => oscs.forEach((o) => o.stop()), until: t + seconds, from: t, seconds };
 }
 /** 0 (fine) .. 1 (deafened): how muffled your hearing still is (for sound outside the bus, like <audio> elements). */
@@ -400,7 +442,7 @@ export function speakers(ctx) {
     if (!bus || bus.ctx !== ctx) return ctx.destination;
     if (!bus.speakers) {
         bus.speakers = ctx.createGain();
-        bus.nativeConnect.call(bus.speakers, bus.dest);
+        bus.nativeConnect.call(bus.speakers, bus.master);
     }
     return bus.speakers;
 }
