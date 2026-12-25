@@ -274,3 +274,21 @@ test('A gun pointed at an officer gets you shot; holding it elsewhere gets you t
     run(env, 2, new THREE.Vector3(0, 0, 0), { each: () => { sys.playerAimDir = new THREE.Vector3(o.position.x, o.position.y + 1.2 - 1.55, o.position.z).normalize(); } });
     assert.ok(sys.weaponsFree, 'aimed at them: weapons free');
 });
+
+test('Turned off, a 911 call that was under way brings nobody', () => {
+    const env = makeSystem(), { sys } = env;
+    let ended = 0;
+    sys.onWitnessed = () => true;
+    sys.onFlushWitnessed = () => ended++;
+    sys.triggerCrime('assault', { x: 0, y: 0, z: 0 });
+    assert.ok(sys.pendingReport);
+    sys.setDisabled(true);
+    assert.equal(ended, 1);
+    assert.equal(sys.pendingReport, null);
+    sys.reportCrime('assault', { x: 0, y: 0, z: 0 }, 2);
+    run(env, 2, new THREE.Vector3());
+    assert.equal(sys.wantedLevel, 0);
+    sys.setDisabled(false);
+    sys.reportCrime('assault', { x: 0, y: 0, z: 0 }, 2);
+    assert.equal(sys.wantedLevel, 2);
+});

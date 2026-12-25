@@ -48,7 +48,7 @@ export const SETTINGS = [
     { key: 'invertY', tab: 'controls', label: 'Invert vertical look', type: 'toggle', def: false },
     { key: 'escMenu', tab: 'controls', label: 'Esc opens this menu', type: 'toggle', def: true },
 
-    { key: 'police', tab: 'gameplay', label: 'Police', type: 'toggle', def: true, hint: 'Off: nothing you do gets you wanted, and any chase ends now.' },
+    { key: 'police', tab: 'gameplay', label: 'Police', type: 'toggle', def: true, hint: 'Off: nothing you do gets you wanted, nobody calls 911, and any chase ends now.' },
     { key: 'godMode', tab: 'gameplay', label: 'God mode', type: 'toggle', def: false, session: true, hint: 'You take no damage. Off again when you reload.' },
     { key: 'infiniteAmmo', tab: 'gameplay', label: 'Infinite ammo', type: 'toggle', def: false, session: true, hint: 'Off again when you reload.' },
     { key: 'traffic', tab: 'gameplay', label: 'Traffic in town', type: 'range', min: 0, max: 1, step: 0.1, def: 1, fmt: pct },

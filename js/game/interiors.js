@@ -826,7 +826,7 @@ export class Interiors {
             ped.ai.fighter = true; ped.ai.fightTime = 0; ped.ai.punchCd = 0.4 + Math.random() * 0.8; ped.ai.punchSlow = 1.5;
             ped.state = 'fighting';
         } else {
-            if (this.hooks.say) this.hooks.say(ped, this.visits.line('calling'));
+            if (this.hooks.say) this.hooks.say(ped, this.visits.line(this.visits.police ? 'calling' : 'noCops'));
             if (this.hooks.crime) this.hooks.crime('trespassing');
             if (how === 'flee') this.onPanic(ped);
             else this._goBack(p);

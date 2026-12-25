@@ -1758,6 +1758,7 @@ export class PoliceSystem {
 
     /** A witness's call got through (witnesses.js): the police are sent. */
     reportCrime(type, pos, level = 1) {
+        if (this.disabled) return;
         const p = this.pendingReport;
         this.pendingReport = { type, pos, level: Math.max(level, p ? p.level : 1), timer: 0, callAt: 0, dispatchAt: 0, called: true };
         this._dispatchReport(pos);
@@ -1850,6 +1851,8 @@ export class PoliceSystem {
     setDisabled(disabled) {
         this.disabled = !!disabled;
         if (this.disabled) {
+            // (a 911 call being made about you ends there: witnesses.js)
+            if (typeof this.onFlushWitnessed === 'function') this.onFlushWitnessed();
             this.clearWantedLevel();
             this.clearHeatZone();
         }

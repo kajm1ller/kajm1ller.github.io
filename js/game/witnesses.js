@@ -22,6 +22,7 @@
  * able to call: alive, not hurt, held, knocked down...), player() -> {x, z}, describe() -> { street, inCar, car, weapon,
  * look }, phone(ped, on, x, z) (the phone to their ear / away), aimed(ped) (a gun's on them), speak(line, who, ped) ->
  * started, speaking(), ring(kind) ('ring' | 'pickup' | 'hangup'), report(type, x, z, level), wanted() (stars now),
+ * off() (the police are turned off: nobody sees, calls or reports anything),
  * onChange(state) (the HUD: null or { caller, line, who, cut, witnesses }), rand()
  */
 
@@ -112,6 +113,7 @@ export class Witnesses {
 
     /** A crime at (x, z): its witnesses, onto an incident. @returns {boolean} anyone saw it */
     crime(type, x, z, o = {}) {
+        if (this.h.off && this.h.off()) return false;
         const h = this.h, heard = GUN.has(type);
         const near = [];
         for (const ped of h.peds ? h.peds() : []) {
@@ -170,6 +172,7 @@ export class Witnesses {
     update(dt) {
         const h = this.h;
         if (!this.incidents.length) return;
+        if (h.off && h.off()) { this.clear(); return; }
         // the police are already after you: they know
         if (h.wanted && h.wanted() > 0) { this.clear(); return; }
         for (const inc of this.incidents.slice()) {

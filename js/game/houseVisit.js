@@ -39,6 +39,7 @@ export const LINES = Object.freeze({
     ignored1: ['Hey! I\'m talking to you!', 'Hello? Are you listening to me?', 'Don\'t just walk past me! Who are you?'],
     ignored2: ['Get out of my house. Right now.', 'I\'m not asking again. Out.', 'That\'s it. You need to leave.'],
     leaveReminder: ['Door\'s that way.', 'I mean it. Out.', 'Keep walking.', 'You\'re still here.'],
+    noCops: ['Get out! Get out of my house!', 'Out! Now! I mean it!', 'What is wrong with you? Leave!'],
     calling: ['That\'s it, I\'m calling the police.', 'I\'m calling the cops. You can explain it to them.', 'Fine. Police it is.'],
     fightWords: ['Get out of my house!', 'You picked the wrong house, pal.', 'That\'s it!'],
     scared: ['Please, take whatever you want!', 'Okay! Okay! Don\'t shoot!', 'Please don\'t hurt me!'],
@@ -84,6 +85,7 @@ export class Visits {
         this.rng = o.rng || Math.random;
         this.doors = new Map();
         this.now = o.now || (() => Date.now());
+        this.police = true;          // there are any to call (game.html: the Police setting)
     }
 
     /** A door's state, made the first time it's asked for (the same door is locked or not for good, until you change that). */
@@ -151,7 +153,7 @@ export class Visits {
         const refused = (list) => {
             s.refused++;
             s.locked = true;      // (they lock up after a stranger's been at the door)
-            if (s.refused >= 3) return { text: pick(R, REPLIES.police), outcome: 'police' };
+            if (s.refused >= 3 && this.police) return { text: pick(R, REPLIES.police), outcome: 'police' };
             return { text: pick(R, list), outcome: 'refuse' };
         };
         switch (id) {

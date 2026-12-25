@@ -144,3 +144,19 @@ test('compass: north is -z on the map', () => {
     assert.equal(compass(-1, 0), 'west');
     void WITNESS;
 });
+
+test('with the police turned off nobody calls, and a call under way ends there', () => {
+    const { w, log } = world([15, 20, 25]);
+    let off = false;
+    w.h.off = () => off;
+    assert.equal(w.crime('assault', 0, 0), true);
+    for (let i = 0; i < 200 && !w.active; i++) w.update(0.1);
+    assert.ok(w.active, 'somebody\'s ringing');
+    off = true;
+    run(w, 120);
+    assert.equal(w.pending, false);
+    assert.equal(log.reports.length, 0);
+    assert.equal(log.unreported, 0);
+    assert.equal(log.phone.at(-1)[1], false, 'the phone\'s put away');
+    assert.equal(w.crime('shooting', 0, 0), false);
+});

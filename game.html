@@ -7236,6 +7236,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             speaking: () => phoneLine.speaking || npcVoices.speaking,
             ring: phoneTone,
             wanted: () => (policeSystem ? policeSystem.wantedLevel : 0),
+            off: () => !policeSystem || policeSystem.disabled,
             report: (type, x, z, level) => {
                 if (!policeSystem) return;
                 policeSystem.reportCrime(type, { x: myPosition.x, y: myPosition.y, z: myPosition.z }, level);
@@ -7256,7 +7257,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             return witnesses.crime(type, x, z, { hurt, dead });
         };
-        policeSystem.onFlushWitnessed = () => witnesses.clear();
+        policeSystem.onFlushWitnessed = () => { if (witnesses.active) phoneLine.stop(); witnesses.clear(); };
         // the old canned 911 clips and the fixed delay are unlinked: only the witnesses report crimes now
         policeSystem.reportDelay = null;
         policeSystem.onCrimeReported = null;
@@ -8164,6 +8165,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             updateFloatTexts(dt);
             realBuildings.update(camera, nightFactor(dayNight.getTime()), dt, scene.fog ? scene.fog.far : camera.far);
             kajHouse.update(camera.position, dayNight.darkness || 0);
+            if (interiors) interiors.visits.police = !policeSystem.disabled;
             if (interiors) interiors.update(dt, myPosition, dayNight.darkness || 0, nightFactor(dayNight.getTime()));
             updateDoorHands(dt);
             updatePicking(dt);
@@ -18295,6 +18297,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             }
             if (strokeSeenTimer >= STROKE_SEEN_DELAY) {
                 strokeReported = true;
+                if (policeSystem && policeSystem.disabled) return;
                 if (policeSystem) policeSystem.triggerCrime('public_masturbation', myPosition);
                 showToast('Someone saw that. The police have been called.');
             }
