@@ -5,6 +5,8 @@
  * sidewalks (mapohio/sidewalks, the same chunks OhioSidewalks draws): fire hydrants behind the kerb every hundred-odd
  * metres; downtown (kerbs by paved plazas) parking meters, litter bins, benches, newspaper boxes and the odd blue USPS
  * box; out in the neighbourhoods mailboxes on posts and wheelie bins out at the kerb; bus stops along the longer roads.
+ * In a town, more by the region (towns.js `regionAt`; townLooks.js): planters, street trees, banners and café tables downtown,
+ * strings of lights among the bars, picnic tables by the park, pallets and drums in the industrial park.
  * Everything is placed by a hash of where it is, so it's the same every visit and for every player.
  *
  * One InstancedMesh per kind per 800 m chunk, its instances round the chunk's centre (precise far out), one shared
@@ -14,6 +16,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OhioChunks } from './ohioChunks.js';
+import { regionThings, regionKinds } from './townLooks.js';
 
 export const FURNITURE = Object.freeze({
     LOAD: 650, DROP: 1300,     // m: chunks made (nearest edge) / dropped (centre: past LOAD + half a diagonal, or they churn)
@@ -188,12 +191,14 @@ export class OhioStreetFurniture extends OhioChunks {
      * @param {object} o { ground(x, z), terrain, sidewalks (OhioSidewalks: things wait for its chunk, and sit on its
      *   kerbs / walks), spatialGrid, blocked(x, z) -> true where nothing should go (BG's own map) }
      */
-    constructor({ ground = null, terrain = null, sidewalks = null, spatialGrid = null, blocked = null, baseUrl = '/mapohio/sidewalks/' } = {}) {
+    constructor({ ground = null, terrain = null, sidewalks = null, spatialGrid = null, blocked = null, regionAt = null, inBuilding = null, regionKnown = null, baseUrl = '/mapohio/sidewalks/' } = {}) {
         super({ baseUrl, load: FURNITURE.LOAD, drop: FURNITURE.DROP, name: 'ohioStreetFurniture' });
-        Object.assign(this, { ground, terrain, sidewalks, spatialGrid, blocked });
+        Object.assign(this, { ground, terrain, sidewalks, spatialGrid, blocked, regionAt, inBuilding, regionKnown });
         this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.15, envMapIntensity: 0.6 });
         this.material.name = 'ohio_street_furniture';
-        this.kinds = kinds();
+        this.kinds = Object.assign(kinds(), regionKinds());
+        this.litMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });      // (bulbs)
+        this.litMaterial.name = 'ohio_street_furniture_lit';
         this.counts = {};
         // a speck far below the world, so the instanced program (and its shadow one) compile with the load's compileAsync
         const warm = new THREE.InstancedMesh(this.kinds.hydrantRed.geo, this.material, 1);
@@ -203,6 +208,11 @@ export class OhioStreetFurniture extends OhioChunks {
         warm.name = 'streetFurniture_warm';
         warm.updateMatrix(); warm.updateMatrixWorld(true);
         this.root.add(warm);
+        const lit = new THREE.InstancedMesh(this.kinds.lightString.lit, this.litMaterial, 1);
+        lit.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, -5000, 0));
+        lit.frustumCulled = false;
+        lit.updateMatrix(); lit.updateMatrixWorld(true);
+        this.root.add(lit);
         this._warm = warm;
         this._camChunk = null;
     }
@@ -211,6 +221,7 @@ export class OhioStreetFurniture extends OhioChunks {
         // the sidewalks first (things sit on their kerbs and walks), and the ground round the chunk
         if (this.sidewalks && this.sidewalks.built && !this.sidewalks.built.has(cx + ',' + cz)) return false;
         const T = this.terrain, C = this.chunk;
+        if (this.regionKnown && !this.regionKnown((cx + 0.5) * C, (cz + 0.5) * C)) return false;     // (what stands there depends on it)
         if (!T || !T.groundReadyAt) return true;
         for (const [a, b] of [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]]) if (!T.groundReadyAt((cx + a) * C, (cz + b) * C)) return false;
         return true;
@@ -239,7 +250,8 @@ export class OhioStreetFurniture extends OhioChunks {
             for (let j = 1; j < pts.length; j++) len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]);
             if (len < F.MIN_KERB) continue;
             const mid = pts[Math.floor(pts.length / 2)];
-            const dt = downtownAt(mid[0], mid[1]);
+            const here = this.regionAt ? this.regionAt(mid[0], mid[1]) : null;
+            const dt = downtownAt(mid[0], mid[1]) || (!!here && here.region <= 1);
             const at = (x, z, dx, dz, out_) => [x - dz * out_, z + dx * out_];   // (normal (-dz, dx): frame()'s, away from the road)
             const face = (dx, dz) => Math.atan2(dz, -dx);                          // yaw so +z faces the road (-normal)
             along(pts, F.HYDRANT_EVERY, 0.33, 11, (x, z, dx, dz) => {
@@ -272,6 +284,16 @@ export class OhioStreetFurniture extends OhioChunks {
                             put(bins[Math.floor(hash2(bx, bz, 75) * 3)], bx, bz, face(dx, dz) + (hash2(bx, bz, 76) - 0.5) * 0.5);
                         }
                     }
+                });
+            }
+            if (here) for (const [kind, every, off, jitter, salt, share] of regionThings[here.region]) {
+                if (hash2(mid[0], mid[1], salt + 5) > share) continue;
+                along(pts, every, jitter, salt, (x, z, dx, dz) => {
+                    const [px, pz] = at(x, z, dx, dz, off);
+                    if (this.inBuilding && this.inBuilding(px, pz)) return;
+                    // (a string of lights runs on to the next post, along the kerb: only where it's straight enough to meet it)
+                    if (kind === 'lightString') { put(kind, px, pz, Math.atan2(-dz, dx)); return; }
+                    put(kind, px, pz, face(dx, dz));
                 });
             }
             if (len >= F.BUS_MIN) along(pts, F.BUS_EVERY, 0.3, 81, (x, z, dx, dz) => {
@@ -318,6 +340,13 @@ export class OhioStreetFurniture extends OhioChunks {
             mesh.computeBoundingSphere();
             mesh.updateMatrix();
             root.add(mesh);
+            if (K.lit) {
+                const lit = new THREE.InstancedMesh(K.lit, this.litMaterial, list.length);
+                lit.instanceMatrix.copy(mesh.instanceMatrix);
+                lit.computeBoundingSphere();
+                lit.updateMatrix();
+                root.add(lit);
+            }
             this.counts[kind] = (this.counts[kind] || 0) + list.length;
         }
         root.updateMatrixWorld(true);

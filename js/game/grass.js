@@ -1028,6 +1028,8 @@ export class GrassSystem {
         this._job = null;
     }
 
+    hasBlockerSet(key) { return this._blockerSets.has(key); }
+
     /** Blocker triangles (as addBlockerTriangles) under `key`, replacing its last; null takes them away. */
     setBlockerSet(key, tris) {
         if (tris && tris.length) this._blockerSets.set(key, tris); else this._blockerSets.delete(key);

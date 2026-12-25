@@ -26,6 +26,7 @@ import { registerItem } from './items.js';
 import { FURNITURE } from './cityNav.js';
 import { DOOR_KIND } from './districts.js';
 import { LOOSE_FOODS } from './looseFoods.js';
+import { GOODS, shopGoods, PRICES } from './shopGoods.js';
 
 export const THINGS_CONFIG = Object.freeze({
     RADIUS: 46,           // things are placed within this of you (the nearest MAX)
@@ -107,6 +108,7 @@ export const THINGS = {
     laptop: { name: 'Laptop', short: 'laptop', cat: 'tech', color: 0xa9adb3, hit: 1.4, breaks: 'crack', brk: 6, build: () => ({ solid: [bx(0.32, 0.012, 0.22, 0, 0.006, 0, 0x9ea2a8), bx(0.32, 0.008, 0.22, 0, 0.016, 0, 0xb7bbc0), cy(0.018, 0.018, 0.001, 0, 0.0205, 0, 0xe8e8ea, 12)] }) },
     tablet: { name: 'Tablet', short: 'tablet', cat: 'tech', color: 0x2a2a2e, hit: 0.8, breaks: 'crack', brk: 6.5, build: () => ({ solid: [bx(0.245, 0.007, 0.17, 0, 0.0035, 0, 0x2a2a2e), bx(0.23, 0.001, 0.155, 0, 0.0075, 0, SCREEN)] }) },
     controller: { name: 'Game Controller', short: 'controller', cat: 'tech', color: 0x1c1c1f, hit: 0.5, breaks: 'crack', brk: 9, build: () => ({ solid: [bx(0.11, 0.028, 0.06, 0, 0.018, 0, 0x1c1c1f), sp(0.03, 0.05, 0.02, 0.018, 0x1c1c1f, 1, 0.7, 1.3, 10), sp(0.03, -0.05, 0.02, 0.018, 0x1c1c1f, 1, 0.7, 1.3, 10), cy(0.008, 0.008, 0.01, 0.03, 0.035, -0.008, 0x3a6fd8, 8), cy(0.008, 0.008, 0.01, -0.025, 0.035, -0.008, 0x444444, 8)] }) },
+    ...GOODS({ bx, cy, sp, tor, glassOf }),     // (what shops sell: shopGoods.js)
     keyboard: { name: 'Keyboard', short: 'keyboard', cat: 'tech', color: 0x2b2b2f, hit: 0.8, breaks: 'crack', brk: 8, build: () => ({ solid: [bx(0.44, 0.02, 0.14, 0, 0.01, 0, 0x2b2b2f), bx(0.42, 0.006, 0.12, 0, 0.023, 0, 0x45454c)] }) }
 };
 export const THING_IDS = Object.keys(THINGS);
@@ -119,6 +121,7 @@ const ICON_DRAW = {
     ball: (g, w, h, c) => { g.fillStyle = c; g.beginPath(); g.arc(w / 2, h / 2, h * 0.36, 0, 7); g.fill(); },
     glass: (g, w, h, c) => { g.fillStyle = 'rgba(220,240,250,0.5)'; g.fillRect(w / 2 - h * 0.2, h * 0.14, h * 0.4, h * 0.72); g.fillStyle = c; g.fillRect(w / 2 - h * 0.18, h * 0.36, h * 0.36, h * 0.48); },
     tech: (g, w, h, c) => { g.fillStyle = c; g.fillRect(w / 2 - h * 0.42, h * 0.2, h * 0.84, h * 0.6); g.fillStyle = '#3a5a7a'; g.fillRect(w / 2 - h * 0.36, h * 0.26, h * 0.72, h * 0.48); },
+    goods: (g, w, h, c) => { g.fillStyle = c; g.fillRect(w / 2 - h * 0.34, h * 0.22, h * 0.68, h * 0.62); g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillRect(w / 2 + h * 0.08, h * 0.12, h * 0.2, h * 0.3); },     // (with its price tag)
     tool: (g, w, h, c) => { g.fillStyle = '#8a5a35'; g.fillRect(w / 2 - h * 0.4, h * 0.45, h * 0.8, h * 0.12); g.fillStyle = c; g.fillRect(w / 2 + h * 0.25, h * 0.22, h * 0.16, h * 0.56); }
 };
 for (const id of THING_IDS) {
@@ -249,7 +252,7 @@ export function placementsNear(nav, x, z, r, out = []) {
     if (nav.walkNodesInRing && nav.adjStart) {
         nav.walkNodesInRing(x, z, 0, r, _list);
         for (const i of _list) {
-            const k0 = nav.adjStart[i], k1 = nav.adjStart[i + 1];
+            const k0 = nav.adjStart[i], k1 = nav.adjEnd ? nav.adjEnd[i] : nav.adjStart[i + 1];
             if (k1 <= k0) continue;
             let cross = false;
             for (let k = k0; k < k1; k++) if (nav.adjKind[k]) cross = true;
@@ -272,8 +275,22 @@ export function placementsNear(nav, x, z, r, out = []) {
  * top), w, d, g, i }], prof: the building's profile, key: the building's (or flat's) key, seed. Returns placements as
  * placementsNear's, with `y` (world) instead of `top`, `g` (the furniture group: whoever sits at it owns it).
  */
-export function interiorPlacements(tops, prof, key, seed = 0) {
+export function interiorPlacements(tops, prof, key, seed = 0, shop = null) {
     const out = [];
+    // a shop's shelves: what it sells, side by side, each with its price (`price`: it's the shop's till you pay)
+    const stock = tops.filter((T) => T.kind === 'stock');
+    if (stock.length) {
+        const goods = shopGoods(shop, seed), per = Math.max(1, stock.length / 60), n = Math.min(60, stock.length);     // (60 shelves' worth: a few big shops have more)
+        for (let q = 0; q < n; q++) {
+            const T = stock[Math.floor(q * per)], i = (T.i | 0) + (seed | 0) * 7919, long = Math.max(T.w, T.d), many = Math.max(1, Math.min(4, Math.floor(long / 0.3)));
+            const run = goods[Math.floor(hash01(i, 640) * goods.length)];     // (a stretch of shelf is mostly one thing)
+            for (let k = 0; k < many; k++) {
+                const id = hash01(i, 641 + k) < 0.7 ? run : goods[Math.floor(hash01(i, 651 + k) * goods.length)], f = (k + 0.5) / many;
+                const [px, pz] = T.w >= T.d ? T.at(f, 0.5) : T.at(0.5, f);
+                out.push({ key: `${key}|${T.i}:s${k}`, id, x: px, z: pz, y: T.y, yaw: (T.w >= T.d ? 0 : Math.PI / 2) + (hash01(i, 661 + k) - 0.5) * 0.3, spot: null, g: T.g, price: PRICES[id] || 5 });
+            }
+        }
+    }
     const home = prof === 'house' || prof === 'apartment';
     const food = prof === 'restaurant' || prof === 'bar' || prof === 'cafe' || prof === 'fastfood';
     for (const T of tops) {
@@ -609,6 +626,7 @@ export class LooseThings {
 
     /** Whose it is: someone sitting at it or standing over it (at home, whoever lives there). */
     ownerOf(p) {
+        if (p.price !== undefined) return null;     // (the shop's: you pay at the till)
         const people = this.o.people ? this.o.people() : [];
         const q = p.group ? p.group.position : { x: p.x, y: p.y || 0, z: p.z };
         let best = null, bd = Infinity;

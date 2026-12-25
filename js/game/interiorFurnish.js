@@ -102,6 +102,8 @@ function item(P, room, side, s, t, off = 0) {
         seat(x, d, seatH, kind = 'sit', role = 'any', flip = false) { it.seatTo(x, d, seatH, kind, role, 0, flip ? -1 : 1); },
         /** A top things can be left on (looseThings.js): x0..x1 along, d0..d1 out, h up; kind 'desk' | 'table' | 'counter' | 'kitchen' | 'coffee' | 'side' | 'bar' | 'workbench'. */
         top(x0, x1, d0, d1, h, kind) { (P.tops || (P.tops = [])).push({ ...map(x0, x1, d0, d1), y: y + h, kind, room, g }); },
+        /** Where you stand to be served, facing back to the wall: kind 'till' (pay) | 'order' | 'jukebox'. */
+        counter(x, d, kind) { const [u, v] = it.at(x, d); (P.counters || (P.counters = [])).push({ kind, u, v, y, room, g, du: -dir[0], dv: -dir[1] }); },
         stand(x, d, role = 'any', kind = 'stand', flip = false) {
             const [u, v] = it.at(x, d), f = flip ? -1 : 1;
             P.spots.push({ u, v, y, kind, role, room, g, du: dir[0] * f, dv: dir[1] * f });
@@ -278,7 +280,13 @@ function shelfRow(P, it, x0, x1, d0, d1, h, r, palette) {
     const row = (y, z0, z1) => { for (let x = x0 + 0.05; x < x1 - 0.06;) { const w = books ? 0.02 + r() * 0.035 : 0.09 + r() * 0.17, end = Math.min(x + w, x1 - 0.05); if (r() < (books ? 0.93 : 0.88)) it.box(x, end - 0.004, z0, z1, y, y + (books ? 0.17 + r() * 0.1 : 0.14 + r() * 0.17), pick(r, cols)); x = end; } };
     for (let t = 0; t < tiers; t++) {
         const y = 0.115 + t * (h - 0.1) / tiers;
-        if (books) row(y, d0 + 0.04, d1 - 0.05);
+        if (palette && palette === BOTTLES) {   // bottles: a body, a neck, a bit of a gap
+            for (let x = x0 + 0.06; x < x1 - 0.1;) {
+                const w = 0.06 + r() * 0.025, h1 = 0.13 + r() * 0.05, c = pick(r, cols), z = d0 + 0.09 + r() * 0.04, m = x + w / 2;
+                if (r() < 0.92) { it.box(x, x + w, z, z + w, y, y + h1, c); it.box(m - 0.013, m + 0.013, z + w / 2 - 0.013, z + w / 2 + 0.013, y + h1, y + h1 + 0.08, c); it.box(m - 0.016, m + 0.016, z + w / 2 - 0.016, z + w / 2 + 0.016, y + h1 + 0.08, y + h1 + 0.1, DARK); }
+                x += w + 0.018 + r() * 0.03;
+            }
+        } else if (books) row(y, d0 + 0.04, d1 - 0.05);
         else { row(y, d0 + 0.02, back - 0.03); row(y, back + 0.03, d1 - 0.02); }
     }
 }
@@ -880,11 +888,14 @@ function reception(P, room) {
     if (L * D > 20) plant(P, room, SIDES, 1);
     floorSpots(P, room, 1, 'customer');
 }
+const SELL = 26;
 /** Shelving runs across a shop floor, end on to the front: in the frame's x from side to side, d0..d1 back from the front. */
-function aisles(P, room, F, d0, d1, palette = STOCK) {
+function aisles(P, room, F, d0, d1, palette = STOCK, sell = false) {
     const r = P.r, it = F.it, L = F.L;
     if (d1 - d0 < 1.5) return;
     const n = clamp(Math.floor((L - 1.6) / 2.4), 1, 24), gap = (L - n * 0.9) / (n + 1);
+    // (what's for sale one by one is at the ends you come to first, as many as keeps it to ~SELL shelves; the rest is packets)
+    const deep = sell ? Math.max(1, Math.ceil(SELL / (n * 2))) : 0;
     for (let i = 0; i < n; i++) {
         const x = gap + i * (0.9 + gap);
         if (!take(F, room, x, x + 0.9, d0, d1)) continue;
@@ -899,6 +910,8 @@ function aisles(P, room, F, d0, d1, palette = STOCK) {
             for (let t = 0; t < 4; t++) {
                 const y = 0.12 + t * 0.4;
                 it.box(x + 0.02, x + 0.88, z0, z1, y - 0.015, y + 0.012, '#7c7e81');
+                // (the shelf at hand height is what's for sale, one by one: looseThings.js puts it there from these)
+                if (k < deep && t === 2) { it.top(x + 0.04, x + 0.41, z0 + 0.05, z1 - 0.05, y + 0.013, 'stock'); it.top(x + 0.49, x + 0.86, z0 + 0.05, z1 - 0.05, y + 0.013, 'stock'); continue; }
                 // packets side by side down each face: little ones in a big shop would be thousands, so they get wider with the shop
                 const pack = Math.max(0.1, seg * n / 60);
                 for (const [a, b] of [[x + 0.04, x + 0.41], [x + 0.49, x + 0.86]]) for (let z = z0 + 0.04; z < z1 - 0.05;) {
@@ -972,9 +985,25 @@ function till(P, room, F, c, cw) {
         counterAt(P, it, x, 1.7, cw);
         it.stand(x + cw * 0.5, 2.85, 'staff', 'work', true);
         it.stand(x + cw * 0.5, 1.1, 'customer', 'stand', false);
+        it.counter(x + cw * 0.5, 1.25, 'till');
         return 3.3;
     }
     return 0;
+}
+/** Tables of things for sale between the door and the shelves. */
+function displays(P, room, F, back) {
+    const n = clamp(Math.floor(F.L / 3.4), 1, 4), cloth = pick(P.r, ['#7f5a38', '#3f4c5c', '#6d4f45', '#4d5f4f']);
+    for (let k = 0; k < n; k++) {
+        const [u, v] = F.it.at((k + 0.5) * F.L / n, Math.min(F.D * 0.4, Math.max(back, 2.6) + 0.4)), rot = F.side[0] === 'u';
+        const it = onFloor(P, room, 1.4, 0.8, u, v, 0.8, rot);
+        if (!it) continue;
+        it.solid(0, 1.4, 0, 0.8, 0.8);
+        it.box(0, 1.4, 0, 0.8, 0.74, 0.8, cloth, 'wood');
+        for (const [a, b] of [[0.03, 0.03], [1.31, 0.03], [0.03, 0.71], [1.31, 0.71]]) it.box(a, a + 0.06, b, b + 0.06, 0, 0.74, DARK);
+        it.box(0.06, 1.34, 0.06, 0.74, 0.22, 0.25, cloth, 'wood');
+        it.top(0.05, 1.35, 0.04, 0.38, 0.8, 'stock');
+        it.top(0.05, 1.35, 0.42, 0.76, 0.8, 'stock');
+    }
 }
 function shop(P, room, F, c, library) {
     const { it, L, D } = F, B = FARTHER[F.side];
@@ -984,16 +1013,17 @@ function shop(P, room, F, c, library) {
         const n = clamp(Math.floor((L - 2) / 4), 0, 4);
         for (let i = 0; i < n; i++) { const x = (i + 0.5) * L / n - 0.8; if (take(F, room, x - 0.1, x + 1.7, 1.3, 3.3)) { it.next(); tableAt(it, x, 1.85, 1.6, 0.9, { role: 'customer', mat: '#7f5a38' }); } }
     }
-    aisles(P, room, F, Math.max(back + 0.9, Math.min(4.2, D * 0.42)), D - 1.6, library ? BOOKS : STOCK);
+    aisles(P, room, F, Math.max(back + 0.9, Math.min(4.2, D * 0.42)), D - 1.6, library ? BOOKS : STOCK, !library);
+    if (!library) displays(P, room, F, back);
     wallShelves(P, room, [B, ...PERP[F.side]], 1.9, 1.6);
     floorSpots(P, room, 3, 'customer');
 }
-function restaurant(P, room, F, c) {
+function restaurant(P, room, F, c, pub = false) {
     const { it, L, D } = F, B = FARTHER[F.side], r = P.r, wood = pick(r, WOOD), seatCol = pick(r, ['#6f3f3f', '#3f4c5c', '#4d5f4f', '#54606e']);
     // the bar along the back: bottles on the wall, the counter, stools
     let barD = 0;
     const [a0, a1] = alongOf(room, B);
-    if (D >= 6.5 && L >= 4.5) for (const bw of [clamp(L - 3.4, 2.4, 6.5), 3, 2.4]) {
+    if (D >= 6.5 && L >= 4.5) for (const bw of [clamp(L - 3.4, 2.4, pub ? 10 : 6.5), 3, 2.4]) {
         const o = bw <= a1 - a0 - 0.6 ? onWall(P, room, B, bw, 2.5, 0.5) : null;
         if (!o) continue;
         const b = o.it;
@@ -1012,18 +1042,20 @@ function restaurant(P, room, F, c) {
         b.box(bw * 0.7, bw * 0.7 + 0.35, 1.2, 1.5, 1.13, 1.38, DARK);
         b.stand(bw * 0.35, 0.68, 'staff', 'work', false);
         if (bw > 4) b.stand(bw * 0.75, 0.68, 'staff', 'work', false);
+        for (let x = 0.5; x <= bw - 0.4; x += 0.75) b.counter(x, 2.3, 'order');
         barD = 2.5;
         break;
     }
     if (!barD && D >= 4.5) {
         // (too small for a bar: a counter to order at, near the back)
         const cw = Math.min(3, L * 0.5), x = clamp(c - cw / 2, 0.5, L - cw - 0.5);
-        if (take(F, room, x, x + cw, D - 2.5, D - 0.6)) { it.next(); counterAt(P, it, x, D - 2, cw); it.stand(x + cw / 2, D - 0.9, 'staff', 'work', true); it.stand(x + cw / 2, D - 2.6, 'customer', 'stand', false); barD = 2.6; }
+        if (take(F, room, x, x + cw, D - 2.5, D - 0.6)) { it.next(); counterAt(P, it, x, D - 2, cw); it.stand(x + cw / 2, D - 0.9, 'staff', 'work', true); it.stand(x + cw / 2, D - 2.6, 'customer', 'stand', false); (P.counters || (P.counters = [])).push({ kind: 'order', y: room.y, room, g: P._g, ...(([u, v]) => ({ u, v }))(it.at(x + cw / 2, D - 2.5)), du: it.dir[0], dv: it.dir[1] }); barD = 2.6; }
     }
     const dEnd = D - barD - 0.9;
+    if (pub) nightlife(P, room, F, dEnd);
     // booths down both side walls
     const booths = L >= 6.5;
-    if (booths) for (const left of [true, false]) for (let d = 1.5; d + 1.9 <= dEnd; d += 1.98) {
+    if (booths) for (const left of pub ? [P.r() < 0.5] : [true, false]) for (let d = 1.5; d + 1.9 <= dEnd; d += 1.98) {
         const x0 = left ? 0 : L - 1.25;
         if (!take(F, room, x0, x0 + 1.25, d, d + 1.9)) continue;
         it.next();
@@ -1045,6 +1077,7 @@ function restaurant(P, room, F, c) {
     const nx = Math.floor((xr - xl) / cell), nd = Math.floor((dEnd - 1.7) / cell);
     for (let j = 0; j < nd; j++) for (let i = 0; i < nx; i++) {
         const x = xl + (xr - xl - nx * cell) / 2 + i * cell + (cell - 0.9) / 2, d = 1.7 + (dEnd - 1.7 - nd * cell) / 2 + j * cell + (cell - 0.9) / 2;
+        if (pub && (i + j) % 2) continue;     // (a bar has room to stand about in)
         if (!take(F, room, x - 0.5, x + 1.4, d - 0.5, d + 1.4)) continue;
         it.next();
         tableAt(it, x, d, 0.9, 0.9, { role: 'customer', mat: wood, ends: true, pedestal: true });
@@ -1054,6 +1087,7 @@ function restaurant(P, room, F, c) {
         if (take(F, room, x - 0.1, x + 0.85, d - 0.5, d + 1.25)) { it.next(); tableAt(it, x, d, 0.75, 0.75, { role: 'customer', mat: wood, pedestal: true }); }
     }
     floorSpots(P, room, 1, 'staff');
+    if (pub) floorSpots(P, room, Math.min(10, Math.floor(L * dEnd / 14)), 'customer');
 }
 function serviceFloor(P, room, F, c) {
     const { it, L, D } = F, B = FARTHER[F.side];
@@ -1119,6 +1153,7 @@ function salesFloor(P, room) {
     const E = frontOf(P, room), F = frameOn(P, room, E.side), c = E.c - F.x0;
     if (p === 'retail' || p === 'library') shop(P, room, F, c, p === 'library');
     else if (p === 'restaurant') restaurant(P, room, F, c);
+    else if (p === 'bar') restaurant(P, room, F, c, true);
     else if (p === 'service') serviceFloor(P, room, F, c);
     else if (p === 'church') church(P, room, F);
     else if (p === 'garage') workshop(P, room);
@@ -1157,7 +1192,7 @@ function salesFloor(P, room) {
 }
 function backRoom(P, room) {
     const blank = ranked(P, room, (s) => s.len * 0.2 - s.doors - s.wins * 0.5);
-    if (P.profile === 'restaurant') {
+    if (P.profile === 'restaurant' || P.profile === 'bar') {
         // the kitchen: the line along one wall, a steel table to prep on, shelves
         const info = sideInfo(P, room), s = blank[0];
         kitchenRun(P, room, s, clamp(info[s].len - 1.5, 2, 6), 0.5, { cab: STEEL, top: '#a9adb0', role: 'staff' });
@@ -1208,6 +1243,73 @@ function fill(P, room) {
     }
 }
 
+/** What a bar has that a restaurant doesn't: a dance floor lit from under, a pool table, darts, a jukebox, neon on the walls. */
+function nightlife(P, room, F, dEnd) {
+    const { it, L } = F, r = P.r, glow = ['#e0457a', '#3fa9d8', '#e8b23a', '#6fce6a', '#a45fd6'];
+    // the dance floor, in the open middle
+    const n = clamp(Math.floor((Math.min(L - 2.4, dEnd - 1.9)) / 0.8), 0, 6), w = n * 0.8;
+    let danced = false;
+    if (n >= 3) for (const x0 of [(L - w) / 2, L - w - 1.0, 1.0]) {
+        const d0 = clamp((dEnd - w) / 2 + 0.6, 1.5, Math.max(1.5, dEnd - w));
+        if (!take(F, room, x0, x0 + w, d0, d0 + w)) continue;
+        it.next();
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) it.box(x0 + i * 0.8 + 0.015, x0 + (i + 1) * 0.8 - 0.015, d0 + j * 0.8 + 0.015, d0 + (j + 1) * 0.8 - 0.015, 0, 0.018, glow[(i * 2 + j * 3 + (P.seed % 5)) % 5], 'lamp');
+        for (let k = 0; k < n * 2; k++) { const [u, v] = it.at(x0 + 0.4 + r() * (w - 0.8), d0 + 0.4 + r() * (w - 0.8)), a = r() * 6.28; P.spots.push({ u, v, y: room.y, kind: 'dance', role: 'customer', room, du: Math.sin(a), dv: Math.cos(a) }); }
+        danced = true;
+        break;
+    }
+    // a pool table under its lamp
+    const area = L * dEnd;
+    if (area > (danced ? 60 : 26)) for (const [fx, fd] of [[0.24, 0.7], [0.76, 0.7], [0.24, 0.35], [0.76, 0.35], [0.5, 0.5]]) {
+        const [u, v] = it.at(L * fx, 1.2 + (dEnd - 1.2) * fd), t = onFloor(P, room, 2.2, 1.2, u, v, 1.0);
+        if (!t) continue;
+        t.solid(0, 2.2, 0, 1.2, 0.86);
+        t.box(0, 2.2, 0, 1.2, 0.62, 0.84, '#5a3a22', 'wood');
+        t.box(0.1, 2.1, 0.1, 1.1, 0.84, 0.845, '#1f6b46');
+        for (const [a, b, c2, d2] of [[0, 2.2, 0, 0.1], [0, 2.2, 1.1, 1.2], [0, 0.1, 0.1, 1.1], [2.1, 2.2, 0.1, 1.1]]) t.box(a, b, c2, d2, 0.84, 0.89, '#6e4a2e', 'wood');
+        for (const [a, b] of [[0.15, 0.15], [1.95, 0.15], [0.15, 0.95], [1.95, 0.95]]) t.box(a, a + 0.1, b, b + 0.1, 0, 0.62, '#4a2f1b', 'wood');
+        const cols = ['#f4f1e6', '#d13b2e', '#2b4fa3', '#e8b23a', '#6a2f7a', '#1c1c1c', '#c86a1e'];
+        for (let k = 0; k < 7; k++) { const x = 0.35 + r() * 1.5, d = 0.25 + r() * 0.7; t.box(x, x + 0.05, d, d + 0.05, 0.845, 0.895, cols[k]); }
+        t.box(0.6, 1.6, 0.4, 0.8, 1.95, 2.1, '#1f5a3e'); t.box(0.64, 1.56, 0.44, 0.76, 1.93, 1.95, '#ffedb5', 'lamp');
+        t.stand(0.5, -0.45, 'customer', 'pool', false); t.stand(1.7, 1.65, 'customer', 'pool', true);
+        break;
+    }
+    // darts on a wall, somebody at the line
+    const walls = [...PERP[F.side], FARTHER[F.side]];
+    for (const s of walls) {
+        const o = onWall(P, room, s, 0.9, 2.5, 0.75, { h: 2 });
+        if (!o) continue;
+        const q = o.it;
+        q.box(0.15, 0.75, 0, 0.04, 1.35, 1.95, '#2a2420'); q.box(0.24, 0.66, 0.04, 0.06, 1.44, 1.86, '#d8cba8'); q.box(0.3, 0.6, 0.06, 0.066, 1.5, 1.8, '#b3312c'); q.box(0.36, 0.54, 0.066, 0.072, 1.56, 1.74, '#1f6b46'); q.box(0.43, 0.47, 0.072, 0.078, 1.63, 1.67, '#d13b2e');
+        q.box(0.1, 0.8, 2.3, 2.36, 0, 0.012, '#d8d4c8');
+        q.stand(0.45, 2.42, 'customer', 'darts', true);
+        break;
+    }
+    // the jukebox
+    for (const s of walls) {
+        const o = onWall(P, room, s, 0.85, 0.55, 0.3, { h: 1.5 });
+        if (!o) continue;
+        const q = o.it;
+        q.solid(0, 0.85, 0, 0.5, 1.5);
+        q.box(0, 0.85, 0, 0.48, 0, 1.45, '#4a2430'); q.box(0.08, 0.77, 0.48, 0.5, 0.15, 0.62, '#c9a95c');
+        for (const [a, b] of [[0.02, 0.08], [0.77, 0.83]]) q.box(a, b, 0.48, 0.51, 0.1, 1.38, '#e8b23a', 'lamp');
+        q.box(0.02, 0.83, 0.48, 0.51, 1.38, 1.44, '#e0457a', 'lamp'); q.box(0.14, 0.71, 0.48, 0.505, 0.74, 1.26, '#5fb7d8', 'lamp');
+        for (let k = 0; k < 4; k++) q.box(0.18, 0.67, 0.505, 0.51, 0.8 + k * 0.11, 0.86 + k * 0.11, '#f3ecd8', 'lamp');
+        q.counter(0.42, 1.05, 'jukebox');
+        break;
+    }
+    // neon
+    for (const s of walls) for (const f of [0.18, 0.5, 0.86]) {
+        const [a0, a1] = alongOf(room, s), x = a0 + (a1 - a0) * f - 0.45;
+        if (x < a0 + 0.2 || x + 0.9 > a1 - 0.2 || winHit(P, room, s, x, x + 0.9, 2.4) || r() < 0.35) continue;
+        const q = item(P, room, s, x), c1 = pick(r, glow), c2 = pick(r, glow), y = 2.05;
+        for (const [a, b, p, t] of [[0, 0.9, 0, 0.025], [0, 0.9, 0.42, 0.445], [0, 0.025, 0, 0.445], [0.875, 0.9, 0, 0.445]]) q.box(a, b, 0.02, 0.04, y + p, y + t, c1, 'lamp');
+        // (a glass on its side of the frame, a zigzag beside it)
+        q.box(0.13, 0.16, 0.02, 0.04, y + 0.1, y + 0.34, c2, 'lamp'); q.box(0.31, 0.34, 0.02, 0.04, y + 0.1, y + 0.34, c2, 'lamp'); q.box(0.13, 0.34, 0.02, 0.04, y + 0.08, y + 0.105, c2, 'lamp'); q.box(0.15, 0.32, 0.02, 0.04, y + 0.28, y + 0.3, c2, 'lamp');
+        for (let k = 0; k < 4; k++) q.box(0.46 + k * 0.09, 0.52 + k * 0.09, 0.02, 0.04, y + (k % 2 ? 0.12 : 0.26), y + (k % 2 ? 0.15 : 0.29), c2, 'lamp');
+    }
+}
+
 /** Can a 0.8 m wide body walk between every door of this room? */
 function settled(P, room) {
     const pts = [];
@@ -1255,6 +1357,7 @@ export function furnish(P, room) {
         P.boxes = P.boxes.filter((k) => k.g !== g);
         P.spots = P.spots.filter((k) => k.g !== g);
         if (P.tops) P.tops = P.tops.filter((k) => k.g !== g);
+        if (P.counters) P.counters = P.counters.filter((k) => k.g !== g);
     }
     P.spots = P.spots.filter((k) => k.room !== room || k.seatH || !P.blocked(k.u, k.v, k.y, 0.3));
 }

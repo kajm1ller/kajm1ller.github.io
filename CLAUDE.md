@@ -30,6 +30,7 @@ Kaj's personal website (GitHub Pages style static pages: `index.html`, `music.ht
 - `node --max-old-space-size=8000 tools/ohio/buildRoundabouts.mjs` (~30 s) bakes `mapohio/roundabouts.json` (see **Roundabouts**).
 - Toledo (streamed second map, `/mapohio`; see **Toledo**): `node --max-old-space-size=12000 tools/toledo/extractToledo.mjs` (from Geofabrik's Ohio .osm.pbf in `.cache/toledo/geofabrik/`), `node tools/toledo/exportToledo.mjs` (OSM2World, ~10 min), `node --max-old-space-size=20000 tools/toledo/buildToledoParts.mjs`. After `node tools/buildTerrain.mjs` (which covers Toledo too) re-run `node tools/buildBridges.mjs` (bridges live in terrain.bin's header).
 - `node tools/buildRailLines.mjs` re-bakes `js/game/data/railLines.json` (the railway lines trains run on and their level crossings; see **Trains**).
+- `node --max-old-space-size=12000 tools/ohio/buildOhioTowns.mjs` (~70 s) bakes `mapohio/towns/` (every Ohio town's seven regions and made-up businesses), then `node --max-old-space-size=8000 tools/ohio/buildOhioNav.mjs 7` (~2 min) `mapohio/nav/` (its sidewalks, doors, seats, parking for people); see **Ohio's towns**. Re-run after the building bake, then the sidewalk bake.
 - `node --max-old-space-size=16000 tools/ohio/buildOhioSidewalks.mjs` bakes `mapohio/sidewalks/` (Ohio's kerbs and sidewalks outside BG, see **Kerbs and sidewalks**). Re-run after the building bake.
 - `node tools/buildSidewalks.mjs` re-bakes `js/game/data/sidewalks.json` (kerbs, sidewalks, downtown paving; see **Kerbs and sidewalks**). Run it after `npm run build:nav`.
 - `node --max-old-space-size=16000 tools/ohio/buildOhioRoadMarkings.mjs` bakes `mapohio/markings/` (Ohio's road markings outside BG, see **Road markings**).
@@ -76,6 +77,8 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Racing parts, the auto shop, flying**: carParts.js (racing / flight parts), autoShop.js, shopView.js, shopPlan.js, carStyle.js, flyingCar.js; `__AUTOSHOP__`; test shopPlan.
 - **Space**: spaceWorld.js, orbit.js; `__SPACE__`; test orbit.
 - **Districts**, **District streaming**: districts.js, districtStreaming.js, pedestrianScenes.js, parkedCars.js, airTraffic.js; `__DISTRICTS__` (also the free camera `view`).
+- **Ohio's towns: seven regions each**: towns.js, townNav.js, townScenes.js, townLooks.js, tools/ohio/ (buildOhioTowns, townBusinesses, buildOhioNav), mapohio/towns/, mapohio/nav/; `__TOWNS__`; test towns.
+- **Shops, bars and diners you go into**: shopGoods.js, interiorFurnish.js (`aisles`, `displays`, `nightlife`), interiors.js `service`, game.html SHOPS; test towns.
 - **Drugs**: drugs.js, drugModels.js, drugFx.js, dmtHyperspace.js, dmtSound.js, salvia/; `__DRUGS__`; tools/drugPreview.html, tools/dmtPreview.html; tests drugs, dmtSound.
 - **Mermaid World**: mermaid/ (LSD trip); tools/mermaidPreview.html, mermaidGallery.html; test mermaid.
 - **Aircraft** (and **Armed aircraft**): aircraft.js, plane.js, rotorcraft.js, airWeapons.js; `__AIR__`, `__AIRWEAPONS__`; tools/aircraftPreview.html; test airWeapons.
@@ -133,7 +136,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **The rest of Ohio (3D)**: tools/ohio/ (extractOhio, bakeOhio), mapohio/ (index in blocks); `__MAPSTREAM__`.
 - **Ohio's lamps, power lines and signals** (and stop / yield / speed / street name signs): ohioProps.js, ohioSignals.js, ohioSigns.js, streetLamps.js / powerLines.js `setData`, tools/ohio/buildOhioProps.mjs, tools/ohio/signRules.mjs, tools/signNames.mjs, mapohio/props/; `__OHIOPROPS__`; tests ohioProps, signRules.
 - **Ohio's trees and grass**: ohioNature.js, vegetation.js (`TreeSystem.setTrees`), grass.js (live tiles, `coverAt`), tools/ohio/buildOhioCover.mjs, tools/geotiff.mjs, mapohio/cover/; `__OHIONATURE__`, `__GRASS__`; test ohioNature.
-- **Modelled towns**: tools/ohio/towns/ (newKnoxville.mjs), tools/ohio/extractTown.mjs, js/game/data/towns/, townProps.js, cityNav.js `mergeNavData`, districts.js VILLAGE; `__TOWNPROPS__`; test townNav.
+- **Modelled towns**: tools/ohio/towns/ (newKnoxville.mjs), tools/ohio/extractTown.mjs, js/game/data/towns/, townProps.js, cityNav.js `mergeNavData`; `__TOWNPROPS__`; test townNav.
 - **Ohio's detailed buildings**: streamBuildings.js, realBuildings.js (SignAtlas / useSignAtlas), tools/ohio/ (exportOhioBuildingsOsm, fetchOverture.py, buildOhioBuildingAttrs.py), mapohio/bld/; `__STREAMBLD__`; test streamBuildings.
 - **Toledo**: mapStream.js, tools/toledo/ (extract, export, buildToledoParts), mapohio/; `__MAPSTREAM__`; test spatialGrid.
 - **Shared world (multiplayer)**, **Servers**, **Serving over the internet**: multiplayerServer.js (protocol at its top), netWorld.js, multiplayer.js, server.js; `__NET__`; tests sharedWorldServer, netWorld.

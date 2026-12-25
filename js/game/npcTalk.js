@@ -170,11 +170,19 @@ export function openingLine(c, R = Math.random) {
     if (c.wanted) return pick(R, STATE_LINES.wanted);
     if (c.count > 0 && R() < 0.35) return pick(R, STATE_LINES.repeat);
     if (c.place && R() < (c.place.kind === 'walmart' ? 0.7 : 0.45)) return placeLine(c.place, R);
+    if (c.town && R() < 0.3) return inTown(R, TOWN_LINES.open, c.town);
     const d = DISTRICT_LINES[c.district], s = STYLE_LINES[c.style], r = R();
     if (d && r < 0.42) return pick(R, d);
     if (s && r < 0.68) return pick(R, s);
     return pick(R, TIME_LINES[timeOfDay(c.hour === undefined ? 12 : c.hour)]);
 }
+
+/** Said in one of Ohio's other towns (c.town: { name, known: what it's known for }). */
+export const TOWN_LINES = Object.freeze({
+    open: ["Haven't seen you around {town} before.", "You're not from {town}, are you? It's the shoes.", "Welcome to {town}. You blinked, you missed half of it.", "{town} born and raised. Don't hold it against me.", "You here for the {known}? Everybody's here for the {known}.", "Everybody in {town} knows everybody in {town}. So who are you?", "My cousin moved off to Columbus. Came right back to {town} in a year."],
+    where: ["This is {town}. Downtown's where the shops are, and the bars are right beside it.", "You're in {town}, hon. We're known for the {known}.", "{town}, Ohio. If you want something to do, ask about the {known}.", "Middle of {town}. Shops one way, factory the other, and a bar whichever way you go."]
+});
+const inTown = (R, l, t) => pick(R, l).replace(/\{town\}/g, t.name).replace(/\{known\}/g, pick(R, t.known));
 
 /** The options still open in a conversation that's had `said` said in it. */
 export function chatOptions(said = new Set()) {
@@ -194,6 +202,7 @@ export function chatReply(id, c = {}, R = Math.random) {
         case 'how': return { text: pick(R, REPLIES.how), outcome: null };
         case 'where': {
             if (c.place && R() < 0.6) return { text: placeLine(c.place, R), outcome: null };
+            if (c.town) return { text: inTown(R, TOWN_LINES.where, c.town), outcome: null };
             const list = REPLIES.where[c.district] || REPLIES.where.SUBURB;
             return { text: pick(R, list), outcome: null };
         }

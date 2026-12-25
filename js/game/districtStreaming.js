@@ -5,7 +5,8 @@
  * spawned there and nowhere else, and whatever is left in the district behind is cleared away (out
  * of sight) once the player has moved on. A district is the player's box from districts.js plus
  * every box of the same type touching it (the student neighbourhoods are drawn as several boxes),
- * or everything outside the boxes for the outskirts.
+ * or everything outside the boxes for the outskirts, which takes in every other town (towns.js): their regions change who's
+ * about, not what's loaded, so you can walk from one to the next and on out of town without anyone vanishing.
  *
  * Two distances keep the edges from looking cut off:
  *   MARGIN      the loaded area reaches this far past the district's edge, so looking across a
@@ -103,9 +104,10 @@ export class DistrictStreamer {
             this._load(here);
             return true;
         }
-        if (here === this.district || (this.boxes.includes(here)) || (this.outskirts && here.type === 'OUTSKIRTS')) return false;
+        if (here === this.district || this.boxes.includes(here)) return false;
+        if (this.outskirts && (here.town || here.type === 'OUTSKIRTS')) { this.district = here; this.name = here.def.name; return false; }
         // Far enough into the next district (or nowhere near the current one: a teleport)
-        const intoNext = here.type === 'OUTSKIRTS'
+        const intoNext = here.town || here.type === 'OUTSKIRTS'
             ? DISTRICTS.reduce((m, b) => Math.min(m, boxDistance(b, x, z)), Infinity)
             : boxDepth(here, x, z);
         if (intoNext < this.hysteresis && this.distanceOutside(x, z) < this.hysteresis) return false;

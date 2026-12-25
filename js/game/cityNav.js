@@ -165,6 +165,8 @@ export class CityNav {
         }
         this.adjStart = new Int32Array(n + 1);
         for (let i = 0; i < n; i++) this.adjStart[i + 1] = this.adjStart[i] + degree[i];
+        // (a node's edges are adjStart[i] .. adjEnd[i]: not to the next one's start, once towns have been added on)
+        this.adjEnd = this.adjStart.slice(1);
         const total = this.adjStart[n];
         this.adjNode = new Int32Array(total);
         this.adjKind = new Uint8Array(total);
@@ -280,6 +282,123 @@ export class CityNav {
         this._closed = new Uint32Array(n);
         this._stamp = 0;
         this._heap = new NodeHeap();
+        this.adjCount = total;
+        this._base = null;       // (the counts before any town was added: append / reset)
+        this._join = new Map();  // 'x,z' (decimetres) -> the node there that carries on into the next tile
+    }
+
+    /** Grows typed arrays `names` to hold n (their content kept), with room to spare. */
+    _room(names, n) {
+        for (const k of names) {
+            const a = this[k];
+            if (a.length >= n) continue;
+            const b = new a.constructor(Math.ceil(n * 1.5) + 64);
+            b.set(a);
+            this[k] = b;
+        }
+    }
+
+    /**
+     * Adds a tile of another town's nav (mapohio/nav: tools/ohio/buildOhioNav.mjs, cityNav.json's format without streets,
+     * and `links`: the walks that carry on in the next tile) after everything here, so no index already in use moves.
+     * Returns { stalls: [from, to], lanes: [from, to] } (what parkedCars.js needs to know about).
+     */
+    append(t) {
+        const DM = 0.1, MR = 0.001;
+        if (!this._base) this._base = { nodes: this.nodeCount, adj: this.adjCount, furn: this.furnitureCount, seats: this.seatCount, hang: this.hangoutCount, doors: this.doorCount, stalls: this.stallCount, lanes: this.driveThrus.length, clusters: 0 };
+        // nodes: a link whose place is here already is that node
+        const n = t.walk.x.length, id = new Int32Array(n).fill(-1);
+        for (let i = 0; i < t.links.length; i += 3) {
+            const k = t.links[i + 1] + ',' + t.links[i + 2], g = this._join.get(k);
+            if (g !== undefined) id[t.links[i]] = g;
+        }
+        this._room(['nodeX', 'nodeZ', 'adjStart', 'adjEnd', '_g', '_from', '_seen', '_closed'], this.nodeCount + n + 1);
+        for (let i = 0; i < n; i++) {
+            if (id[i] >= 0) continue;
+            const g = id[i] = this.nodeCount++;
+            this.nodeX[g] = t.walk.x[i] * DM;
+            this.nodeZ[g] = t.walk.z[i] * DM;
+            this.adjStart[g] = this.adjEnd[g] = 0;
+            this.walkGrid.insert(g, this.nodeX[g], this.nodeZ[g]);
+        }
+        for (let i = 0; i < t.links.length; i += 3) this._join.set(t.links[i + 1] + ',' + t.links[i + 2], id[t.links[i]]);
+        // edges: each node's in one run (a joined node's old ones move to the end with its new ones)
+        const e = t.walk.e, more = new Map();
+        const add = (a, b, k) => { let l = more.get(a); if (!l) more.set(a, (l = [])); l.push(b, k); };
+        for (let i = 0; i < e.length; i += 3) { const a = id[e[i]], b = id[e[i + 1]]; if (a !== b) { add(a, b, e[i + 2]); add(b, a, e[i + 2]); } }
+        let need = 0;
+        for (const [a, l] of more) need += l.length / 2 + this.adjEnd[a] - this.adjStart[a];
+        this._room(['adjNode', 'adjKind', 'adjLen'], this.adjCount + need);
+        for (const [a, l] of more) {
+            const s0 = this.adjStart[a], s1 = this.adjEnd[a], at = this.adjCount;
+            let q = at;
+            for (let k = s0; k < s1; k++, q++) { this.adjNode[q] = this.adjNode[k]; this.adjKind[q] = this.adjKind[k]; this.adjLen[q] = this.adjLen[k]; }
+            for (let k = 0; k < l.length; k += 2, q++) {
+                const b = l[k];
+                this.adjNode[q] = b; this.adjKind[q] = l[k + 1];
+                this.adjLen[q] = Math.hypot(this.nodeX[b] - this.nodeX[a], this.nodeZ[b] - this.nodeZ[a]);
+            }
+            this.adjStart[a] = at; this.adjEnd[a] = q; this.adjCount = q;
+        }
+        const f = t.furniture, fc = f.length / 4;
+        this._room(['furnType', 'furnX', 'furnZ', 'furnYaw'], this.furnitureCount + fc);
+        for (let i = 0; i < fc; i++) {
+            const g = this.furnitureCount++;
+            this.furnType[g] = f[i * 4]; this.furnX[g] = f[i * 4 + 1] * DM; this.furnZ[g] = f[i * 4 + 2] * DM; this.furnYaw[g] = f[i * 4 + 3] * MR;
+            this.furnitureGrid.insert(g, this.furnX[g], this.furnZ[g]);
+        }
+        const s = t.seats, sc = s.length / 6;
+        if (this._clusters === undefined) { this._clusters = 0; for (let i = 0; i < this.seatCount; i++) this._clusters = Math.max(this._clusters, this.seatCluster[i] + 1); }
+        let top = 0;
+        this._room(['seatX', 'seatZ', 'seatYaw', 'seatAccess', 'seatCluster', 'seatType'], this.seatCount + sc);
+        for (let i = 0; i < sc; i++) {
+            const g = this.seatCount++, q = i * 6;
+            this.seatX[g] = s[q] * DM; this.seatZ[g] = s[q + 1] * DM; this.seatYaw[g] = s[q + 2] * MR;
+            this.seatAccess[g] = id[s[q + 3]]; this.seatCluster[g] = s[q + 4] + this._clusters; this.seatType[g] = s[q + 5];
+            top = Math.max(top, s[q + 4] + 1);
+            this.seatGrid.insert(g, this.seatX[g], this.seatZ[g]);
+        }
+        this._clusters += top;
+        const h = t.hangouts, hc = h.length / 3;
+        this._room(['hangX', 'hangZ', 'hangAccess'], this.hangoutCount + hc);
+        for (let i = 0; i < hc; i++) {
+            const g = this.hangoutCount++;
+            this.hangX[g] = h[i * 3] * DM; this.hangZ[g] = h[i * 3 + 1] * DM; this.hangAccess[g] = id[h[i * 3 + 2]];
+            this.hangoutGrid.insert(g, this.hangX[g], this.hangZ[g]);
+        }
+        const d = t.doors, dc = d.length / 4;
+        this._room(['doorX', 'doorZ', 'doorAccess', 'doorKind'], this.doorCount + dc);
+        for (let i = 0; i < dc; i++) {
+            const g = this.doorCount++;
+            this.doorX[g] = d[i * 4] * DM; this.doorZ[g] = d[i * 4 + 1] * DM; this.doorAccess[g] = id[d[i * 4 + 2]]; this.doorKind[g] = d[i * 4 + 3];
+            this.doorGrid.insert(g, this.doorX[g], this.doorZ[g]);
+        }
+        const p = t.parking, pc = p.length / 3, stall0 = this.stallCount, lane0 = this.driveThrus.length;
+        this._room(['stallX', 'stallZ', 'stallYaw'], this.stallCount + pc);
+        for (let i = 0; i < pc; i++) {
+            const g = this.stallCount++;
+            this.stallX[g] = p[i * 3] * DM; this.stallZ[g] = p[i * 3 + 1] * DM; this.stallYaw[g] = p[i * 3 + 2] * MR;
+            this.stallGrid.insert(g, this.stallX[g], this.stallZ[g]);
+        }
+        for (const flat of t.driveThrus) this.driveThrus.push(Float32Array.from(flat, (v) => v * DM));
+        return { stalls: [stall0, this.stallCount], lanes: [lane0, this.driveThrus.length] };
+    }
+
+    /** Lets everything append added go again. Nobody may be holding on to an index past the first ones. */
+    reset() {
+        const b = this._base;
+        if (!b) return;
+        this.nodeCount = b.nodes; this.adjCount = b.adj; this.furnitureCount = b.furn; this.seatCount = b.seats;
+        this.hangoutCount = b.hang; this.doorCount = b.doors; this.stallCount = b.stalls; this.driveThrus.length = b.lanes;
+        this._clusters = undefined;
+        this._join.clear();
+        const grid = (cell, n, X, Z) => { const g = new PointGrid(cell); for (let i = 0; i < n; i++) g.insert(i, X[i], Z[i]); return g; };
+        this.walkGrid = grid(24, b.nodes, this.nodeX, this.nodeZ);
+        this.furnitureGrid = grid(32, b.furn, this.furnX, this.furnZ);
+        this.seatGrid = grid(32, b.seats, this.seatX, this.seatZ);
+        this.hangoutGrid = grid(32, b.hang, this.hangX, this.hangZ);
+        this.doorGrid = grid(32, b.doors, this.doorX, this.doorZ);
+        this.stallGrid = grid(32, b.stalls, this.stallX, this.stallZ);
     }
 
     /** Nearest walk node within maxDist, or -1. */
@@ -385,7 +504,7 @@ export class CityNav {
 
     /** Kind of the edge a-b (WALK_EDGE), or -1 if they aren't adjacent. */
     edgeKind(a, b) {
-        for (let k = this.adjStart[a]; k < this.adjStart[a + 1]; k++) {
+        for (let k = this.adjStart[a]; k < this.adjEnd[a]; k++) {
             if (this.adjNode[k] === b) return this.adjKind[k];
         }
         return -1;
@@ -421,7 +540,7 @@ export class CityNav {
             }
             if (++expanded > maxExpand) return null;
             const gc = g[cur];
-            for (let k = this.adjStart[cur], end = this.adjStart[cur + 1]; k < end; k++) {
+            for (let k = this.adjStart[cur], end = this.adjEnd[cur]; k < end; k++) {
                 const nb = this.adjNode[k];
                 if (closed[nb] === stamp) continue;
                 const cost = gc + this.adjLen[k] * (this.adjKind[k] === WALK_EDGE.CROSSING ? 1.5 : 1.0);

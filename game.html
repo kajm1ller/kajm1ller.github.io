@@ -1160,7 +1160,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { SpaceWorld, SPACE } from './js/game/spaceWorld.js';
         import { loadCityNav } from './js/game/cityNav.js';
         import { PedestrianSystem, dressAsKaj } from './js/game/pedestrians.js';
-        import { districtAt, districtProfile, nightFactor, DISTRICTS, DOOR_KIND } from './js/game/districts.js';
+        import { districtAt, districtProfile, nightFactor, DISTRICTS, DOOR_KIND, setTownRegions } from './js/game/districts.js';
+        import { Towns, localWords } from './js/game/towns.js';
+        import { TownNav } from './js/game/townNav.js';
+        import { isPaved } from './js/game/townLooks.js';
         import { Dasher, DASH, distTo } from './js/game/dasher.js';
         import { Walmart } from './js/game/walmart/walmart.js';
         import { LOT as WM_LOT } from './js/game/walmart/walmartLot.js';
@@ -1752,6 +1755,24 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         window.__HIGHWAY__ = highwayTraffic;   // debug: .stats, .agents
         if (cityNav) bootLog(`Parking: ${cityNav.stallCount} stalls, ${cityNav.driveThrus.length} drive-throughs, ${cityNav.doorCount} building doors`, 'ok');
+
+        // Every other town in Ohio (js/game/towns.js): seven regions each, as BG has districts, and its sidewalks, seats,
+        // yards, doors and parking added onto the city's nav as you come near (js/game/townNav.js). ?towns=0 leaves them out
+        const towns = new Towns();
+        let townNav = null, townsOn = false;
+        if (cityNav && new URLSearchParams(location.search).get('towns') !== '0') {
+            townsOn = true;
+            towns.init().then((t) => {
+                setTownRegions((x, z) => t.regionAt(x, z));
+                t.update(playerStartPos.x, playerStartPos.z);
+                bootLog(`Towns: ${t.towns.length} in Ohio, seven regions each`, 'ok');
+                return new TownNav({
+                    nav: cityNav, onGrown: () => parkedCars.grown(),
+                    // (starting the nav over: nobody may keep a node number of the old one)
+                    clear: () => { for (let i = pedestrians.length - 1; i >= 0; i--) if (!pedestrians[i].isPoliceOfficer && !pedestrians[i].barCtl) pedestrianSystem.removePed(pedestrians[i]); }
+                }).init();
+            }).then((n) => { townNav = n; }).catch((e) => { console.info('[Towns] none:', e.message); townsOn = false; if (ohioStreetFurniture) ohioStreetFurniture.regionKnown = null; });
+        }
 
         // Planes taking off from and landing at Wood County Regional Airport
         const airTraffic = new AirTraffic(scene);
@@ -5375,7 +5396,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Debug view of district life: window.__DISTRICTS__.stats(), .teleport(x, z, yaw) on foot
         /** Puts the player (on foot) at (x, z), optionally looking along `yaw`. */
         // Every ordinary building's inside (interiors.js): built when you go through its door
-        let interiors = null;
+        let interiors = null, interiorsMore = null;
         function placePlayer(x, z, yaw = null) {
             myPosition.x = x;
             myPosition.z = z;
@@ -5983,6 +6004,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const speechBubbles = [];
         function sayBubble(ped, text, secs = 2.4, voice = false) {
             if (!ped || !ped.mesh || !text) return;
+            text = localWords(text, towns.townAt(ped.mesh.position.x, ped.mesh.position.z));
             let b = speechBubbles.find((x) => x.ped === ped) || (speechBubbles.length >= 8 ? speechBubbles.reduce((o, x) => (x.t < o.t ? x : o)) : null);
             if (!b) {
                 const el = document.createElement('div');
@@ -6062,6 +6084,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let barShove = null;   // a shove back from someone you kept barging into: { x, z, t }
         // The drinks menu at a bar counter (E): 1-3 buys one (it goes in your hotbar, in your hand), Esc closes
         const BAR_DRINKS = [{ id: 'beer', price: 5 }, { id: 'whiskey', price: 7 }, { id: 'vodka', price: 8 }];
+        let barMenu = BAR_DRINKS;      // what's on the menu that's open (a bar's drinks, a diner's food: shopGoods.js MENUS)
         let barMenuOpen = false;
         const barMenuEl = document.createElement('div');
         barMenuEl.id = 'bar-menu';
@@ -6071,10 +6094,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         document.body.appendChild(barMenuEl);
         function openBarMenu(bar) {
             barMenuOpen = true;
+            barMenu = bar.menu || BAR_DRINKS;
             barMenuEl.innerHTML = `<div style="font-weight:700;font-size:15px;margin-bottom:8px;color:#ffd38a">${bar.name}</div>` +
-                BAR_DRINKS.map((d, i) => `<div style="display:flex;justify-content:space-between;gap:18px;padding:3px 0"><span><b style="color:#ffd38a">${i + 1}</b>&nbsp; ${DRUGS[d.id].name}</span>` +
+                barMenu.map((d, i) => `<div style="display:flex;justify-content:space-between;gap:18px;padding:3px 0"><span><b style="color:#ffd38a">${i + 1}</b>&nbsp; ${DRUGS[d.id].name}</span>` +
                     `<span style="opacity:0.8">${formatMoney(d.price)}</span></div>`).join('') +
-                '<div style="margin-top:8px;font-size:11px;opacity:0.6">1-3 order (it goes in your hand, click to drink) · Esc close</div>';
+                '<div style="margin-top:8px;font-size:11px;opacity:0.6">1-' + barMenu.length + ' order (it goes in your hand, click to ' + (bar.menu ? 'have it' : 'drink') + ') · Esc close</div>';
             barMenuEl.style.display = 'block';
         }
         function closeBarMenu() {
@@ -6082,14 +6106,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             barMenuEl.style.display = 'none';
         }
         function buyDrink(i) {
-            const d = BAR_DRINKS[i];
+            const d = barMenu[i];
             if (!d) return;
             if (wallet.balance < d.price) { showToast("You can't afford that", 1800); return; }
             wallet.charge(d.price, 'drink');
-            inventory.add(createItem(d.id, 1));
+            inventory.add(createItem(d.id, DRUGS[d.id].food ? DRUGS[d.id].doses : 1));
             selectWeapon(DRUGS[d.id].name);
             playItemPickupSound();
-            showToast(`The bartender hands you a ${DRUGS[d.id].name.toLowerCase()}`, 1800);
+            showToast(`${barMenu === BAR_DRINKS || barMenu[0].id === 'beer' ? 'The bartender hands' : 'They hand'} you a ${DRUGS[d.id].name.toLowerCase()}`, 1800);
         }
         // Real buildings (js/game/realBuildings.js): the town's footprints with real heights, roofs and colours
         const realBuildings = new RealBuildings();
@@ -7092,6 +7116,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         /** Someone says it, as themselves: fainter further off, and not at all from across the street. */
         function speakPed(ped, text, priority = false) {
             if (!ped || !ped.mesh) return false;
+            text = localWords(text, towns.townAt(ped.mesh.position.x, ped.mesh.position.z));     // (what's written about BG, said in Lima)
             if (witnesses.active && witnesses.active.call && witnesses.active.call.state !== 'dial') return false;   // (a 911 call's being heard)
             const d = Math.hypot(ped.mesh.position.x - camera.position.x, ped.mesh.position.z - camera.position.z);
             if (!priority && d > 16) return false;
@@ -7445,6 +7470,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     if (kind) bizSpots.push({ kind, name: a.nm.replace(/&amp;/g, '&'), box: [b.minX, b.minZ, b.maxX, b.maxZ] });
                 }
             }
+            const kindOfBiz = (a) => (BIZ_KINDS.find(([re]) => re.test(a.amenity || '')) || [])[1] || (/^(car_repair|car_parts|car|tyres)$/.test(a.shop || '') || a.amenity === 'car_wash' ? 'car' : a.shop ? 'store' : null);
+            const sb = mapStream && mapStream.buildings;
+            if (sb && towns.townAt(x, z)) {     // (another town's: streamBuildings.js)
+                let hit = null, hd = r;
+                sb.near(x, z, r, (b, d) => { const kind = b.a.nm && d < hd ? kindOfBiz(b.a) : null; if (kind) { hd = d; hit = { kind, name: b.a.nm.replace(/&amp;/g, '&') }; } });
+                return hit;
+            }
             let best = null, bd = r;
             for (const B of bizSpots) {
                 const d = Math.hypot(Math.max(B.box[0] - x, 0, x - B.box[2]), Math.max(B.box[1] - z, 0, z - B.box[3]));
@@ -7454,7 +7486,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         function pedContext(ped) {
             const p = ped.mesh.position, d = districtAt(p.x, p.z);
-            return { buzz: drugEffects.buzz(), place: businessNear(p.x, p.z), district: d && d.type, hour: dayNight.getTime(), style: ped.style || 'adult', armed: currentWeaponType() === 'gun', wanted: !!(policeSystem && policeSystem.wantedLevel > 0), hurt: playerHealth < 35, count: ped.talkCount || 0, tough: ped.style === 'worker' || ped.style === 'partier' ? 0.4 : ped.style === 'older' ? 0.05 : 0.2 };
+            return { town: d && d.town ? { name: d.town.name, known: d.town.known.map((k) => k.name) } : null, buzz: drugEffects.buzz(), place: businessNear(p.x, p.z), district: d && d.type, hour: dayNight.getTime(), style: ped.style || 'adult', armed: currentWeaponType() === 'gun', wanted: !!(policeSystem && policeSystem.wantedLevel > 0), hurt: playerHealth < 35, count: ped.talkCount || 0, tough: ped.style === 'worker' || ped.style === 'partier' ? 0.4 : ped.style === 'older' ? 0.05 : 0.2 };
         }
         function showDialog(speaker, text) {
             activeDialog = { pedestrianId: activeDialog && activeDialog.pedestrianId, speaker, text };
@@ -8074,10 +8106,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // Toledo's and the rest of Ohio's buildings, drawn as these are, cell by cell with the streamed map
             // (streamBuildings.js; they share these materials, so they start once the town's are made)
             if (mapStream && _tp.get('bld') !== '0') {   // (?bld=0: OSM2World's plain boxes, to compare)
-                new StreamBuildings({ town: realBuildings, ground: (x, z) => terrain.heightAt(x, z) }).init().then((sb) => {
+                new StreamBuildings({ town: realBuildings, ground: (x, z) => terrain.heightAt(x, z), towns: _tp.get('towns') === '0' ? null : towns }).init().then((sb) => {
                     if (!sb.have.size) return;
                     bootLog(`Ohio buildings: ${sb.have.size} cells of detailed buildings (OSM + Overture)`, 'ok');
                     mapStream.buildings = sb;
+                    if (interiors) interiors.more = sb; else interiorsMore = sb;     // (their doors open too)
                     // their parking lots: no grass or trees through the asphalt (once each; a lot only ever adds)
                     // (kept in ohioLots, which the trees read and the grass is given when it starts: either may come later)
                     const _lotSeen = new Set();
@@ -8093,6 +8126,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                         void added;   // (ohioNature.js sees the list grow and grows its trees again)
                     };
                     window.__STREAMBLD__ = sb;   // debug: .stats
+                    // downtown's pavement between the shops (townLooks.js), and no grass growing through it
+                    const paved = (x, z) => { const d = towns.regionAt(x, z); return !!d && isPaved(d.region, x, z, (a, b, r, fn) => sb.near(a, b, r, fn)); };
+                    paved.any = (x0, z0, s) => { for (let a = 50; a < s; a += 100) for (let b = 50; b < s; b += 100) { const d = towns.regionAt(x0 + a, z0 + b); if (d && d.region <= 1) return true; } return false; };
+                    mapStream.paved = paved;
+                    mapStream.onPaved = (key, pads) => { if (grassSystem && (pads || grassSystem.hasBlockerSet('pave_' + key))) grassSystem.setBlockerSet('pave_' + key, pads && Float32Array.from(pads.flatMap(([a, b, c, d]) => [a, b, a, d, c, d, a, b, c, d, c, b]))); };
                     mapStream.reloadAll();   // (cells already in had OSM2World's boxes)
                 });
             }
@@ -8111,12 +8149,15 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 nameOf: (ped) => pedName(ped),
                 // the rooms' desks, tables and counters: what's left on them (looseThings.js)
                 // ((guarded: looseThings is made further down, and a building loaded before it would throw)
-                tops: (list, plan, key) => { try { looseThings.addInside(interiorPlacements(list, plan.profile, key, keySeed(key)), plan); } catch (err) { console.warn('[Things] tops', err); } },
+                tops: (list, plan, key) => { try { looseThings.addInside(interiorPlacements(list, plan.profile, key, keySeed(key), interiors.active ? interiors.active.b.a.shop : null), plan); } catch (err) { console.warn('[Things] tops', err); } },
                 topsGone: (plan) => { try { looseThings.clearInside(plan); } catch (err) { /* (not made yet) */ } }
             } });
+            interiors.more = interiorsMore;
+            barSystem.elsewhere = () => interiors.music();     // (the other towns' bars play their music through the same speakers)
             // the rooms you're in, and every building's walls (bullets and thrown things went straight through them)
             impacts.extraRay = (o, d, far) => {
-                const room = interiors.raycast(o, d, far), wall = realBuildings.raycast(o, d, room ? room.distance : far, interiors.active ? interiors.active.b : null);
+                const room = interiors.raycast(o, d, far), skip = interiors.active ? interiors.active.b : null, lim = room ? room.distance : far;
+                const wall = realBuildings.raycast(o, d, lim, skip) || (interiors.more && interiors.more.raycast(o, d, lim, skip));
                 return wall || room;
             };
             window.__INTERIORS__ = {
@@ -8125,7 +8166,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 find: (test) => realBuildings.buildings.find(test),
                 /** Goes into a building: its id, or the nearest one with this profile. */
                 go(idOrProfile) {
-                    const list = realBuildings.buildings.filter((b) => b.door && (b.id === idOrProfile || interiorProfileOf(b) === idOrProfile));
+                    const list = realBuildings.buildings.concat(interiors.more ? interiors.more.buildings : []).filter((b) => b.door && (b.id === idOrProfile || interiorProfileOf(b) === idOrProfile));
                     list.sort((a, b) => Math.hypot(a.cx - myPosition.x, a.cz - myPosition.z) - Math.hypot(b.cx - myPosition.x, b.cz - myPosition.z));
                     return list[0] ? goInside(list[0]) : null;
                 },
@@ -8158,8 +8199,109 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (!gameStarted || devMode || playerHealth <= 0 || playerController.getState() !== 'ON_FOOT') return null;
             return barSystem.prompt(myPosition.x, myPosition.z, myPosition.y);
         }
+        // ============ SHOPS ============ (every retail building's inside, in BG and every other town: shopGoods.js, interiors.js)
+        // What's on the shelves is really there: E takes it off (looseThings.js, `price`), and it's in your hand like anything
+        // else; the till takes the money for whatever you've got. Put it down in the shop and you don't owe for it; walk out
+        // with it and, if anybody working there's looking, it's shoplifting.
+        const basket = { key: null, name: '', items: [], staff: null };
+        const owed = () => basket.items.reduce((a, g) => a + g.price, 0);
+        /** The till, bar, counter or jukebox you're at, as a prompt: { text, act(), order }, or null. */
+        function counterPrompt() {
+            if (!interiors || !interiors.inside || !gameStarted || devMode || playerHealth <= 0 || playerAction.type || playerController.getState() !== 'ON_FOOT') return null;
+            camera.getWorldDirection(_houseLook);
+            const s = interiors.service(myPosition, _houseLook);
+            if (!s) return null;
+            if (s.kind === 'till') {
+                if (!basket.items.length) return null;
+                const n = basket.items.length, sum = owed();
+                return { act: () => payTill(s), text: `Pay ${formatMoney(sum)} for ${n === 1 ? 'the ' + basket.items[0].name.toLowerCase() : n + ' things'}` };
+            }
+            if (s.kind === 'jukebox') {
+                return { text: 'Play another song ($1)', act: () => {
+                    const A = interiors.active;
+                    if (!A.song || !wallet.spend(1, 'jukebox')) { showToast("You haven't got a dollar", 1400); return; }
+                    A.song = { song: A.song.song + 1 + Math.floor(Math.random() * 5), songAt: { t: 0, when: performance.now() } };
+                    playItemPickupSound();
+                } };
+            }
+            return { order: true, text: s.menu[0][0] === 'beer' ? 'Order a drink' : 'Order something', act: () => openBarMenu({ name: s.name, menu: s.menu.map(([id, price]) => ({ id, price })) }) };
+        }
+        function payTill(s) {
+            const sum = owed(), n = basket.items.length;
+            if (!wallet.spend(sum, s.name)) { showToast(`That's ${formatMoney(sum)}. You can't afford it.`, 2000); return; }
+            basket.items.length = 0;
+            playItemPickupSound();
+            showToast(`Paid ${formatMoney(sum)}`, 1500);
+            if (s.staff) { const L = n > 3 ? ['Big day! Thank you, hon.', 'You found everything okay, then!'] : ['Thanks, have a good one.', 'Thank you! Come back and see us.', 'There you go. Take care now.', 'Need a bag? No? Okay then.']; const t = L[Math.floor(Math.random() * L.length)]; speakPed(s.staff, t, true); sayBubble(s.staff, t, 2.4); }
+        }
+        function updateShops() {
+            if (!basket.items.length) return;
+            if (interiors && interiors.inside && interiors.active.key === basket.key) { basket.staff = interiors.staff(); return; }
+            const sum = owed(), n = basket.items.length;
+            basket.items.length = 0;
+            if (playerHealth <= 0) return;
+            if (basket.staff || !interiors) {
+                const L = ['Hey! You didn\'t pay for that!', 'Hey! Stop! Somebody stop them!', 'That\'s it, I\'m calling the cops!'];
+                showToast(`From the shop: "${L[Math.floor(Math.random() * L.length)]}"`, 2600);
+                npcVoices.say(L[0], { seed: basket.name.length * 7919 + 1, female: basket.name.length % 2 === 0, volume: 0.7, priority: true, shout: true, pos: myPosition.clone() });
+                if (policeSystem) policeSystem.triggerCrime('shoplifting', myPosition.clone());
+            } else showToast(`You walked out with ${formatMoney(sum)} of stuff. Nobody saw.`, 2400);
+            void n;
+        }
+
+        // ---- Where you are: the region and town come up for a moment as you cross into them (towns.js; BG's districts too)
+        const placeEl = document.createElement('div');
+        placeEl.id = 'place-name';
+        placeEl.style.cssText = 'position:fixed;right:28px;bottom:112px;z-index:110;text-align:right;pointer-events:none;opacity:0;transition:opacity 0.7s;' +
+            'font-family:var(--ui-font, Arial, sans-serif);color:#fff;text-shadow:0 2px 8px rgba(0,0,0,0.85)';
+        placeEl.innerHTML = '<div style="font-size:26px;font-weight:700;letter-spacing:0.3px"></div><div style="font-size:15px;opacity:0.85;margin-top:2px"></div>';
+        document.body.appendChild(placeEl);
+        let _placeNow = null, _placeNext = null, _placeT = 0, _placeShown = 0, _townsT = 0;
+        /** { region, town, known } at (x, z): the words for it. */
+        function placeAt(x, z) {
+            const d = districtAt(x, z);
+            if (d.town) return { key: d.town.id + ':' + d.region, region: d.label, town: `${d.town.name}, pop. ${d.town.pop.toLocaleString('en-US')}`, known: d.town.known.map((k) => k.name) };
+            if (d.type === 'OUTSKIRTS') return { key: 'country', region: '', town: '' };
+            return { key: 'bg:' + d.type, region: d.def.name, town: 'Bowling Green' };
+        }
+        function updateTowns(dt) {
+            updateShops();
+            if (townNav) townNav.update(dt, myPosition.x, myPosition.z);
+            if (_placeShown > 0 && (_placeShown -= dt) <= 0) placeEl.style.opacity = '0';
+            if ((_townsT -= dt) > 0) return;
+            _townsT = 0.5;
+            towns.update(myPosition.x, myPosition.z);
+            if (!gameStarted) return;
+            // (a couple of seconds into it: driving along an edge doesn't flicker between two)
+            const p = placeAt(myPosition.x, myPosition.z);
+            if (_placeNow && p.key === _placeNow.key) { _placeNext = null; return; }
+            if (!_placeNext || _placeNext.key !== p.key) { _placeNext = p; _placeT = 0; }
+            if ((_placeT += 0.5) < (_placeNow ? 1.5 : 0.5)) return;
+            _placeNow = p;
+            _placeNext = null;
+            if (!p.region) { _placeShown = 0; placeEl.style.opacity = '0'; return; }
+            placeEl.children[0].textContent = p.region;
+            placeEl.children[1].textContent = p.town;
+            placeEl.style.opacity = '1';
+            _placeShown = 4;
+        }
+        window.__TOWNS__ = {
+            towns, nav: () => townNav, placeAt,
+            where: () => placeAt(myPosition.x, myPosition.z),
+            stats: () => ({ towns: towns.towns.length, blocks: towns.blocks.size, nav: townNav && townNav.stats, nodes: cityNav && cityNav.nodeCount, here: placeAt(myPosition.x, myPosition.z) }),
+            /** On foot to a town's region ('Lima', 'BARS' or 0..6; its busiest otherwise). */
+            go(name, region = 0) {
+                const t = towns.find(name), r = typeof region === 'number' ? region : ['DOWNTOWN', 'BARS', 'OLDER', 'SUBURB', 'COMMERCIAL', 'PARK', 'INDUSTRIAL'].indexOf(region);
+                if (!t) return null;
+                const [x, z] = t.c[r];
+                window.__DISTRICTS__.teleport(x, z);
+                return { x, z, town: t.name, pop: t.pop, known: t.known.map((k) => k.name) };
+            },
+            basket, counter: () => counterPrompt()
+        };
         function updateGasStations(dt) {
-            if (barMenuOpen && !barPrompt()) closeBarMenu();
+            if (barMenuOpen && !barPrompt() && !(counterPrompt() || {}).order) closeBarMenu();
+            updateTowns(dt);
             if (pedestrianSystem.nav && !barSystem._alignedNav) barSystem.alignDoors(pedestrianSystem.nav);   // queues at the bars' real doors
             barSystem.update(dt, camera.position, myPosition, nightFactor(dayNight.getTime()));
             if (walmart && walmart.built) walmart.update(dt, { player: myPosition, eye: camera.position, look: walmartLook(), onFoot: playerController.getState() === 'ON_FOOT', nav: pedestrianSystem.nav });
@@ -8377,6 +8519,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 npcLife.notice('dropCash');
                 return;
             }
+            // (put back in the shop it's from: not owed for)
+            if (basket.items.length && interiors && interiors.inside && interiors.active.key === basket.key) {
+                const i = basket.items.findIndex((g) => g.id === stack.id);
+                if (i >= 0) basket.items.splice(i, 1);
+            }
             // Out of your hand at once (no lowering it out of view)
             if (switchFrom) { switchFrom.vm.visible = false; switchFrom = null; }
             // someone's? Put down at their feet they take it back; anywhere else they've something to say about it
@@ -8502,6 +8649,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         /** The words for itemPrompt's answer. */
         function itemPromptText(s) {
             if (s.hand) return `Take their ${looseThings.short(s.hand.id)}`;
+            if (s.placed && s.placed.price !== undefined) return `Take the ${looseThings.name(s.placed.id)} (${formatMoney(s.placed.price)})`;
             if (s.placed) return looseThings.ownerOf(s.placed) ? `Take their ${looseThings.short(s.placed.id)}` : `Pick up ${looseThings.name(s.placed.id)}`;
             const n = s.stack.count, def = getItemDef(s.stack.id);
             return `Pick up ${s.stack.data && s.stack.data.broken ? 'Broken ' : ''}${def.name}${n > 1 ? ` x${n}` : ''}`;
@@ -8523,11 +8671,16 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         function pickUpItem(it) {
             if (it.placed) {
-                const p = it.placed, stack = looseStack(p.id, (p.yaw / 6.283) % 1);
+                const p = it.placed, stack = looseStack(p.id, p.price !== undefined ? 1 : (p.yaw / 6.283) % 1);
                 if (inventory.add(stack) >= stack.count) { showToast('No room to carry that', 1200); return; }
                 const owner = looseThings.ownerOf(p);
                 looseThings.take(p);
                 playItemPickupSound();
+                if (p.price !== undefined && interiors && interiors.inside) {
+                    if (basket.key !== interiors.active.key) { basket.items.length = 0; basket.key = interiors.active.key; basket.name = interiors.active.b.a.nm || 'the shop'; }
+                    basket.items.push({ id: p.id, name: looseThings.name(p.id), price: p.price });
+                    if (basket.items.length === 1) showToast('Pay for it at the till', 1600);
+                }
                 if (owner) looseThings.stolen(owner, p.id, p.home && owner.intPerson && owner.intPerson.role === 'resident' ? 'home' : 'table');
                 holdPicked(stack);
                 updateWeaponHUD();
@@ -12127,7 +12280,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const rideSpot = nearRemoteCar();
             const gasSpot = !rideSpot ? gasPrompt() : null;
             const barSpot = !rideSpot && !gasSpot ? barPrompt() : null;
-            const gtrSpot = !rideSpot && !gasSpot && !barSpot ? (phoneSetPrompt() || walmartPrompt() || (autoShop ? autoShop.prompt() : null) || (garage && playerController.getState() === 'ON_FOOT' ? garage.prompt() : null) || guitarPrompt()) : null;   // (Walmart's shows the same way)
+            const gtrSpot = !rideSpot && !gasSpot && !barSpot ? (phoneSetPrompt() || counterPrompt() || walmartPrompt() || (autoShop ? autoShop.prompt() : null) || (garage && playerController.getState() === 'ON_FOOT' ? garage.prompt() : null) || guitarPrompt()) : null;   // (Walmart's shows the same way)
             const itemSpot = !rideSpot && !gasSpot && !barSpot && !gtrSpot ? itemPrompt() : null;
             const houseSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot ? housePrompt() : null;
             const trunkSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot && !houseSpot ? trunkPrompt() : null;
@@ -15492,8 +15645,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return Math.atan2(_mapDir.x, _mapDir.z);
         }
         function mapPlayer() { return { x: myPosition.x, z: myPosition.z, yaw: mapHeading() }; }
+        const REGION_COLOURS = ['#e8a23a', '#a24ad9', '#8a6d4f', '#5f9a5a', '#3f8fd0', '#2fa36b', '#7c8794'];
         function mapPoiList() {
-            return mapPois.concat([{ x: SNAG_CONFIG.HQ.x, z: SNAG_CONFIG.HQ.z, label: 'Snag', color: '#e53935', r: 5 }], gasStations.sites.map((s) => ({ x: s.x, z: s.z, label: s.name, color: '#d94a4a', r: 5 })),
+            // (the regions of the towns round you)
+            const regions = towns.ready ? towns.near(myPosition.x, myPosition.z, 1500).flatMap((t) => t.c.map((c, i) => c && { x: c[0], z: c[1], label: ['Downtown', 'Bars', 'Old Town', 'Suburbs', 'Shopping', 'Parks', 'Industrial'][i] + (i ? '' : ' ' + t.name), color: REGION_COLOURS[i], r: 5 })).filter(Boolean) : [];
+            return mapPois.concat(regions, [{ x: SNAG_CONFIG.HQ.x, z: SNAG_CONFIG.HQ.z, label: 'Snag', color: '#e53935', r: 5 }], gasStations.sites.map((s) => ({ x: s.x, z: s.z, label: s.name, color: '#d94a4a', r: 5 })),
                 barSystem.list().filter((b) => !b.level).map((b) => ({ x: b.x, z: b.z, label: b.name, color: '#a24ad9', r: 4 })),
                 (() => { const t = dasher.target(); return t ? [{ x: t.x, z: t.z, label: t.kind === 'store' ? '🥡 ' + t.label : '🏠 DoorDash', color: '#ff3008', r: 7 }] : []; })());
         }
@@ -20969,7 +21125,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // Everything else is ignored while the menu is open (keyup still releases held keys)
             if (devMenuOpen) return;
             // The drinks menu at a bar has 1-3 and Esc
-            if (barMenuOpen && ['1', '2', '3', 'Escape'].includes(event.key)) {
+            if (barMenuOpen && (event.key === 'Escape' || (event.key >= '1' && event.key <= String(barMenu.length)))) {
                 event.preventDefault();
                 if (event.key === 'Escape') closeBarMenu(); else buyDrink(Number(event.key) - 1);
                 return;
@@ -21171,6 +21327,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     return;
                 }
                 if (!event.repeat && phoneSetPrompt()) { pickUpSetPhone(); return; }   // your phone, set down filming
+                { const c = !event.repeat && counterPrompt(); if (c) { c.act(); return; } }   // a shop's till, a bar, a jukebox
                 if (walmartE()) return;   // a shelf, a cart, a scooter, a checkout
                 if (autoShop && !event.repeat && autoShop.e()) return;   // the auto shop's bay (in the car or beside it)
                 if (garage && playerController.getState() === 'ON_FOOT' && garage.e()) return;   // the garage: bonnet, lift, door, laptop, shelf, caps
@@ -21674,7 +21831,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             window.__OHIOSIDEWALKS__ = ohioSidewalks;
             // the small things along Ohio's streets (hydrants, meters, bins, benches, mailboxes, bus stops) on those kerbs
             if (new URLSearchParams(location.search).get('streetfurniture') !== '0') {
-                ohioStreetFurniture = new OhioStreetFurniture({ ground: groundY, terrain, sidewalks: ohioSidewalks, spatialGrid });
+                ohioStreetFurniture = new OhioStreetFurniture({ ground: groundY, terrain, sidewalks: ohioSidewalks, spatialGrid, regionAt: (x, z) => towns.regionAt(x, z), regionKnown: townsOn ? (x, z) => towns.known(x, z) : null,
+                    inBuilding: (x, z) => { let hit = false; const sb = mapStream && mapStream.buildings; if (sb) sb.near(x, z, 0.6, (b) => { if (sb._inside(b, x, z, 0.4)) hit = true; }); return hit; } });
                 scene.add(ohioStreetFurniture.root);
                 ohioStreetFurniture.init().then((o) => { if (o.have.size) bootLog(`Ohio street furniture: ${o.have.size} blocks`, 'ok'); });
             }

@@ -24,6 +24,7 @@
  * whole cast costs a handful of extra draw calls.
  */
 
+import { TOWN_TROUPES, TOWN_POSES, TOGETHER, townParts } from './townScenes.js';
 import { glanceAt } from './npcBody.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -236,7 +237,8 @@ export const PROP_PARTS = {
         ])
     },
     dogLeg: { slots: 0.32, geo: () => box(0.075, 0.36, 0.08, 0, -0.18, 0) },
-    dogTail: { slots: 0.08, geo: () => box(0.04, 0.04, 0.26, 0, 0, -0.13) }
+    dogTail: { slots: 0.08, geo: () => box(0.04, 0.04, 0.26, 0, 0, -0.13) },
+    ...townParts()       // (townScenes.js)
 };
 
 /** A prop drawn by the pedestrian renderer: { mesh: Group, rig.bindings } like a ped. */
@@ -315,6 +317,7 @@ const MOWER_COLORS = [0xc0392b, 0x2e7d32, 0xf39c12];
  */
 const COL = { steel: 0x6d6f73, wood: 0x8d6e43, red: 0xc0392b, blue: 0x2e6fb0, white: 0xf2f2f2, black: 0x1c1c1c, orange: 0xf26a1b, yellow: 0xf4c430, green: 0x3a7d44 };
 export const TROUPES = {
+    ...TOWN_TROUPES,     // (the other towns': townScenes.js)
     frisbee: { where: 'spot', only: 'day', time: [140, 360], crowd: { n: [2, 4], r: 4.4, pose: 'stand' }, toss: { part: 'disc', color: COL.orange, dur: 1.15, arc: 0.7, y: 1.2 } },
     football: { where: 'spot', only: 'day', time: [140, 360], crowd: { n: [2, 4], r: 5, pose: 'stand' }, toss: { part: 'football', color: 0x6b3a1e, dur: 1.2, arc: 2.1, y: 1.4 } },
     soccer: { where: 'spot', only: 'day', time: [140, 360], crowd: { n: [2, 5], r: 3.8, pose: 'kick' }, toss: { part: 'soccerBall', color: COL.white, dur: 0.85, arc: 0.12, y: 0.11, kick: true } },
@@ -544,7 +547,7 @@ export class SceneDirector {
     _besideNode(node, dist) {
         const nav = this.sys.nav;
         let ex = 1, ez = 0;
-        const s0 = nav.adjStart[node], s1 = nav.adjStart[node + 1];
+        const s0 = nav.adjStart[node], s1 = nav.adjEnd ? nav.adjEnd[node] : nav.adjStart[node + 1];
         for (let k = s0; k < s1; k++) {
             if (nav.adjKind[k] !== 0) continue;
             const nb = nav.adjNode[k];
@@ -640,7 +643,7 @@ export class SceneDirector {
         let spawned = 0;
         const L = def.lead;
         if (L) {
-            const c = L.behind ? at(0, -0.85) : { x, z };
+            const c = L.behind ? at(0, -0.85) : L.front ? at(0, L.front) : { x, z };
             const ped = this._spawnMember(s, L.style || style, L.pace ? 'pace' : 'lead', { x: c.x, z: c.z, yaw: a0 }, L.pose, { pace: L.pace, cx: x, cz: z, ownProps: true });
             props(ped, L);
             s.leadPed = ped;
@@ -661,8 +664,13 @@ export class SceneDirector {
                     const c = at(Math.sin(a) * r, 3.8 - Math.cos(a) * r);
                     const h = at(0, 3.5);
                     slot = { x: c.x, z: c.z, yaw: Math.atan2(h.x - c.x, h.z - c.z) };
+                } else if (C.rows) {
+                    // ranks of three, all facing the same way (`one`: a single rank, that far forward)
+                    const per = C.one !== undefined ? n : 3, row = Math.floor(i / per), of = Math.min(per, n - row * per);
+                    const c = at((i % per - (of - 1) / 2) * (C.one !== undefined ? 0.62 : 1.15), C.one !== undefined ? C.one : -row * 1.25);
+                    slot = { x: c.x, z: c.z, yaw: a0 };
                 } else if (C.arc) {
-                    const a = a0 + (n > 1 ? (i / (n - 1) - 0.5) * C.arc : 0);
+                    const a = a0 + (C.back ? Math.PI : 0) + (n > 1 ? (i / (n - 1) - 0.5) * C.arc : 0);
                     const r = C.r * between(0.9, 1.15);
                     const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
                     slot = { x: px, z: pz, yaw: Math.atan2(x - px, z - pz) };
@@ -672,8 +680,10 @@ export class SceneDirector {
                     const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
                     slot = { x: px, z: pz, yaw: C.faceOut ? a : Math.atan2(x - px, z - pz) };
                 }
-                const ped = this._spawnMember(s, C.style || style, def.toss ? 'toss' : 'crowd', slot, C.pose, { talk: !!C.talk, drink: !!C.drink, eat: !!C.eat, hand: !!(C.drink || C.eat), ownProps: true, stay: !!C.stay, kick: !!(def.toss && def.toss.kick) });
-                props(ped, C);
+                const who = C.alt && i % C.every === C.every - 1 ? C.alt : C;
+                const ped = this._spawnMember(s, C.style || style, def.toss ? 'toss' : 'crowd', slot, who.pose, { idx: i, talk: !!C.talk, drink: !!C.drink, eat: !!C.eat, hand: !!(C.drink || C.eat), ownProps: true, stay: !!C.stay, kick: !!(def.toss && def.toss.kick) });
+                props(ped, who);
+                if (C.under) s.props.push(makeProp([C.under], slot.x, slot.z, slot.yaw));
                 if (C.mats) s.props.push(makeProp([['yogaMat', TOWEL_COLORS[Math.floor(rand() * TOWEL_COLORS.length)]]], slot.x, slot.z, slot.yaw));
                 spawned++;
             }
@@ -846,7 +856,7 @@ export class SceneDirector {
         for (let guard = 0; total < length && guard < 30; guard++) {
             // Carry on along the sidewalk, turning as little as possible, never across a street
             let best = -1, bestScore = -Infinity;
-            for (let k = nav.adjStart[node]; k < nav.adjStart[node + 1]; k++) {
+            for (let k = nav.adjStart[node], k1 = nav.adjEnd ? nav.adjEnd[node] : nav.adjStart[node + 1]; k < k1; k++) {
                 const nb = nav.adjNode[k];
                 if (nb === prev || nav.adjKind[k] !== 0) continue;
                 const ex = nav.nodeX[nb] - nav.nodeX[node], ez = nav.nodeZ[nb] - nav.nodeZ[node];
@@ -1018,6 +1028,7 @@ export class SceneDirector {
         const extras = this.extras;
         extras.length = 0;
         this.music.length = 0;
+        this.clock = (this.clock || 0) + dt;     // (what a marching band keeps time by)
         const night = ctx.night || 0;
 
         for (const s of this.scenes) {
@@ -1091,6 +1102,18 @@ export class SceneDirector {
         if (s.fireProp) {
             const k = 3.2 + Math.sin(s.age * 11) * 0.7 + Math.sin(s.age * 17.3) * 0.5;
             s.fireProp.mesh.userData.rig.bindings[0].color.setRGB(k * 2.2, k * 0.85, k * 0.14);
+        }
+        if (def.glow) {   // (hot iron; a welder's arc)
+            const f = s.props[def.props.length - 1].mesh.userData.rig.bindings[0].color;
+            if (def.flash) { const k = Math.sin(s.age * 0.33) > 0.85 ? 0.1 : 4 + Math.sin(s.age * 61) * 3 + Math.sin(s.age * 97) * 2; f.setRGB(Math.max(0, k * 0.8), Math.max(0, k * 0.92), Math.max(0, k * 1.15)); }
+            else { const k = 2.2 + Math.sin(s.age * 3) * 0.3; f.setRGB(k * 1.5, k * 0.5, k * 0.08); }
+        }
+        if (def.float) {
+            // up on the wind: swinging side to side, dipping
+            const m = s.props[0].mesh, a = s.age;
+            if (!s.floatAt) s.floatAt = m.position.clone();
+            m.position.set(s.floatAt.x + Math.sin(a * 0.5) * 2.4, s.floatAt.y + Math.sin(a * 0.83) * 1.1, s.floatAt.z + Math.cos(a * 0.41) * 1.8);
+            m.rotation.y = s.yaw + Math.sin(a * 0.7) * 0.5;
         }
         const c = s.cartProp, lead = s.leadPed;
         if (c && lead && lead.ai) {
@@ -1665,6 +1688,8 @@ export class SceneDirector {
         const ai = ped.ai;
         const act = ai.act;
         const h = ped.mesh.scale.y || 1;
+        const town = TOWN_POSES[pose];
+        if (town) return town(rig, TOGETHER.has(pose) ? this.clock || 0 : t, ai.seed || 0, ped);
         switch (pose) {
             case 'sitGround': {
                 // On the grass: legs crossed or stretched out, leaning back on the hands

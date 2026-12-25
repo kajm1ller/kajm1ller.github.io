@@ -73,7 +73,7 @@ export class ParkedCars {
         this.replicaMode = false;
 
         // Drive-through lanes: cumulative lengths for walking along them
-        this.lanes = nav ? nav.driveThrus.map((pts, id) => {
+        this._lane = (pts, id) => {
             const n = pts.length / 2;
             const cum = new Float32Array(n);
             for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
@@ -83,7 +83,21 @@ export class ParkedCars {
                 cars: [], timer: 0, leaving: [],
                 windowS: Math.max(0, cum[n - 1] - 3)     // where the car at the front is served (placeWindows finds the real one)
             };
-        }) : [];
+        };
+        this.lanes = nav ? nav.driveThrus.map(this._lane) : [];
+    }
+
+    /** The nav has grown (cityNav.js append: another town's tile): its stalls and drive-throughs are ours to fill too. */
+    grown() {
+        const nav = this.nav;
+        if (!nav) return;
+        if (this.lanes.length > nav.driveThrus.length) { this.lanes.length = nav.driveThrus.length; this._stallDistrict.fill(-1); }   // (cityNav.js reset)
+        if (this._stallDistrict.length < nav.stallCount) {
+            const a = new Int16Array(Math.ceil(nav.stallCount * 1.5)).fill(-1);
+            a.set(this._stallDistrict);
+            this._stallDistrict = a;
+        }
+        for (let i = this.lanes.length; i < nav.driveThrus.length; i++) this.lanes.push(this._lane(nav.driveThrus[i], i));
     }
 
     /**

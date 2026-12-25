@@ -40,7 +40,8 @@ export function interiorProfile(b, kind) {
     if (d && d.type === 'UNIVERSITY') return null;
 
     const am = a.amenity, sh = a.shop;
-    if (am === 'restaurant' || am === 'cafe' || am === 'pub' || am === 'bar' || am === 'nightclub' || am === 'events_venue') return 'restaurant';
+    if (am === 'pub' || am === 'bar' || am === 'nightclub' || am === 'biergarten') return 'bar';
+    if (am === 'restaurant' || am === 'cafe' || am === 'ice_cream' || am === 'events_venue') return 'restaurant';
     if (am === 'place_of_worship' || bt === 'church' || bt === 'chapel' || bt === 'cathedral') return 'church';
     if (am === 'school' || am === 'childcare' || bt === 'school' || bt === 'kindergarten') return 'school';
     if (am === 'clinic' || am === 'doctors' || am === 'dentist' || am === 'veterinary' || am === 'social_facility' || bt === 'hospital' || bt === 'clinic') return 'clinic';
@@ -260,6 +261,9 @@ export class Plan {
             first.kind = 'reception'; first.floor = 'tile'; first.floorCol = '#8f8d84';
         }
         for (const r of this.rooms) furnish(this, r);
+        // a shop too small for a till: you pay by the door
+        const main = this.rooms.find((r) => r.kind === 'floor');
+        if (main && this.entry && ((P === 'retail' && !(this.counters || []).some((k) => k.kind === 'till')) || ((P === 'bar' || P === 'restaurant') && !(this.counters || []).length))) (this.counters || (this.counters = [])).push({ kind: P === 'retail' ? 'till' : 'order', u: this.entry.u, v: this.entry.v, y: this.entry.y, du: this.entry.du, dv: this.entry.dv, any: true });
         this._lamps();
         this._walls();
         this._leaves();
@@ -283,7 +287,7 @@ export class Plan {
         return [['u0', r.v0, r.v1, r.u0, -1, 0], ['u1', r.v0, r.v1, r.u1, 1, 0], ['v0', r.u0, r.u1, r.v0, 0, -1], ['v1', r.u0, r.u1, r.v1, 0, 1]];
     }
     _windows() {
-        const P = this.profile, shopFront = P === 'retail' || P === 'restaurant' || P === 'service' || P === 'library';
+        const P = this.profile, shopFront = P === 'retail' || P === 'bar' || P === 'restaurant' || P === 'service' || P === 'library';
         const blind = P === 'industrial' || P === 'garage' || P === 'shed';
         for (const r of this.rooms) {
             if (r.noWin) continue;
@@ -1027,7 +1031,7 @@ export function buildPlan(b, c, door, profile = interiorProfile(b, c.kind)) {
     if (!rects.length) return null;
     const entry = toLocal(frame, door.x, door.z);
     const seed = parseInt(b.id, 10) || 7;
-    const shop = ['retail', 'restaurant', 'service', 'library', 'office'].includes(profile);
+    const shop = ['retail', 'bar', 'restaurant', 'service', 'library', 'office'].includes(profile);
     const tall = ['industrial', 'garage', 'church'].includes(profile);
     const H = profile === 'apartment' ? INT.HOUSE_H + 0.1 : profile === 'retail' && b.area > 1500 ? 6 : shop || profile === 'school' || profile === 'clinic' ? INT.SHOP_H : tall ? clamp(c.h, 4.6, profile === 'church' ? 9 : 9) : INT.HOUSE_H;
     const P = new Plan(b, frame, poly, seed, { H, profile, party: b.party });
@@ -1046,7 +1050,7 @@ export function buildPlan(b, c, door, profile = interiorProfile(b, c.kind)) {
         layoutOffices(P, rects, floors, entry, profile);
     } else {
         const f = {
-            retail: { floor: 'tile', floorCol: '#a8a69c' }, library: { floor: 'carpet', floorCol: '#6a6f62' }, restaurant: { floor: 'wood', floorCol: pick(P.r, WOOD) }, service: { floor: 'tile', floorCol: '#9d9b92' },
+            retail: { floor: 'tile', floorCol: '#a8a69c' }, library: { floor: 'carpet', floorCol: '#6a6f62' }, restaurant: { floor: 'wood', floorCol: pick(P.r, WOOD) }, bar: { floor: 'wood', floorCol: pick(P.r, ['#4a3322', '#3e2c20', '#54402e']), wall: pick(P.r, ['#5a3f3a', '#3f4a44', '#4a4038', '#5b4a34']), ceil: '#3a3632' }, service: { floor: 'tile', floorCol: '#9d9b92' },
             office: { floor: 'carpet', floorCol: '#60646a' }, school: { floor: 'tile', floorCol: '#8f8d84' }, clinic: { floor: 'tile', floorCol: '#a9aca8' }, church: { floor: 'wood', floorCol: '#5a3d27', back: false },
             industrial: { floor: 'concrete', floorCol: '#7f7e78', wall: '#8d8e8a', back: false }, garage: { floor: 'concrete', floorCol: '#74736d', wall: '#8d8e8a', back: false }, shed: { floor: 'concrete', floorCol: '#74736d', wall: '#7d6f5c', back: false }
         }[profile];

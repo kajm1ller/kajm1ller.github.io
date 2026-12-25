@@ -138,7 +138,7 @@ export function classify(b) {
     const bt = a.bt || '';
     const rand = rng(parseInt(b.id, 10) || 7);
     let kind = 'other';
-    if (a.shop || a.amenity === 'restaurant' || a.amenity === 'cafe' || a.amenity === 'fast_food' || a.amenity === 'bar' || a.amenity === 'pub' || a.amenity === 'bank' || a.office || bt === 'commercial' || bt === 'retail' || bt === 'supermarket') kind = 'shop';
+    if (a.shop || a.amenity === 'restaurant' || a.amenity === 'cafe' || a.amenity === 'fast_food' || a.amenity === 'bar' || a.amenity === 'pub' || a.amenity === 'nightclub' || a.amenity === 'ice_cream' || a.amenity === 'bank' || a.office || bt === 'commercial' || bt === 'retail' || bt === 'supermarket') kind = 'shop';
     else if (HOUSE.has(bt)) kind = 'house';
     else if (APART.has(bt)) kind = 'apt';
     else if (SMALL.has(bt)) kind = 'small';

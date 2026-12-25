@@ -1578,6 +1578,7 @@ export class PedestrianSystem {
                 rig.chest.rotation.x = 0.8;
                 rig.torso.add(rig.chest);
             }
+            rig.chest.rotation.x = 0.8;     // (a skipping rope turns it: townScenes.js)
             j = rig.chest;
         }
         const b = { part, joint: j, color: new THREE.Color(color) };
@@ -5140,7 +5141,7 @@ export class PedestrianSystem {
     _spawnWalker(node, style = 'adult', lookSeed = null) {
         const nav = this.nav;
         let yaw = Math.random() * TWO_PI;
-        const deg = nav.adjStart[node + 1] - nav.adjStart[node];
+        const deg = (nav.adjEnd ? nav.adjEnd[node] : nav.adjStart[node + 1]) - nav.adjStart[node];
         if (deg > 0) {
             const nb = nav.adjNode[nav.adjStart[node] + ((Math.random() * deg) | 0)];
             yaw = Math.atan2(nav.nodeX[nb] - nav.nodeX[node], nav.nodeZ[nb] - nav.nodeZ[node]);

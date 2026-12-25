@@ -22,7 +22,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // CITYNAV_OSM and CITYNAV_OBJS (comma-separated OBJs) bake another town instead (tools/ohio/bakeTownNav.mjs)
 const OSM_FILE = process.env.CITYNAV_OSM ? path.resolve(process.env.CITYNAV_OSM) : path.join(ROOT, 'newmap2/OSM2World-latest-bin/map.osm');
 const OBJ_DIR = path.join(ROOT, 'mapfinal');
-const OBJ_FILES = process.env.CITYNAV_OBJS ? process.env.CITYNAV_OBJS.split(',').map((f) => path.resolve(f))
+const OBJ_FILES = process.env.CITYNAV_OBJS === '-' ? [] : process.env.CITYNAV_OBJS ? process.env.CITYNAV_OBJS.split(',').map((f) => path.resolve(f))
     : fs.existsSync(OBJ_DIR) ? fs.readdirSync(OBJ_DIR).filter((f) => f.endsWith('.obj')).map((f) => path.join(OBJ_DIR, f)) : [];
 const OUT_FILE = process.env.CITYNAV_OUT ? path.resolve(process.env.CITYNAV_OUT) : path.join(ROOT, 'js/game/data/cityNav.json');
 
@@ -189,12 +189,46 @@ if (process.env.CITYNAV_OSM) {
     for (let i = 0; i < NX.length; i++) { bMinX = Math.min(bMinX, NX[i]); bMaxX = Math.max(bMaxX, NX[i]); bMinZ = Math.min(bMinZ, NZ[i]); bMaxZ = Math.max(bMaxZ, NZ[i]); }
 }
 
+// CITYNAV_BLD (mapohio/bld): the buildings OSM lacks (Overture's, ids `v<n>`), for their doors and yards, with their uses
+if (process.env.CITYNAV_BLD) {
+    // (and the made-up businesses of towns with hardly any mapped: tools/ohio/townBusinesses.mjs)
+    const biz = {}, dir = path.join(process.env.CITYNAV_BLD, '../towns');
+    if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (f.startsWith('biz_')) Object.assign(biz, JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+    for (const w of ways) { const b = w.tags.building && biz[w.id]; if (b) w.tags[b[0]] = b[1]; }
+    const S = 800, taken = new Set();
+    let added = 0;
+    for (let i = 0; i < NX.length; i++) taken.add(Math.floor(NX[i] / S) + '_' + Math.floor(NZ[i] / S));
+    for (const key of taken) {
+        const f = path.join(process.env.CITYNAV_BLD, key + '.json');
+        if (!fs.existsSync(f)) continue;
+        for (const [id, r] of Object.entries(JSON.parse(fs.readFileSync(f, 'utf8')))) {
+            if (id[0] !== 'v') continue;
+            const refs = [], n = r.p.length;
+            let area = 0;
+            for (let i = 0; i < n; i += 2) {
+                refs.push(NX.length);
+                NX.push(r.p[i]); NZ.push(r.p[i + 1]);
+                area += r.p[i] * r.p[(i + 3) % n] - r.p[(i + 2) % n] * r.p[i + 1];
+            }
+            refs.push(refs[0]);
+            area = Math.abs(area) / 2;
+            const tags = { building: r.bt || (area < 45 ? 'garage' : area > 900 ? 'industrial' : 'house') };
+            for (const k of ['amenity', 'shop', 'office', 'tourism']) if (r[k]) tags[k] = r[k];
+            if (biz[id]) tags[biz[id][0]] = biz[id][1];
+            ways.push({ id: 9e12 + (+id.slice(1)), refs, tags });
+            added++;
+        }
+    }
+    console.log(`+ ${added} Overture buildings`);
+}
+
 // ---------------------------------------------------------------------------------------------
 // 2. Rasterize rendered asphalt (1 m bitset) to measure real street widths
 // ---------------------------------------------------------------------------------------------
 console.time('asphalt raster');
+// (no asphalt to measure, a statewide region: no raster, widths come from the width tags)
 const RX0 = Math.floor(bMinX) - 64, RZ0 = Math.floor(bMinZ) - 64;
-const RW = Math.ceil(bMaxX - bMinX) + 128, RH = Math.ceil(bMaxZ - bMinZ) + 128;
+const RW = OBJ_FILES.length ? Math.ceil(bMaxX - bMinX) + 128 : 0, RH = OBJ_FILES.length ? Math.ceil(bMaxZ - bMinZ) + 128 : 0;
 const asphalt = new Uint8Array(Math.ceil((RW * RH) / 8));
 function setCell(x, z) {
     const i = (z - RZ0) * RW + (x - RX0);

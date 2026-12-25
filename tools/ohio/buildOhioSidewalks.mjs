@@ -67,7 +67,28 @@ for (const f of bldFiles) {
 }
 const sat = new Uint32Array((GW + 1) * (GH + 1));
 for (let z = 0; z < GH; z++) { let row = 0; for (let x = 0; x < GW; x++) { row += dens[z * GW + x]; sat[(z + 1) * (GW + 1) + x + 1] = sat[z * (GW + 1) + x + 1] + row; } }
+// Downtown and among the bars there are few buildings, all of them big, and along the strip fewer still: what's built up there
+// is the town's regions' to say (mapohio/towns, buildOhioTowns.mjs: 0 downtown, 1 bars, 4 shops)
+const townDense = new Map();
+{
+    const dir = path.join(ROOT, 'mapohio/towns'), f = path.join(dir, 'index.json');
+    if (fs.existsSync(f)) {
+        const idx = JSON.parse(fs.readFileSync(f, 'utf8')), PER = idx.block / idx.cell;
+        for (const key of idx.blocks) {
+            const [bx, bz] = key.split('_').map(Number), runs = JSON.parse(fs.readFileSync(path.join(dir, key + '.json'), 'utf8'));
+            let i = 0;
+            for (let k = 0; k < runs.length; k += 2) {
+                const r = runs[k] ? (runs[k] - 1) % 7 : -1;
+                if (r === 0 || r === 1 || r === 4) for (let j = i; j < i + runs[k + 1]; j++) townDense.set((bx * PER + j % PER) * 100003 + bz * PER + Math.floor(j / PER), r === 4 ? KERB_MIN : WALK_MIN);
+                i += runs[k + 1];
+            }
+        }
+    }
+}
 function builtUp(x, z) {
+    return Math.max(densityAt(x, z), townDense.get(Math.floor(x / 100) * 100003 + Math.floor(z / 100)) || 0);
+}
+function densityAt(x, z) {
     const gx = Math.floor((x - X0) / DENS), gz = Math.floor((z - Z0) / DENS);
     const a = Math.max(0, gx - 3), b = Math.max(0, gz - 3), c = Math.min(GW, gx + 4), d = Math.min(GH, gz + 4);
     if (c <= a || d <= b) return 0;

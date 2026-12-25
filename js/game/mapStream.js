@@ -243,7 +243,7 @@ export class MapStreamer {
                 if (cell.dropped) { this._dropColliders(cell); for (const m of meshes) this._dispose(m); return; }
             }
             const ground = this._needsGround(cx, cz) ? this._buildGround(cx, cz) : null;
-            if (ground) meshes.push(ground);
+            if (ground) for (const m of ground) meshes.push(m);
             const group = new THREE.Group();
             for (const m of meshes) group.add(m);
             if (this.prepare && meshes.length) { const tp = performance.now(); try { await this.prepare(group); } catch (e) { /* compiles on first draw */ } this._tm('prepare', tp); }
@@ -290,6 +290,8 @@ export class MapStreamer {
     _unload(key, cell) {
         this.cells.delete(key);
         cell.dropped = true;
+        if (this.buildings && this.buildings.unfile) this.buildings.unfile(key);
+        if (this.onPaved) this.onPaved(key, null);
         if (cell.state !== 'loaded') return;   // (a loading cell drops itself when it finishes)
         this._dropColliders(cell);
         const tiles = this.loader.tiles;
@@ -349,6 +351,19 @@ export class MapStreamer {
         if (F) add(F.s, inFine);
         if (OB) add(OB.s, outer);
         if (!quads.length) return null;
+        // Downtown (`paved(x, z)`: townLooks.js) the ground between the shops is pavement: those quads, cut to 8 m, go in a
+        // sheet of their own (flat pieces of the same surface, so nothing cracks), and the grass is told
+        const pads = [];
+        if (this.paved && this.paved.any(x0, z0, s)) for (let i = quads.length - 1; i >= 0; i--) {
+            const [qx0, qz0, qx1, qz1] = quads[i], k = Math.max(1, Math.round((qx1 - qx0) / 8)), f = (qx1 - qx0) / k, on = [], off = [];
+            for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const q = [qx0 + a * f, qz0 + b * f, qx0 + (a + 1) * f, qz0 + (b + 1) * f]; (this.paved(q[0] + f / 2, q[1] + f / 2) ? on : off).push(q); }
+            if (!on.length) continue;
+            pads.push(...on);
+            quads.splice(i, 1, ...off);
+        }
+        if (this.onPaved) this.onPaved(cx + '_' + cz, pads.length ? pads : null);
+        const out = [];
+        if (pads.length) out.push(this._sheet(cx, cz, pads, this._padMaterial(), 'pave', t));
         // Near a graded road (terrain.js roadDeckAt: motorways, trunks, ramps on their own smooth surface) the grid's 16 m
         // can't meet the road's edge: those quads are drawn as 4 m ones on drawnAt (eased into the road's embankment or
         // cut). Only quads whose centre is within the verge + half a quad's diagonal: their outer edges are past the
@@ -374,6 +389,35 @@ export class MapStreamer {
             const k = Math.max(0, Math.min(1, (r.half + VERGE - r.d) / (VERGE * 0.5)));
             return y - 0.15 * k;
         };
+        if (quads.length) out.push(this._sheet(cx, cz, quads, g, 'ground', t, sunk));
+        return out;
+    }
+
+    /** What downtown's paved with: concrete slabs, stained and patched (its own texture, 6 m to a repeat). */
+    _padMaterial() {
+        if (this._pad) return this._pad;
+        const S = 512, cv = document.createElement('canvas');
+        cv.width = cv.height = S;
+        const c = cv.getContext('2d'), rnd = (() => { let q = 7; return () => { q = Math.imul(q ^ (q >>> 13), 1597334677) + 1013904223 | 0; return ((q ^ (q >>> 16)) >>> 0) / 4294967296; }; })();
+        const slabs = 4, w = S / slabs;
+        for (let i = 0; i < slabs; i++) for (let j = 0; j < slabs; j++) { const v = 96 + rnd() * 16 | 0; c.fillStyle = `rgb(${v},${v - 3},${v - 9})`; c.fillRect(i * w, j * w, w, w); }
+        for (let i = 0; i < 9000; i++) { const v = rnd() < 0.5 ? 0 : 255; c.fillStyle = `rgba(${v},${v},${v},${rnd() * 0.07})`; c.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2); }
+        for (let i = 0; i < 26; i++) { c.fillStyle = `rgba(40,38,34,${0.03 + rnd() * 0.06})`; c.beginPath(); c.ellipse(rnd() * S, rnd() * S, 6 + rnd() * 30, 5 + rnd() * 18, rnd() * 3, 0, 7); c.fill(); }
+        c.strokeStyle = 'rgba(52,50,46,0.75)'; c.lineWidth = 2.5;
+        for (let i = 0; i < slabs; i++) { c.beginPath(); c.moveTo(i * w + 1, 0); c.lineTo(i * w + 1, S); c.moveTo(0, i * w + 1); c.lineTo(S, i * w + 1); c.stroke(); }
+        const map = new THREE.CanvasTexture(cv);
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.repeat.set(1 / 6, 1 / 6);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 8;
+        this._pad = { material: new THREE.MeshStandardMaterial({ map, roughness: 0.93, metalness: 0, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }), info: { r: 65535, g: 65535, b: 65535 } };
+        this._pad.material.name = 'town_pavement';
+        return this._pad;
+    }
+
+    /** One sheet of ground quads [x0, z0, x1, z1, near a road] in a material, its vertices round the cell's centre. */
+    _sheet(cx, cz, quads, g, name, t, sunk = null) {
+        const s = this.cellSize, x0 = cx * s, z0 = cz * s;
         const n = quads.length, info = g.info;
         const pos = new Float32Array(n * 12), nrm = new Int16Array(n * 12), uv = new Float32Array(n * 8), col = new Uint16Array(n * 12);
         const index = new Uint32Array(n * 6);
@@ -402,7 +446,7 @@ export class MapStreamer {
         geometry.computeBoundingSphere();
         const mesh = new THREE.Mesh(geometry, g.material);
         mesh.position.set(ax, 0, az);
-        mesh.name = `stream_ground_${cx}_${cz}`;
+        mesh.name = `stream_${name}_${cx}_${cz}`;
         mesh.userData.isMapPart = true;
         mesh.userData.isMapTile = true;
         mesh.userData.isTerrainTile = true;

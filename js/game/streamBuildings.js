@@ -19,19 +19,27 @@
 import * as THREE from 'three';
 import { RealBuildings, Acc, buildBuilding, toGeometry, SignAtlas, useSignAtlas, prepare, markPartyWalls } from './realBuildings.js';
 import { shiftUvs } from './mapLoader.js';
+import { regionLook } from './townLooks.js';
 
 const SLICE_MS = 6;
 const ATLAS_TALL = 16384;   // laid-out px: the sheet a cell's signs go on before it's cropped
 
 export class StreamBuildings {
-    constructor({ town, ground, baseUrl = '/mapohio/bld/', cellSize = 800, townsUrl = '/js/game/data/towns/index.json' } = {}) {
+    constructor({ town, ground, baseUrl = '/mapohio/bld/', cellSize = 800, townsUrl = '/js/game/data/towns/index.json', bizUrl = '/mapohio/towns/', towns = null } = {}) {
         this.town = town;
         this.ground = ground;
         this.baseUrl = baseUrl;
         this.cellSize = cellSize;
         this.have = new Set();
         this.townsUrl = townsUrl;
+        this.bizUrl = bizUrl;
+        this.towns = towns;       // towns.js: what region a building's in (its front, where the map says nothing: townLooks.js)
         this._towns = [];         // modelled towns (tools/ohio/towns/): { box, looks: Promise<id -> look> }
+        this.live = new Map();    // cell key -> its buildings while it's loaded (doors to go in by: interiors.js)
+        this._grid = new Map();   // the same, by 40 m square (as RealBuildings': raycast, doors)
+        this._G = 40;
+        this._biz = new Map();    // 32 km block -> Promise<{ id: [tag, value, name] }> (tools/ohio/townBusinesses.mjs)
+        this._bizHave = null;
         this._data = new Map();   // key -> Promise<records | null> (a few dozen kept)
         this.stats = { cells: 0, buildings: 0, triangles: 0 };
         this.timing = {};   // worst synchronous ms per step
@@ -48,6 +56,10 @@ export class StreamBuildings {
             console.info('[StreamBuildings] none:', e.message);
         }
         try {
+            const r = await fetch(this.bizUrl + 'index.json', { cache: 'no-cache' });
+            if (r.ok) this._bizHave = new Set((await r.json()).biz || []);
+        } catch (e) { /* (none) */ }
+        try {
             const r = await fetch(this.townsUrl, { cache: 'no-cache' });
             if (r.ok) for (const t of (await r.json()).towns || []) if (t.looks) this._towns.push({ box: t.box, url: this.townsUrl.replace(/[^/]*$/, '') + t.looks, looks: null });
         } catch (e) { /* (no towns) */ }
@@ -58,12 +70,80 @@ export class StreamBuildings {
         if (!this.have.has(key)) return Promise.resolve(null);
         let p = this._data.get(key);
         if (!p) {
-            p = fetch(this.baseUrl + key + '.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            p = Promise.all([fetch(this.baseUrl + key + '.json').then((r) => (r.ok ? r.json() : null)).catch(() => null), this._businesses(key)]).then(([data, biz]) => {
+                // (a shop, bar or diner a town was short of: its use and name, so it gets the front, the sign and the inside)
+                if (data && biz) for (const id in data) if (biz[id]) { data[id][biz[id][0]] = biz[id][1]; data[id].nm = biz[id][2]; }
+                return data;
+            });
             this._data.set(key, p);
             if (this._data.size > 64) this._data.delete(this._data.keys().next().value);
         } else { this._data.delete(key); this._data.set(key, p); }   // (most recently used last)
         return p;
     }
+
+    _businesses(key) {
+        const [cx, cz] = key.split('_').map(Number), S = this.cellSize / 32000, k = Math.floor(cx * S) + '_' + Math.floor(cz * S);
+        if (!this._bizHave || !this._bizHave.has(k)) return null;
+        let p = this._biz.get(k);
+        if (!p) this._biz.set(k, (p = fetch(this.bizUrl + 'biz_' + k + '.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+        return p;
+    }
+
+    /** The cell's in the scene: its buildings can be gone into, and stop bullets. */
+    _file(key, list) {
+        this.unfile(key);
+        this.live.set(key, list);
+        for (const b of list) this._squares(b, (k) => { const l = this._grid.get(k); if (l) l.push(b); else this._grid.set(k, [b]); });
+    }
+
+    /** The cell's gone (mapStream.js). */
+    unfile(key) {
+        const list = this.live.get(key);
+        if (!list) return;
+        this.live.delete(key);
+        const gone = new Set(list);
+        for (const b of list) this._squares(b, (k) => {
+            const l = this._grid.get(k);
+            if (!l) return;
+            const keep = l.filter((o) => !gone.has(o));
+            if (keep.length) this._grid.set(k, keep); else this._grid.delete(k);
+        });
+    }
+
+    _squares(b, fn) {
+        const G = this._G;
+        for (let gz = Math.floor(b.minZ / G); gz <= Math.floor(b.maxZ / G); gz++) for (let gx = Math.floor(b.minX / G); gx <= Math.floor(b.maxX / G); gx++) fn(gx * 100003 + gz);
+    }
+
+    _regionLook(id, r) {
+        if (!this.towns) return null;
+        const p = r.p, n = p.length;
+        let a = 0;
+        for (let i = 0; i < n; i += 2) a += p[i] * p[(i + 3) % n] - p[(i + 2) % n] * p[i + 1];
+        const d = this.towns.regionAt(p[0], p[1]);
+        return d ? regionLook(id, r, Math.abs(a) / 2, d.region) : null;
+    }
+
+    /** Calls fn(building, metres to its box) for each loaded within r of (x, z). */
+    near(x, z, r, fn) {
+        const G = this._G, seen = new Set();
+        for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) {
+            const l = this._grid.get(gx * 100003 + gz);
+            if (l) for (const b of l) {
+                if (seen.has(b)) continue;
+                seen.add(b);
+                const d = Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
+                if (d <= r) fn(b, d);
+            }
+        }
+    }
+
+    /** Every building loaded round you. */
+    get buildings() { return [...this.live.values()].flat(); }
+
+    /** (realBuildings.js: the nearest wall or roof a shot hits) */
+    raycast(o, d, far, skip = null) { return RealBuildings.prototype.raycast.call(this, o, d, far, skip); }
+    _inside(b, x, z, m) { return RealBuildings.prototype._inside.call(this, b, x, z, m); }
 
     /**
      * The cell's buildings, built: meshes (each placed at the cell's centre) to add with the cell's map, its tiles
@@ -94,6 +174,7 @@ export class StreamBuildings {
         for (const d of await Promise.all(around)) if (d) Object.assign(all, d);
         Object.assign(all, own);
         const looks = await this._looks(cx, cz);
+        if (this.towns) await this.towns.around((cx + 0.5) * this.cellSize, (cz + 0.5) * this.cellSize, this.cellSize * 1.5);
         if (dropped()) return null;
         let t = performance.now();
         const slice = async () => { if (performance.now() - t > SLICE_MS) { await new Promise((r) => setTimeout(r, 0)); t = performance.now(); } };
@@ -104,7 +185,7 @@ export class StreamBuildings {
         // (RealBuildings.load, a few hundred at a time: a dense cell and its neighbours are thousands)
         const ids = Object.keys(all), prepped = [];
         for (let i = 0; i < ids.length; i++) {
-            const b = prepare(ids[i], all[ids[i]], looks[ids[i]] || null);
+            const b = prepare(ids[i], all[ids[i]], looks[ids[i]] || this._regionLook(ids[i], all[ids[i]]));
             if (b) prepped.push(b);
             if (performance.now() - q > SLICE_MS) { tm('load', q); await slice(); if (dropped()) return null; q = performance.now(); }
         }
@@ -210,6 +291,7 @@ export class StreamBuildings {
             if (dropped()) { for (const m of out) { m.geometry.dispose(); if (m.userData.dispose) m.userData.dispose(); } return null; }
             qg = performance.now();
         }
+        this._file(key, mine);
         this.stats.cells++;
         this.stats.buildings += mine.length;
         return out;

@@ -1,3 +1,4 @@
+import { TOWN_LIFE, SPECIALS } from '../../js/game/towns.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
@@ -55,6 +56,8 @@ test('every pair and solo act is well formed, with gestures that exist', () => {
 test('every activity has its lines, something to say when you walk through it, and somewhere to happen', () => {
     const used = new Set();
     for (const d of Object.values(DEFS)) for (const t of [d.day, d.night]) for (const k of [...Object.keys(t.spots), ...Object.keys(t.street)]) used.add(k);
+    for (const l of Object.values(TOWN_LIFE)) for (const t of [l.day, l.night]) for (const k of [...Object.keys(t.spots || {}), ...Object.keys(t.street || {})]) used.add(k);     // (the other towns')
+    for (const s of SPECIALS) used.add(s.key);
     for (const [key, def] of Object.entries(TROUPES)) {
         assert.ok(used.has(key), `${key} is in no district`);
         assert.ok(WALK_THROUGH[key], `${key} has no walk-through lines`);

@@ -15,11 +15,13 @@ import { FLAT_BUILDERS } from './imogenApartment.js';
 import { SwingDoor, DOOR } from './doors.js';
 import { Visits, VISIT } from './houseVisit.js';
 import { zoneLight } from './brookwoodHouse.js';
+import { menuPrice, MENUS } from './shopGoods.js';
 import { resetRig, poseSeated, poseWalk, poseIdle, poseUse, strideRate } from './avatarPose.js';
 
 export const INTERIOR_CONFIG = Object.freeze({
     DOOR_REACH: 2.2,
     MAX_PEOPLE: 18,
+    BAR_PEOPLE: 26,
     OPEN_NIGHT: 0.6,    // past this much night the shops and offices are shut: dark and empty
     PEOPLE_LIGHT: 7     // the warm light that follows you round after dark (the rooms are unlit materials, the people aren't)
 });
@@ -203,6 +205,42 @@ function meshStreet(M, s) {
     }
 }
 
+// ---------------------------------------------------------------- what people do in a bar ----------
+/** Dancing, all to the one beat, each their own way. `seed` picks it, and it changes now and then. */
+function poseDance(r, time, seed) {
+    resetRig(r);
+    const at = time * 6.5, b = Math.abs(Math.sin(at)), half = Math.sin(at / 2), way = Math.floor(seed * 7 + time / 8) % 4;
+    r.body.position.y = -b * 0.06;
+    r.kneeL.rotation.x = 0.1 + b * 0.4 + Math.max(0, half) * 0.35; r.kneeR.rotation.x = 0.1 + b * 0.4 + Math.max(0, -half) * 0.35;
+    r.legL.rotation.x = -r.kneeL.rotation.x * 0.5; r.legR.rotation.x = -r.kneeR.rotation.x * 0.5;
+    r.body.rotation.z = half * 0.07;
+    r.torso.rotation.set(0.05 + b * 0.05, half * (way === 2 ? 0.45 : 0.2), -half * 0.1);
+    r.neck.rotation.x = b * 0.14;
+    const arms = [[-0.35 - b * 0.25, 0.12, -1.6], [-2.7 + b * 0.3, -0.25, -0.5], [-0.75, -0.3 + half * 0.6, -1.1], [-1.3 + half * 0.5, 0.4, -1.3]][way], one = way === 1 && seed % 2 < 1;
+    r.shoulderL.rotation.set(one ? -0.4 : arms[0], 0, one ? 0.1 : arms[1]); r.elbowL.rotation.x = one ? -1.2 : arms[2];
+    r.shoulderR.rotation.set(arms[0], 0, way === 2 ? 0.3 + half * 0.6 : -arms[1]); r.elbowR.rotation.x = arms[2];
+}
+/** Round the pool table: chalk up, bend to it, a few feathers, the shot, stand and watch it. */
+function posePool(r, t) {
+    resetRig(r);
+    const p = (t * 0.14) % 1, down = p > 0.35 && p < 0.72 ? Math.min(1, (p - 0.35) / 0.07, (0.72 - p) / 0.06) : 0, shot = p > 0.62 && p < 0.65 ? 1 : 0;
+    r.torso.rotation.x = 0.05 + down * 1.0;
+    r.legL.rotation.x = -down * 0.4; r.legR.rotation.x = down * 0.35; r.kneeL.rotation.x = down * 0.35;
+    r.shoulderL.rotation.set(-0.5 - down * 1.9, 0, 0.1); r.elbowL.rotation.x = -1.3 + down * 1.15;
+    r.shoulderR.rotation.set(-0.7 + down * 1.0, 0, -0.1 - down * 0.35); r.elbowR.rotation.x = -1.5 + (down ? Math.sin(t * 5) * 0.16 + shot * 0.7 : Math.sin(t * 11) * (p < 0.3 ? 0.12 : 0));
+    r.neck.rotation.x = -down * 0.75;
+}
+/** Darts: weigh it, draw back, throw; then a look at where it went. */
+function poseDarts(r, t) {
+    resetRig(r);
+    const p = (t * 0.3) % 1, back = p < 0.5 ? 0.35 + Math.sin(p * 25) * 0.05 : p < 0.62 ? 1 : 0, go = p >= 0.62 && p < 0.72 ? 1 : 0;
+    r.torso.rotation.set(0.12 + go * 0.1, 0.25, 0);
+    r.legR.rotation.x = -0.2; r.legL.rotation.x = 0.18;
+    r.shoulderR.rotation.set(p < 0.72 ? -1.5 : -0.4, 0, 0.05); r.elbowR.rotation.x = go ? -0.12 : p < 0.72 ? -1.4 - back * 0.6 : -0.9;
+    r.shoulderL.rotation.set(-0.35, 0, 0.1); r.elbowL.rotation.x = -1.2;
+    r.neck.rotation.x = -0.05;
+}
+
 /** The hinged doors of a plan, drawn as one mesh of boxes and rewritten only for the ones that moved. */
 class LeafMesh {
     constructor(frame, base, doors, material, group) {
@@ -363,7 +401,7 @@ export class Interiors {
     }
     _shutB(b) {
         const P = this._profile(b);
-        return P !== 'house' && P !== 'apartment' && P !== 'restaurant' && this.night > INTERIOR_CONFIG.OPEN_NIGHT;
+        return P !== 'house' && P !== 'apartment' && P !== 'restaurant' && P !== 'bar' && this.night > INTERIOR_CONFIG.OPEN_NIGHT;
     }
     /** Is the street door of b locked right now? */
     _lockedB(b) {
@@ -409,11 +447,16 @@ export class Interiors {
         return { interior: true, side: 'door', b, knock: false, key, locked, text: `${name}(Click) ${locked && holdingPick ? 'Pick the lock' : 'Open the door'}` };
     }
 
+    /** Every building you can go into near (x, z): BG's, and the streamed towns' (`more`: streamBuildings.js). */
     _doorNear(pos, dir) {
-        const RB = this.realBuildings;
-        if (!RB || !RB._grid) return null;
+        const at = { best: null, bd: INTERIOR_CONFIG.DOOR_REACH };
+        for (const RB of [this.realBuildings, this.more]) if (RB && RB._grid) this._doorIn(RB, pos, dir, at);
+        return at.best;
+    }
+
+    _doorIn(RB, pos, dir, at) {
         const G = RB._G, cx = Math.floor(pos.x / G), cz = Math.floor(pos.z / G);
-        let best = null, bd = INTERIOR_CONFIG.DOOR_REACH;
+        let { best, bd } = at;
         for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
             const list = RB._grid.get((cx + i) * 100003 + cz + j);
             if (!list) continue;
@@ -427,7 +470,45 @@ export class Interiors {
                 best = b; bd = dist;
             }
         }
+        at.best = best; at.bd = bd;
+    }
+
+    /**
+     * The counter you're at and looking at: { kind: 'till' | 'order' | 'jukebox', name, key, staff, menu: [[id, price], ...] }, or null.
+     */
+    service(pos, dir) {
+        if (!this.inside || !this.plan.counters) return null;
+        const A = this.active, f = this.plan.frame, [u, v] = toLocal(f, pos.x, pos.z), y = pos.y - A.base, lu = dir.x * f.ux + dir.z * f.uz, lv = dir.x * f.vx + dir.z * f.vz, L = Math.hypot(lu, lv) || 1;
+        let best = null, bd = 1.15;
+        for (const k of this.plan.counters) {
+            const d = Math.hypot(k.u - u, k.v - v);
+            if (Math.abs(k.y - y) > 1 || d >= bd || (!k.any && (lu * k.du + lv * k.dv) / L < 0.55)) continue;
+            best = k; bd = d;
+        }
+        if (!best) return null;
+        const b = A.b, P = this.plan.profile, menu = MENUS[P === 'bar' ? 'bar' : b.a.amenity] || MENUS.restaurant;
+        return { kind: best.kind, name: b.a.nm || (P === 'bar' ? 'The bar' : P === 'retail' ? 'The shop' : 'The kitchen'), key: A.key, staff: this.staff(), menu: menu.map((id) => [id, menuPrice(id)]) };
+    }
+
+    /** Somebody who works here and can see you, or null. */
+    staff() {
+        let best = null, bd = 14;
+        for (const p of this.people) {
+            if (p.role !== 'staff' || p.ped.isDead || p.phase === 'cower' || p.phase === 'flee') continue;
+            const d = this._playerPos ? Math.hypot(p.ped.position.x - this._playerPos.x, p.ped.position.z - this._playerPos.z) : 0;
+            if (d < bd) { best = p.ped; bd = d; }
+        }
         return best;
+    }
+
+    /** The music in the bar you're in, or by its door (bars.js BarAudio plays it), or null: { inside, level, bar }. */
+    music() {
+        const A = this.active;
+        if (!A || A.plan.profile !== 'bar' || !this._playerPos) return null;
+        if (!A.song) A.song = { song: (A.state.seed >>> 5) % 97 };
+        if (A.in) return { inside: true, level: 0.75, bar: A.song };
+        const D = A.b.door, k = Math.max(0, 1 - Math.hypot(this._playerPos.x - D.x, this._playerPos.z - D.z) / 16);
+        return { inside: false, level: k * (A.door && A.door.angle > 0.4 ? 0.6 : 0.35), bar: A.song };
     }
 
     /** E at a door: knocks on a home, otherwise swings it. */
@@ -1165,6 +1246,13 @@ export class Interiors {
             const s = plan.label !== undefined ? (A.unit && A.unit.state) : A.state;
             if (s && !this.visits.home(s, this.night)) return;   // nobody in
             take('resident', 1 + Math.floor(Math.random() * Math.min(4, 1 + area / 45)));
+        } else if (prof === 'bar') {
+            // quiet by day, packed by night: on the floor, round the pool table, at the bar
+            const n = Math.min(INTERIOR_CONFIG.BAR_PEOPLE, Math.round(area / (18 - 11 * this.night)));
+            take('staff', area > 120 ? 2 : 1);
+            const lively = free.filter((s) => s.kind === 'dance' || s.kind === 'pool' || s.kind === 'darts');
+            for (const s of lively) if (this.people.length < n && Math.random() < (s.kind === 'dance' ? this.night * 0.75 : 0.35 + this.night * 0.6)) { free.splice(free.indexOf(s), 1); this._spawn(plan, base, s, 'customer'); }
+            take('customer', Math.max(1, n - this.people.length));
         } else if (prof !== 'shed') {
             take('staff', Math.min(M / 2, Math.ceil(area / 90)));
             take('customer', Math.min(M / 2, Math.floor(area / 45)));
@@ -1174,7 +1262,7 @@ export class Interiors {
     _spawn(plan, base, s, role) {
         const f = plan.frame, [x, z] = toWorld(f, s.u, s.v);
         const yaw = Math.atan2(f.ux * s.du + f.vx * s.dv, f.uz * s.du + f.vz * s.dv);
-        const style = role === 'staff' ? 'worker' : STYLES[Math.floor(Math.random() * STYLES.length)];
+        const style = role === 'staff' ? 'worker' : plan.profile === 'bar' && Math.random() < 0.4 + this.night * 0.4 ? 'partier' : STYLES[Math.floor(Math.random() * STYLES.length)];
         const ped = this.pedestrians.spawnControlled(x, z, base + s.y, yaw, style, this);
         ped.ai.yaw = yaw;
         ped.mesh.rotation.set(0, yaw, 0);
@@ -1344,7 +1432,10 @@ export class Interiors {
             poseSeated(r, s.seatH, k, 'table', t, 0);
             r.elbowL.rotation.x = -0.75 + Math.sin(t * 9) * 0.08;
             r.elbowR.rotation.x = -0.75 + Math.sin(t * 9 + 2) * 0.08;
-        } else if (s.kind === 'work') poseUse(r, t);
+        } else if (s.kind === 'dance') poseDance(r, this.time, p.phaseT);
+        else if (s.kind === 'pool') posePool(r, t);
+        else if (s.kind === 'darts') poseDarts(r, t);
+        else if (s.kind === 'work') poseUse(r, t);
         else poseIdle(r, t);
     }
 
@@ -1382,6 +1473,8 @@ export class Interiors {
         const c = zoneLight(darkness, true, lamp, this.roomLight);
         this.light.position.set(playerPos.x, playerPos.y + 1.2, playerPos.z);
         this.light.intensity = A.in ? INTERIOR_CONFIG.PEOPLE_LIGHT * lamp * darkness : 0;
+        // (a bar's lights are low and warm once it's dark, and beat a little with the music)
+        if (A.in && A.plan.profile === 'bar') { const n = nightF, beat = 1 + Math.max(0, Math.sin(this.time * 13)) * 0.06 * n; c[0] *= (1 - 0.3 * n) * beat; c[1] *= 1 - 0.48 * n; c[2] *= 1 - 0.55 * n; }
         for (const k of ['plain', 'wood', 'tile', 'carpet', 'concrete']) this.materials[k].color.setRGB(c[0], c[1], c[2]);
         const glow = shut ? 0.3 : 1;
         this.materials.lamp.color.setRGB(glow, glow, glow);

@@ -11,7 +11,8 @@
  * on a shared edge the first one listed wins.
  *
  * Everything else reads the districts through:
- *   districtAt(x, z)            -> district definition (OUTSKIRTS outside every box)
+ *   districtAt(x, z)            -> district definition (OUTSKIRTS outside every box and town)
+ *   setTownRegions(fn)          -> every other town in Ohio (towns.js): fn(x, z) gives its region there, or null
  *   nightFactor(hours)          -> 0 by day, 1 at night, ramping through dusk and dawn
  *   districtProfile(d, night)   -> numbers blended between the district's day and night tables
  *   pickWeighted(table, rand)   -> a key of a { key: weight } table
@@ -288,23 +289,24 @@ const TYPES = {
             doors: [D.HOUSE]
         }
     },
-    // a modelled Ohio village (tools/ohio/towns/: New Knoxville, ~900 people): a few people about, a car now and then
-    VILLAGE: {
-        name: 'Village',
+    // the middle of any other Ohio town (towns.js): the shops, the square, the court house; its bars are a region of their own
+    DOWNTOWN: {
+        name: 'Downtown',
         day: {
-            peds: 0.26, cars: 0.3, parked: 0.45, seats: 0.45,
-            looks: { adult: 5, older: 3, student: 1, athlete: 1 },
-            walkers: { walk: 4, dog: 2, jog: 1, toDoor: 1.5, fromDoor: 1.5 },
-            spots: { hang: 1.5, yardwork: 1.6, garden: 1.3, horseshoes: 0.6, hoop: 0.6, catchBall: 0.5, birdwatch: 0.3 },
-            street: { neighbors: 0.9 },
-            doors: [D.HOUSE, D.SHOP]
+            peds: 1.9, cars: 0.9, parked: 0.7, seats: 0.9,
+            looks: { adult: 6, shopper: 3, older: 2, worker: 2, student: 1 },
+            walkers: { walk: 4, toDoor: 4, fromDoor: 4, walkGroup: 1.5, toCar: 1.5, dog: 0.5 },
+            spots: { hang: 1, chess: 0.6 },
+            street: { busker: 1, sidewalkSale: 1, painter: 0.4, tourGroup: 0.4, petition: 0.4, pigeons: 0.5, lunch: 0.5, samples: 0.5, hotdog: 0.8, sweep: 0.6, lostTourist: 0.4, gossip: 0.6, photo: 0.4 },
+            doors: [D.SHOP, D.FOOD, D.OTHER]
         },
         night: {
-            peds: 0.05, cars: 0.12, parked: 0.6, seats: 0.05,
-            looks: { adult: 3 },
-            walkers: { walk: 1, dog: 1, toDoor: 1 },
-            spots: { bonfire: 0.3, telescope: 0.3 }, street: {},
-            doors: [D.HOUSE]
+            peds: 1.1, cars: 0.5, parked: 0.6, seats: 0.6,
+            looks: { adult: 5, partier: 3, student: 2 },
+            walkers: { walkGroup: 4, walk: 3, toDoor: 2, fromDoor: 2, toCar: 2 },
+            spots: { hang: 1 },
+            street: { busker: 0.8, smoke: 1, foodCart: 0.8, rideWait: 0.5, selfie: 0.5, photo: 0.2 },
+            doors: [D.FOOD, D.BAR]
         }
     }
 };
@@ -349,9 +351,7 @@ const BOXES = [
     ['INDUSTRIAL', -2990, -3450, -2060, -2650],
     ['INDUSTRIAL', -1250, -2300, -1000, -1850],
     ['AIRPORT', -1000, -2700, 800, -1850],
-    ['INDUSTRIAL', 1000, -1850, 2300, -1350],
-    // New Knoxville (tools/ohio/towns/newKnoxville.mjs): the village round Main and Spring, 100 km south-west
-    ['VILLAGE', -58300, 95800, -56500, 97500]
+    ['INDUSTRIAL', 1000, -1850, 2300, -1350]
 ];
 
 export const DISTRICT_TYPES = Object.freeze(Object.fromEntries(Object.keys(TYPES).map((k) => [k, k])));
@@ -361,12 +361,19 @@ export const DISTRICTS = BOXES.map(([type, minX, minZ, maxX, maxZ]) => ({ type, 
 
 const OUTSKIRTS = { type: 'OUTSKIRTS', def: TYPES.OUTSKIRTS, minX: -Infinity, minZ: -Infinity, maxX: Infinity, maxZ: Infinity };
 
+/** The day / night tables of a district type. */
+export const districtDef = (type) => TYPES[type];
+
+let _towns = null;
+/** Where the rest of Ohio's towns and their regions come from (towns.js): (x, z) => { type, def, town, region, ... } or null. */
+export function setTownRegions(fn) { _towns = fn; }
+
 export function districtAt(x, z) {
     for (let i = 0; i < DISTRICTS.length; i++) {
         const d = DISTRICTS[i];
         if (x >= d.minX && x <= d.maxX && z >= d.minZ && z <= d.maxZ) return d;
     }
-    return OUTSKIRTS;
+    return (_towns && _towns(x, z)) || OUTSKIRTS;
 }
 
 function smooth(e0, e1, x) {

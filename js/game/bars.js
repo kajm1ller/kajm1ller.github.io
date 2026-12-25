@@ -2405,7 +2405,9 @@ export class Bars {
         // fold newly built storefronts into the shared meshes once a frame goes by without a build (spreads the work)
         if (!builtOne && this.storefronts.some((sf) => sf.built && !sf.merged)) this._mergeStatics();
         if (this._merged && this._merged.visible !== anyNear) this._merged.visible = anyNear;
-        const heard = this._hearing(player, night);
+        let heard = this._hearing(player, night);
+        const other = this.elsewhere ? this.elsewhere() : null;      // (a bar in another town: interiors.js)
+        if (other && other.level > heard.level) heard = other;
         const panic = this._panicHeard(player);
         this.wantsAudio = heard.level > 0.01 || !!panic;   // game.html makes / wakes the AudioContext for us
         this.audio.update(dt, heard);

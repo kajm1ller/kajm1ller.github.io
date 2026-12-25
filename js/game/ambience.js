@@ -20,7 +20,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 /** How green a kind of neighbourhood is, and how busy its roads. */
 const PLACE = {
     BARS: [0.35, 0.8], WOOSTER: [0.4, 0.95], WOOSTER_COMMERCIAL: [0.3, 1], COMMERCIAL: [0.3, 0.9], INDUSTRIAL: [0.3, 0.6], UNIVERSITY: [0.75, 0.5], STUDENT: [0.65, 0.45],
-    PARK: [1, 0.25], SUBURB: [0.85, 0.3], OLDER: [0.95, 0.35], TRAILER: [0.7, 0.35], VILLAGE: [0.95, 0.2], OUTSKIRTS: [0.9, 0.35]
+    PARK: [1, 0.25], SUBURB: [0.85, 0.3], OLDER: [0.95, 0.35], TRAILER: [0.7, 0.35], DOWNTOWN: [0.5, 0.75], OUTSKIRTS: [0.9, 0.35]
 };
 
 /** How loud each layer is (0..1), and how many a minute of what comes and goes. */
