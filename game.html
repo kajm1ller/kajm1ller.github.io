@@ -1220,6 +1220,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { PhotoFx, PHOTO_CONFIG, installPhotoShaders } from './js/game/photoFx.js';
         import { installLightSkips, keepLights } from './js/game/steadyLights.js';
         import { LampField, installLampField } from './js/game/lampField.js';
+        import { Ambience } from './js/game/ambience.js';
         import { installTinyCull, TINY } from './js/game/tinyCull.js';
         import { installStillMatrices } from './js/game/stillMatrices.js';
         import { installSoundFx, setSoundFx, soundFxState, captureMedia, muteWorld, tapeStop, tapeBypass, playClip, loadClip, playBlown, earRing, earMuffle, busTap, speakers, setVolumes, markMusic } from './js/game/soundFx.js';
@@ -2982,8 +2983,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 return;
             }
             if (!isBackgroundIntroPlaying && !backgroundMusic.loop) backgroundMusic.loop = true;
+            // Turned off in the settings: the town's own sounds instead (updateAmbience)
             // Around the bars at night you hear their music instead (and on DMT, only the trip)
-            if (barMusicNearby || guitarOut || dmtLocked) {
+            if (!settings.get('music') || barMusicNearby || guitarOut || dmtLocked) {
                 isBackgroundMusicActive = false;
                 if (!backgroundMusic.paused) backgroundMusic.pause();
                 return;
@@ -3006,6 +3008,23 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (backgroundMusic.paused) {
                 backgroundMusic.play().catch(() => {});
             }
+        }
+
+        // What the town sounds like while the background music's turned off (ambience.js)
+        const ambience = new Ambience({ crowdUrl: BAR_CONFIG.CROWD_SOUND }), _talkers = [];
+        window.__AMBIENCE__ = ambience;   // debug: .mix, .played
+        function updateAmbience(dt, inside) {
+            const on = gameStarted && !settings.get('music') && !gameMusicSuspended && !dmtLocked && !spaceWorld.active;
+            if (!on && !ambience.on) return;
+            const p = camera.position, e = camera.matrixWorld.elements, flat = Math.hypot(e[0], e[2]) || 1, W = weather.cur || {};
+            _talkers.length = 0;
+            // (bars have their own crowd)
+            for (const ped of pedestrians) if (ped.mesh && !ped.isDead && ped.state !== 'bar' && ped.state !== 'fleeing' && Math.abs(ped.mesh.position.x - p.x) < 26 && Math.abs(ped.mesh.position.z - p.z) < 26) _talkers.push(ped.mesh.position);
+            ambience.update(dt, _carAudioCtx, {
+                on, volume: settings.get('ambientVolume'), hour: dayNight.getTime(), type: districtAt(p.x, p.z).type, wind: W.wind || 0, rain: W.rain || 0, snow: W.snow || 0,
+                inside, inCar: playerController.getState() === 'IN_VEHICLE', height: p.y - (groundY(p.x, p.z) || 0), traffic: settings.get('traffic'),
+                x: p.x, y: p.y, z: p.z, rx: e[0] / flat, rz: e[2] / flat, people: _talkers
+            });
         }
 
         function updateRadioUI() {
@@ -22478,6 +22497,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             window.addEventListener('focus', volume);
             window.addEventListener('blur', volume);
             volume();       // (the loading screen's music too)
+            S.on('music', () => { if (gameMusicAllowed) ensureBackgroundMusicPlaying(); });
             S.on('voices', (on) => { if (npcVoices.enabled !== on) npcVoices.setEnabled(on); });
             // -- Gameplay --
             S.on('police', (on) => { if (policeSystem && policeSystem.disabled === on) policeSystem.setDisabled(!on); syncWanted(); });
@@ -23058,6 +23078,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     pixelScale: renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)),
                     onLightning: weatherLightning
                 });
+                updateAmbience(renderDt, !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || inWalmart || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z)) || barSystem.storefrontAt(camera.position.x, camera.position.z)));
                 if (!menuPaused()) {
                     updateTornado(renderDt);
                     updateGroundFx(renderDt, !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || inWalmart || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z))));

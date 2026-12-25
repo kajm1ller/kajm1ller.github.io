@@ -36,6 +36,8 @@ export const SETTINGS = [
     { key: 'fps', tab: 'display', label: 'Frame rate counter', type: 'toggle', def: false },
 
     { key: 'masterVolume', tab: 'sound', label: 'Master volume', type: 'range', min: 0, max: 1, step: 0.01, def: 1, fmt: pct },
+    { key: 'music', tab: 'sound', label: 'Background music', type: 'toggle', def: true, hint: 'Off: hear the town instead. Birds, wind, passing cars, people talking.' },
+    { key: 'ambientVolume', tab: 'sound', label: 'Town sounds', type: 'range', min: 0, max: 1.5, step: 0.05, def: 1, fmt: pct, hint: 'How loud they are with the background music off.' },
     { key: 'musicVolume', tab: 'sound', label: 'Music and car radio', type: 'range', min: 0, max: 1, step: 0.01, def: 1, fmt: pct },
     { key: 'voices', tab: 'sound', label: 'People speak out loud', type: 'toggle', def: true, hint: 'Off leaves their speech bubbles.' },
     { key: 'voiceVolume', tab: 'sound', label: 'Voice volume', type: 'range', min: 0, max: 1, step: 0.01, def: 1, fmt: pct },
