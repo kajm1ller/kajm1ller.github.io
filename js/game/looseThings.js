@@ -37,7 +37,8 @@ export const THINGS_CONFIG = Object.freeze({
     GIVE_BACK: 2.6,       // drop it this near them and they take it back
     CHASE: 16,            // seconds they come after you
     DEMAND_GAP: [4, 6.5], // seconds between "give it back"s
-    CARE: 35              // past this far they don't see what you do with it
+    CARE: 35,             // past this far they don't see what you do with it
+    FAR: 9                // m: a phone thrown this far is broken, however it landed (or if it hit hard enough: THINGS brk)
 });
 
 // ------------------------------------------------------------------------------------------------ models ----------
@@ -304,6 +305,11 @@ export const OWNER_LINES = {
     eat: ['Are you EATING my {it}?!', 'Dude! That was my {it}!', 'You\'re actually eating it. Wow.', 'I was gonna finish that!', 'Unbelievable. My {it}!'],
     drink: ['Did you just drink my {it}?!', 'That\'s my drink, man!', 'Gross! I\'m not drinking that now.', 'Hey! That was mine!'],
     throw: ['Why would you throw my {it}?!', 'What is WRONG with you?!', 'Hey! That\'s my {it}!', 'Are you insane?!'],
+    throwPhone: ['Oh my god, no!', 'Oh my God, no no no!', 'No no no no! My phone!', 'Oh my god! NO!', 'Noooo! Oh my god!', 'Oh my god, my phone!'],
+    lookBroke: ['It\'s broken! The whole screen\'s shattered!', 'You broke it! It won\'t even turn on!', 'It\'s dead. You killed my {it}!', 'Look at this! It\'s cracked to hell!', 'It\'s broken. You broke my {it}!'],
+    lookFine: ['It still works. You\'re lucky.', 'Not a scratch. You got lucky, asshole.', 'Okay. It\'s okay. It still turns on.', 'It\'s fine. No thanks to you.'],
+    stuck: ['How am I supposed to get that?!', 'Great. It\'s gone. You owe me a {it}!'],
+    ranOff: ['Yeah, you better run!', 'You owe me a new {it}!', 'I\'m gonna find you!'],
     broke: ['You broke my {it}! You\'re paying for that!', 'That was a brand new {it}!', 'Oh my God. My {it}. It\'s ruined.', 'You\'re gonna pay for that!'],
     shatter: ['Real mature.', 'You owe me a drink!', 'Great. Glass everywhere.', 'Are you kidding me?!'],
     hitWith: ['You threw my own {it} at me?!', 'Ow! With my own {it}?!'],
@@ -379,7 +385,8 @@ export class LooseThings {
     /**
      * @param {Object} o { scene, nav, groundAt(x, z), foods: drugs.js DRUGS (for names), buildFood(id) -> Object3D,
      *   people() -> peds, hooks: { say(ped, text), emote(ped, type, secs), confront(ped, secs, onEnd) -> bool,
-     *   endConfront(ped, then), fight(ped) -> bool, giveBack(ped, id) } }
+     *   endConfront(ped, then), fight(ped) -> bool, giveBack(ped, id), fetch(ped, h) -> bool (they go after it:
+     *   pedestrians.js fetchThing), inHand(ped, on) (the broken phone in it, or put away) } }
      */
     constructor(o = {}) {
         this.o = o;
@@ -683,6 +690,9 @@ export class LooseThings {
             const r = this.owned[i];
             r.t += dt;
             if (!this._alive(r.ped) || r.t > 600) { this.owned.splice(i, 1); continue; }
+            // something else came up on the way to it (a car, a shot): they go back for it once it's over
+            if (r.fetching && r.ped.state !== 'fetch') { r.fetching = false; if (this.hooks.inHand) this.hooks.inHand(r.ped, false); }
+            if (r.thing && !r.fetching && r.goes < 3 && r.ped.state === 'walking' && r.thing.pos()) this._fetch(r);
             if (r.chasing && r.ped.state === 'confront' && (r.demandT -= dt) <= 0) {
                 r.demandT = C.DEMAND_GAP[0] + Math.random() * (C.DEMAND_GAP[1] - C.DEMAND_GAP[0]);
                 this._say(r.ped, 'demand', r.short);
@@ -734,15 +744,61 @@ export class LooseThings {
         }
         if (!this._near(rec.ped, who)) return rec;
         if (power) {
-            this._say(rec.ped, 'throw', rec.short);
+            const go = id === 'phone' && !!this.hooks.fetch;
+            this._say(rec.ped, go ? 'throwPhone' : 'throw', rec.short);
+            if (go) return rec;         // (they go and get it: threw)
             this._escalate(rec, who);
         } else this._say(rec.ped, 'dropped', rec.short);
         return rec;
     }
 
+    /**
+     * Their phone's in the air (game.html, once it is): they stare at it, run after it and pick it up. Broken (it landed hard,
+     * or went FAR), they say so and come and fight you; if not, you're lucky. `thing`: { pos() (null once it's gone from the
+     * world), speed(), broken(), take() (out of the world), clear(a, b) }. Whoever can't go after it just loses their temper.
+     */
+    threw(rec, thing, from, who) {
+        if (!rec || !this.owned.includes(rec) || !this._near(rec.ped, who)) return false;
+        rec.thing = thing;
+        rec.from = { x: from.x, z: from.z };
+        rec.goes = 0;
+        if (this._fetch(rec)) return true;
+        this._escalate(rec, who);
+        return false;
+    }
+    _fetch(rec) {
+        const T = rec.thing, ped = rec.ped, done = () => { const i = this.owned.indexOf(rec); if (i >= 0) this.owned.splice(i, 1); };
+        rec.goes++;
+        rec.chasing = false;
+        rec.fetching = this.hooks.fetch(ped, {
+            pos: T.pos, speed: T.speed, clear: T.clear,
+            grab: () => {
+                const p = T.pos(), far = p ? Math.hypot(p.x - rec.from.x, p.z - rec.from.z) : 0, broken = !!T.broken() || far >= THINGS_CONFIG.FAR;
+                T.take();
+                if (this.hooks.inHand) this.hooks.inHand(ped, true);
+                return { broken };
+            },
+            look: ({ broken }) => this._say(ped, broken ? 'lookBroke' : 'lookFine', rec.short),
+            end: (why) => {
+                rec.fetching = false;
+                if (this.hooks.inHand) this.hooks.inHand(ped, false);
+                if (why === 'gone') { this._say(ped, 'snatch', rec.short); rec.thing = null; this._chase(rec); return; }     // (you got to it first)
+                done();
+                if (why === 'kept') { if (this.hooks.giveBack) this.hooks.giveBack(ped, rec.id); }
+                else if (why === 'lost') { this._say(ped, 'ranOff', rec.short); if (this.hooks.emote) this.hooks.emote(ped, 'fist', 2); }
+                else {
+                    if (why === 'stuck') this._say(ped, 'stuck', rec.short);
+                    if (this.hooks.fight && this.hooks.fight(ped) && why !== 'stuck') this._say(ped, 'fight', rec.short);
+                }
+            }
+        });
+        return rec.fetching;
+    }
+
     /** A thrown thing of theirs broke ('shatter' / 'crack') or hit them. */
     damaged(rec, how, who) {
         if (!rec || !this._alive(rec.ped) || !this._near(rec.ped, who)) return;
+        if (rec.thing && how !== 'hit') return;         // (they'll see when they've picked it up)
         this._say(rec.ped, how === 'hit' ? 'hitWith' : how === 'shatter' ? 'shatter' : 'broke', rec.short);
         if (this.owned.includes(rec)) this._escalate(rec, who);
     }

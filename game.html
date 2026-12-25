@@ -8114,7 +8114,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 tops: (list, plan, key) => { try { looseThings.addInside(interiorPlacements(list, plan.profile, key, keySeed(key)), plan); } catch (err) { console.warn('[Things] tops', err); } },
                 topsGone: (plan) => { try { looseThings.clearInside(plan); } catch (err) { /* (not made yet) */ } }
             } });
-            impacts.extraRay = (o, d, far) => interiors.raycast(o, d, far);
+            // the rooms you're in, and every building's walls (bullets and thrown things went straight through them)
+            impacts.extraRay = (o, d, far) => {
+                const room = interiors.raycast(o, d, far), wall = realBuildings.raycast(o, d, room ? room.distance : far, interiors.active ? interiors.active.b : null);
+                return wall || room;
+            };
             window.__INTERIORS__ = {
                 sys: interiors,
                 stats: () => interiors.stats(),
@@ -8280,6 +8284,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 confront: (ped, secs, onEnd) => pedestrianSystem.confront(ped, secs, onEnd),
                 endConfront: (ped, then) => pedestrianSystem.endConfront(ped, then),
                 fight: (ped) => pedestrianSystem.fightPlayer(ped),
+                fetch: (ped, h) => pedestrianSystem.fetchThing(ped, h),
+                inHand: (ped, on) => { if (ped.mesh && ped.mesh.userData.rig && !(ped.limbsGone & 2)) pedestrianSystem.setProp(ped, 'R', on ? 'phone' : null, 0x111111); },
                 // they've got it back: in their hand again (a phone goes back to being looked at)
                 giveBack: (ped, id) => {
                     if (id === 'phone' && ped.ai) { ped.ai.noPhone = false; ped.ai.phone = true; return; }
@@ -8383,7 +8389,17 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             scene.add(group);
             const spin = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6);
             worldItems.push({ stack, group, body: propPhysics.add(group, half, vel, spin, looseThings.bodyOpts(stack.id)), thrown: power > 0, owner });
+            const it = worldItems[worldItems.length - 1];
             while (worldItems.length > MAX_WORLD_ITEMS) removeWorldItem(worldItems[0]);
+            // someone's phone: they go after it
+            if (owner && power > 0 && stack.id === 'phone') looseThings.threw(owner, {
+                pos: () => (worldItems.includes(it) ? it.group.position : null), speed: () => it.body.asleep ? 0 : it.body.vel.length(),
+                broken: () => !!stack.data.broken, take: () => { if (worldItems.includes(it)) { playItemPickupSound(); removeWorldItem(it); } },
+                clear: (a, b) => {
+                    const from = new THREE.Vector3(a.x, a.y + 1.1, a.z), way = new THREE.Vector3(b.x - a.x, 0, b.z - a.z), far = way.length();
+                    return far < 1 || !impacts.raycastWorld(from, way.normalize(), far - 0.5);
+                }
+            }, pos, myPosition);
             updateWeaponHUD();
         }
 

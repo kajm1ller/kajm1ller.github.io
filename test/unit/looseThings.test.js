@@ -176,3 +176,53 @@ test('someone you took something from comes after you, then lets it go', () => {
     assert.equal(sys.takeHandProp(ped, 'R'), 'phone');
     assert.ok(!ped.mesh.userData.rig.props.R && ped.ai.noPhone);
 });
+
+test('a thrown phone: they watch it go, fetch it, say it\'s broken and come for you; a short toss, and it\'s fine', () => {
+    for (const far of [22, 5]) {
+        const sys = new PedestrianSystem({ scene: new THREE.Scene(), nav, pedestrians: [] });
+        const node = nav.nearestWalkNode(0, 0, 500), x = nav.nodeX[node], z = nav.nodeZ[node];
+        const ped = sys.spawnPersonAt(x, z), you = { x: x + 1.2, z }, said = [], phases = new Set();
+        const thing = { p: new THREE.Vector3(x + 1, 1.4, z), v: far / 1.2, there: true };
+        const hooks = { say: (p, t) => said.push(t), emote: () => {}, confront: (p, s, e) => sys.confront(p, s, e), endConfront: (p, t) => sys.endConfront(p, t), fight: (p) => sys.fightPlayer(p),
+            fetch: (p, h) => sys.fetchThing(p, h), inHand: (p, on) => sys.setProp(p, 'R', on ? 'phone' : null), giveBack: () => { said.push('KEPT'); } };
+        const lt = new LooseThings({ foods: DRUGS, hooks });
+        lt.stolen(ped, 'phone', 'hand');
+        const rec = lt.released('phone', x + 1, z, 0.6, you);
+        assert.ok(rec && lt.threw(rec, { pos: () => (thing.there ? thing.p : null), speed: () => thing.v, broken: () => false, take: () => { thing.there = false; } }, { x: x + 1, z }, you));
+        assert.equal(ped.state, 'fetch');
+        assert.ok(OWNER_LINES.throwPhone.includes(said[said.length - 1]), said.join(' | '));
+        const ctx = { center: { x, z }, playerPos: you, playerOnFoot: true, vehicles: [] };
+        let watched = 0, nearest = 1e9, held = false;
+        for (let i = 0; i < 60 * 40 && ped.state !== 'fighting' && !said.includes('KEPT'); i++) {
+            if (i < 72) { thing.p.x += thing.v / 60; thing.p.y = Math.max(0.02, 1.4 - i / 50); } else thing.v = 0;
+            if (ped.ai.fetch) { phases.add(ped.ai.fetch.phase); if (ped.ai.fetch.phase === 'watch') watched++; }
+            if (thing.there) nearest = Math.min(nearest, Math.hypot(ped.mesh.position.x - thing.p.x, ped.mesh.position.z - thing.p.z));
+            if (ped.mesh.userData.rig.props.R) held = true;
+            sys.update(1 / 60, ctx); lt.update(1 / 60, 1e9, 1e9);
+        }
+        assert.ok(watched > 60, 'stared at it first');
+        assert.ok(nearest < 0.9 && held && !thing.there, 'went and picked it up');
+        assert.ok(['watch', 'run', 'reach', 'look'].every((p) => phases.has(p)), [...phases].join());
+        if (far > 9) {
+            assert.ok(said.some((t) => OWNER_LINES.lookBroke.some((l) => l.replace(/\{it\}/g, 'phone') === t)), said.join(' | '));
+            assert.equal(ped.state, 'fighting');
+            assert.ok(Math.hypot(ped.mesh.position.x - you.x, ped.mesh.position.z - you.z) < 3, 'came back to you for it');
+        } else assert.ok(said.includes('KEPT') && ped.state !== 'fighting', `${ped.state} ${said.join(' | ')}`);
+        assert.equal(lt.owned.length, 0);
+    }
+});
+
+test('pick the phone up before they get there and they\'re after you again', () => {
+    const sys = new PedestrianSystem({ scene: new THREE.Scene(), nav, pedestrians: [] });
+    const node = nav.nearestWalkNode(0, 0, 500), x = nav.nodeX[node], z = nav.nodeZ[node], ped = sys.spawnPersonAt(x, z), you = { x: x + 12, z };
+    const lt = new LooseThings({ foods: DRUGS, hooks: { say: () => {}, confront: (p, s, e) => sys.confront(p, s, e), fight: (p) => sys.fightPlayer(p), fetch: (p, h) => sys.fetchThing(p, h) } });
+    let there = true;
+    const at = new THREE.Vector3(x + 15, 0.02, z);
+    lt.threw(lt.stolen(ped, 'phone', 'hand'), { pos: () => (there ? at : null), speed: () => 0, broken: () => false, take: () => {} }, { x, z }, you);
+    const ctx = { center: { x, z }, playerPos: you, playerOnFoot: true, vehicles: [] };
+    for (let i = 0; i < 120; i++) { sys.update(1 / 60, ctx); lt.update(1 / 60, 1e9, 1e9); }
+    there = false;
+    for (let i = 0; i < 10; i++) { sys.update(1 / 60, ctx); lt.update(1 / 60, 1e9, 1e9); }
+    assert.equal(ped.state, 'confront');
+    assert.equal(lt.owned.length, 1);
+});

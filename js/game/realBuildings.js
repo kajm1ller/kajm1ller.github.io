@@ -1604,6 +1604,51 @@ export class RealBuildings {
         return top;
     }
 
+    /**
+     * The first wall (or flat top) a ray meets, by the buildings' outlines: { point, normal, distance, object: null, building },
+     * or null. From inside one, that one's walls don't count (interiors.js has its rooms); `skip`: another that doesn't.
+     */
+    raycast(o, d, far, skip = null) {
+        if (!this._grid || !(far > 0)) return null;
+        const G = this._G, flat = Math.hypot(d.x, d.z), seen = new Set();
+        let best = Math.min(far, 600), hit = null;
+        const test = (b) => {
+            if (b === skip || seen.has(b)) return;
+            seen.add(b);
+            if (b._topH === undefined) b._topH = classify(b).h;
+            const lo = b.groundY !== undefined ? b.groundY : this.ground ? this.ground(b.cx, b.cz) : 0, top = lo + b._topH;
+            if (o.y > top && d.y >= 0) return;
+            if (o.y < top && this._inside(b, o.x, o.z, 0)) return;
+            const r = b.ring;
+            for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+                const ex = r[i][0] - r[j][0], ez = r[i][1] - r[j][1], den = d.x * ez - d.z * ex;
+                if (Math.abs(den) < 1e-9) continue;
+                const ax = r[j][0] - o.x, az = r[j][1] - o.z, t = (ax * ez - az * ex) / den, s = (ax * d.z - az * d.x) / den;
+                if (t < 0 || t >= best || s < 0 || s > 1) continue;
+                const y = o.y + d.y * t;
+                if (y > top || y < lo - 2) continue;
+                const l = Math.hypot(ex, ez) || 1, side = ez * d.x - ex * d.z > 0 ? -1 : 1;
+                best = t;
+                hit = { n: [ez / l * side, 0, -ex / l * side], b };
+            }
+            if (d.y < -1e-6 && o.y > top) {
+                const t = (top - o.y) / d.y;
+                if (t < best && this._inside(b, o.x + d.x * t, o.z + d.z * t, 0)) { best = t; hit = { n: [0, 1, 0], b }; }
+            }
+        };
+        // the grid's squares along the way, nearest first
+        let cx = Math.floor(o.x / G), cz = Math.floor(o.z / G), t = 0;
+        const sx = Math.sign(d.x), sz = Math.sign(d.z);
+        for (let n = 0; n < 60 && t <= best; n++) {
+            const l = this._grid.get(cx * 100003 + cz);
+            if (l) for (const b of l) test(b);
+            if (flat < 1e-9) break;
+            const tx = sx ? ((cx + (sx > 0 ? 1 : 0)) * G - o.x) / d.x : Infinity, tz = sz ? ((cz + (sz > 0 ? 1 : 0)) * G - o.z) / d.z : Infinity;
+            if (tx < tz) { t = tx; cx += sx; } else { t = tz; cz += sz; }
+        }
+        return hit && { point: new THREE.Vector3(o.x + d.x * best, o.y + d.y * best, o.z + d.z * best), normal: new THREE.Vector3(...hit.n), distance: best, object: null, building: hit.b };
+    }
+
     _inside(b, x, z, m) {
         if (x < b.minX - m || x > b.maxX + m || z < b.minZ - m || z > b.maxZ + m) return false;
         const r = b.ring;

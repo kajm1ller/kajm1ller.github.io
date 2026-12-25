@@ -1291,6 +1291,7 @@ export class PedestrianSystem {
                 case 'idle': this._updateIdle(ped, dt); break;
                 case 'fighting': this._updateFighting(ped, dt, ctx); break;
                 case 'confront': this._updateConfront(ped, dt, ctx); break;
+                case 'fetch': this._updateFetch(ped, dt, ctx); break;
                 case 'downed': this._updateDowned(ped, dt); break;
                 case 'held': this._updateHeld(ped, dt); break;
                 case 'activity': this.scenes.updatePed(ped, dt, ctx); break;
@@ -1307,6 +1308,7 @@ export class PedestrianSystem {
                 case 'following': this._updateFollowing(ped, dt); break;
                 default: this._updateWalking(ped, dt); break;
             }
+            if (ai.fetch && ped.state !== 'fetch') ai.fetch = null;      // (knocked down, or running from something)
             this._coast(ped, dt);
             this._attend(ped, dt, ctx);
             // People lying on the ground or kneeling in cuffs don't leap out of the way of cars
@@ -1733,7 +1735,7 @@ export class PedestrianSystem {
         if (dist <= arrive) return true;
         const hurry = speed > 2.2, fleeing = ped.state === 'fleeing';
         let way = Math.atan2(dx, dz);
-        if (dist > 1.2 && (ped.state === 'walking' || ped.state === 'crossing' || fleeing)) {
+        if (dist > 1.2 && (ped.state === 'walking' || ped.state === 'crossing' || ped.state === 'fetch' || fleeing)) {
             this._steer(ped, dt, way);
             if (ai.aside) way += Math.atan2(-ai.aside, Math.min(dist, 1.9));
         } else ai.aside = 0;
@@ -3221,6 +3223,126 @@ export class PedestrianSystem {
     }
 
     /**
+     * Something of theirs is thrown: they watch it go, open-mouthed, run after it, bend down for it and look it over; then
+     * it's back to their day, or (it's broken) straight at you. looseThings.js does the talking and says how it is.
+     * @param {Object} h { pos() -> { x, y, z } or null (gone: you picked it up), speed() (m/s), clear(a, b) -> nothing solid
+     *   between (optional), grab() -> { broken } (it's in their hand now), look({ broken }), end(why): 'kept', 'fight' (they've
+     *   reached you), 'lost' (you got away), 'gone', 'stuck' (it's out of reach) }
+     * @returns {boolean} whether they can (as confront)
+     */
+    fetchThing(ped, h) {
+        if (!ped || !h.pos()) return false;
+        if (ped.state !== 'fetch' && !this.confront(ped, 1)) return false;
+        const ai = ped.ai;
+        ai.confront = null;
+        ai.punching = 0;
+        ai.gazeT = 0;
+        ped.state = 'fetch';
+        ai.fetch = { h, phase: 'watch', t: 0, k: 0, pitch: 0, broken: false, seeT: 0, clear: true };
+        this.emote(ped, Math.random() < 0.6 ? 'handsHead' : 'coverMouth', 1.5);
+        return true;
+    }
+
+    _endFetch(ped, why) {
+        const ai = ped.ai, F = ai.fetch;
+        ai.fetch = null;
+        ai.look = 0;
+        ai.path = null;
+        ai.goal = null;
+        if (ped.state === 'fetch') { ped.state = 'walking'; ai.pose = 'walk'; }
+        if (F && F.h.end) F.h.end(why);
+    }
+
+    _updateFetch(ped, dt, ctx) {
+        const ai = ped.ai, F = ai.fetch, p = ped.mesh.position;
+        if (!F) { this._endFetch(ped, 'gone'); return; }
+        F.t += dt;
+        ai.pose = 'stand';
+        ai.moveSpeed = 0;
+        const next = (phase) => { F.phase = phase; F.t = 0; ai.path = null; };
+        if (F.phase === 'watch' || F.phase === 'run' || (F.phase === 'reach' && !F.got)) {
+            const at = F.h.pos();
+            if (!at) { this._endFetch(ped, 'gone'); return; }
+            const dx = at.x - p.x, dz = at.z - p.z, d = Math.hypot(dx, dz), way = Math.atan2(dx, dz);
+            // eyes on it all the way, up and down again
+            ai.look = Math.max(-1.25, Math.min(1.25, angleDiff(ai.yaw, way)));
+            F.pitch = Math.max(-0.7, Math.min(0.75, Math.atan2(p.y + 1.6 - at.y, Math.max(d, 0.5))));
+            if (F.phase === 'watch') {
+                this._turnTowards(ped, way, dt, 5);
+                // (till it's down, and a moment for it to sink in)
+                F.down = F.h.speed() < 1.5 ? (F.down || 0) + dt : 0;
+                if ((F.t > 1 && F.down > 0.35) || F.t > 3.2) next('run');
+                return;
+            }
+            if (F.phase === 'reach') {
+                this._turnTowards(ped, way, dt, 6);
+                ai.pose = 'reach';
+                F.k = smooth01(F.t / 0.55);
+                if (F.t > 0.7) { F.got = true; F.broken = !!(F.h.grab() || {}).broken; }
+                return;
+            }
+            if (d < 0.75 && F.h.speed() < 2.5) {
+                if (Math.abs(at.y - p.y) > 1.3) { this._endFetch(ped, 'stuck'); return; }
+                next('reach');
+                return;
+            }
+            // (on a roof, or down where they can't go)
+            if (F.t > 24 || (Math.abs(at.y - p.y) > 2 && F.h.speed() < 1 && (d < 8 || F.t > 2))) { this._endFetch(ped, 'stuck'); return; }
+            if (!this._runTo(ped, F, at, d, Math.min(4.6, Math.max(1.3, d * 1.9)), 0.45, dt)) this._endFetch(ped, 'stuck');
+            return;
+        }
+        if (F.phase === 'reach') {
+            // back up with it
+            ai.pose = 'reach';
+            F.k = 1 - smooth01((F.t - 0.7) / 0.5);
+            F.pitch = 0.2;
+            if (F.t > 1.2) next('look');
+            return;
+        }
+        const pp = ctx.playerPos, dx = pp ? pp.x - p.x : 0, dz = pp ? pp.z - p.z : 0, d = Math.hypot(dx, dz);
+        if (F.phase === 'look') {
+            // turning it over in their hand; then, if it's broken, up at you
+            const up = F.broken && F.t > 1.5;
+            F.holds = true;
+            F.pitch = up ? 0 : 0.5;
+            ai.look = 0;
+            if (F.t > 0.45 && !F.said) { F.said = true; F.h.look({ broken: F.broken }); }
+            if (up && pp) this._turnTowards(ped, Math.atan2(dx, dz), dt, 6);
+            if (F.t < (F.broken ? 2.2 : 1.9)) return;
+            if (!F.broken) { this._endFetch(ped, 'kept'); return; }
+            F.holds = false;
+            next('back');
+            return;
+        }
+        // coming for you
+        F.pitch = 0;
+        ai.look = 0;
+        if (!pp || !ctx.playerOnFoot || d > 60 || F.t > 22) { this._endFetch(ped, 'lost'); return; }
+        if (d < 2.4) { this._endFetch(ped, 'fight'); return; }
+        if (!this._runTo(ped, F, pp, d, 4.4, 1.6, dt)) this._endFetch(ped, 'lost');
+    }
+
+    /** Runs to `at`, d off: straight at it, or by the sidewalks while there's a building in between. @returns false: no way there */
+    _runTo(ped, F, at, d, speed, arrive, dt) {
+        const ai = ped.ai, nav = this.nav, p = ped.mesh.position;
+        ai.pose = 'run';
+        if ((F.seeT -= dt) <= 0) { F.seeT = 0.4; F.clear = d < 2 || !F.h.clear || F.h.clear(p, at); }
+        if (!F.clear && nav) {
+            if (!ai.path || ai.pathIdx >= ai.path.length) {
+                const goal = nav.nearestWalkNode(at.x, at.z, 60);
+                if (goal < 0 || (F.routes || 0) > 3) { if (d > 6) return false; }
+                else if (this._planPath(ped, goal)) F.routes = (F.routes || 0) + 1;
+            }
+            const n = ai.path && ai.path[ai.pathIdx];
+            if (n !== undefined && n !== null) { if (this._moveTo(ped, nav.nodeX[n], nav.nodeZ[n], 4.4, dt, 1.1)) ai.pathIdx++; return true; }
+            if (d > 6) { ai.moveSpeed = 0; ai.pose = 'stand'; return true; }
+        }
+        ai.path = null;
+        this._moveTo(ped, at.x, at.z, speed, dt, arrive);
+        return true;
+    }
+
+    /**
      * A slap's or a hook's whole-body reaction (posed in the flinch code): they tip the way the hand went, the upper body
      * thrown after it and a foot stepping out to catch them. Lasts longer than the head's whip.
      */
@@ -4388,7 +4510,7 @@ export class PedestrianSystem {
         // Scene poses (lying down, kneeling, dancing...) come from pedestrianScenes.js
         const brawl = pose === 'downed' || pose === 'held';
         const custom = brawl ? this._animateBrawl(ped, rig, t, dt)
-            : (pose === 'walk' || pose === 'run' || pose === 'fight' || pose === 'sit' || pose === 'stand' || pose === 'talk')
+            : (pose === 'walk' || pose === 'run' || pose === 'reach' || pose === 'fight' || pose === 'sit' || pose === 'stand' || pose === 'talk')
                 ? null : this.scenes.pose(ped, rig, t, pose);
         if (custom !== null) {
             headPitch = custom;
@@ -4432,6 +4554,21 @@ export class PedestrianSystem {
                 rig.elbowR.rotation.x = -1.35;
                 headPitch += glanceAt(t, ai.seed, 1.9) > 0.45 ? 0 : 0.42;      // (up from it, now and then)
             }
+        } else if (pose === 'reach') {
+            // Down on bent knees for something on the ground, one hand out to it (_updateFetch)
+            const k = ai.fetch ? ai.fetch.k : 1;
+            rig.body.position.y = -0.33 * k;
+            rig.legL.rotation.x = rig.legR.rotation.x = -1.1 * k;
+            rig.legL.rotation.z = 0.12 * k; rig.legR.rotation.z = -0.12 * k;
+            rig.kneeL.rotation.x = rig.kneeR.rotation.x = 1.75 * k;
+            rig.ankleL.rotation.x = rig.ankleR.rotation.x = -0.65 * k;
+            rig.torso.rotation.x = 1.15 * k;
+            rig.shoulderR.rotation.set(-1.3 * k, 0, -0.04);
+            rig.elbowR.rotation.x = -0.1;
+            rig.shoulderL.rotation.set(-0.75 * k, 0, 0.1);
+            rig.elbowL.rotation.x = -0.12 - 0.9 * k;
+            headPitch = -0.35 * k;
+            quick = 16;
         } else if (pose === 'fight') {
             // Boxing guard with a little bounce; one arm snaps out on a punch
             rig.body.position.y = Math.abs(Math.sin(t * 6)) * 0.025 - 0.03;
@@ -4512,6 +4649,10 @@ export class PedestrianSystem {
                 ai.fidgetT = 12 + Math.random() * 24;
                 this.emote(ped, FIDGETS[Math.floor(Math.random() * FIDGETS.length)], 1.4 + Math.random() * 1.8);
             }
+        }
+        if (ai.fetch && pose !== 'reach') {
+            headPitch += ai.fetch.pitch;
+            if (ai.fetch.holds) { rig.shoulderR.rotation.set(-0.75, 0, 0.18); rig.elbowR.rotation.x = -1.45; }      // (held up to look at)
         }
         // Everything above follows through springs, so one thing runs into the next; and the chest turns some with the eyes
         const about = quick && !ai.look && !ai.phone && !ai.speaking && ped.state !== 'fleeing' && !ai.react ? lookAbout(B, dt) : null;

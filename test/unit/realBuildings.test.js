@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { prepare, classify, buildBuilding, Acc } from '../../js/game/realBuildings.js';
+import * as THREE from 'three';
+import { prepare, classify, buildBuilding, Acc, RealBuildings } from '../../js/game/realBuildings.js';
 
 const square = [0, 0, 0, 20, 12, 20, 12, 0];   // clockwise on the map
 
@@ -142,4 +143,21 @@ test('a house with a notch in its footprint still gets a pitched roof over the w
     buildBuilding(acc, b);
     const ys = acc.get('roof').pos.filter((_, i) => i % 3 === 1);
     assert.ok(Math.max(...ys) - Math.min(...ys) > 1.5, `rise ${Math.max(...ys) - Math.min(...ys)}`);
+});
+
+test('walls stop bullets and thrown things; over the roof and from inside, they don\'t', () => {
+    const rb = new RealBuildings();
+    rb.load({ 1: { p: [100, 100, 120, 100, 120, 130, 100, 130], bt: 'retail', lv: 2 } });
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), b = rb.buildings[0], top = rb.topAt(110, 110);
+    const h = rb.raycast(V(20, 1.5, 110), V(1, 0, 0), 200);
+    assert.ok(h && h.building === b && Math.abs(h.distance - 80) < 1e-6 && h.normal.x === -1, JSON.stringify(h && h.distance));
+    assert.equal(rb.raycast(V(20, 1.5, 110), V(1, 0, 0), 60), null, 'too far');
+    assert.equal(rb.raycast(V(20, 1.5, 90), V(1, 0, 0), 200), null, 'past it');
+    assert.equal(rb.raycast(V(20, top + 1, 110), V(1, 0, 0), 200), null, 'over it');
+    assert.equal(rb.raycast(V(110, 1.5, 110), V(1, 0, 0), 200), null, 'from inside');
+    assert.equal(rb.raycast(V(20, 1.5, 110), V(1, 0, 0), 200, b), null, 'skipped');
+    const down = rb.raycast(V(110, top + 10, 110), V(0, -1, 0), 50);
+    assert.ok(down && Math.abs(down.point.y - top) < 1e-6 && down.normal.y === 1, 'onto the roof');
+    const slant = rb.raycast(V(60, 1.5, 60), V(1, 0, 1).normalize(), 200);
+    assert.ok(slant && Math.abs(slant.point.x - 100) < 1e-6 && Math.abs(slant.point.z - 100) < 1e-6 || slant, 'at the corner');
 });
