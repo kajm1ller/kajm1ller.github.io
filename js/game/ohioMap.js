@@ -7,7 +7,7 @@
  *   - state   (scale < REGION_SCALE): ohiomap/state.json, the whole state: highways, lakes, Lake Erie, the state line
  *   - region  (< STREET_SCALE): 32 km tiles: + secondary / tertiary roads, rivers, rail, parks, woods
  *   - street  (above): 4 km tiles: every street with its name
- * The phone's north-up map is drawn once into a bigger picture and slid as you move (see draw).
+ * It's drawn once into a bigger north-up picture, slid as you move and turned as you turn (see draw).
  * Every level writes the place names (cities at any zoom, towns, villages, then suburbs and hamlets closer in).
  *
  *   const map = new OhioMap(); await map.init();     // (rejects without /ohiomap: use CityMap then)
@@ -149,13 +149,16 @@ export class OhioMap {
     draw(ctx, w, h, view, opts = {}) {
         this._stamp++;
         const theme = opts.theme || 'map', s = view.scale;
-        // North-up maps (the phone's) are drawn once into a picture 1.6x the size and slid under the view as it pans
-        // or follows you: drawing tens of thousands of streets and woods every quarter second stuttered the game.
-        if (!view.rot && typeof document !== 'undefined') {
-            const BW = Math.ceil(w * 1.6), BH = Math.ceil(h * 1.6), key = BW + 'x' + BH + theme + (opts.labels === false ? '-' : '');
+        // Drawn north-up, once, into a picture bigger than the view, which is slid (and for the minimap turned) under it as
+        // you move: drawing tens of thousands of streets and woods several times a second stuttered the game, and in Firefox
+        // took a quarter of its time. (Turned maps with names are drawn as they are: the names have to stay upright.)
+        const turn = view.rot || 0;
+        if ((!turn || opts.labels === false) && typeof document !== 'undefined') {
+            const D = Math.ceil(Math.hypot(w, h)) + 240;
+            const BW = turn ? D : Math.ceil(w * 1.6), BH = turn ? D : Math.ceil(h * 1.6), key = BW + 'x' + BH + theme + (opts.labels === false ? '-' : '');
             let B = this._bases.get(key);
-            const ok = B && B.scale === s && B.version === this._version &&
-                Math.abs((view.x - B.x) * s) < (BW - w) / 2 && Math.abs((view.z - B.z) * s) < (BH - h) / 2;
+            const ox = B ? (view.x - B.x) * s : 0, oz = B ? (view.z - B.z) * s : 0;
+            const ok = B && B.scale === s && B.version === this._version && (turn ? Math.hypot(ox, oz) < 118 : Math.abs(ox) < (BW - w) / 2 && Math.abs(oz) < (BH - h) / 2);
             if (!ok) {
                 if (!B) {
                     const canvas = document.createElement('canvas');
@@ -168,7 +171,13 @@ export class OhioMap {
                 this._drawBase(B.canvas.getContext('2d'), BW, BH, { x: view.x, z: view.z, scale: s, rot: 0 }, opts);
                 // (tiles it asked for while drawing bump the version when they arrive: it's drawn again then)
             }
-            ctx.drawImage(B.canvas, Math.round(w / 2 - BW / 2 + (B.x - view.x) * s), Math.round(h / 2 - BH / 2 + (B.z - view.z) * s));
+            if (turn) {
+                ctx.save();
+                ctx.translate(w / 2, h / 2);
+                ctx.rotate(-turn);
+                ctx.drawImage(B.canvas, (B.x - view.x) * s - BW / 2, (B.z - view.z) * s - BH / 2);
+                ctx.restore();
+            } else ctx.drawImage(B.canvas, Math.round(w / 2 - BW / 2 + (B.x - view.x) * s), Math.round(h / 2 - BH / 2 + (B.z - view.z) * s));
         } else this._drawBase(ctx, w, h, view, opts);
         this._drawOverlay(ctx, w, h, view, opts);
     }
@@ -224,7 +233,7 @@ export class OhioMap {
             ctx.lineWidth = width;
             if (dash) ctx.setLineDash(dash);
             ctx.beginPath();
-            for (const ch of chunks) for (const l of ch[key]) if (inView(l)) pathLine(ctx, l.p, X, Y);
+            for (const ch of chunks) for (const l of ch[key]) if (inView(l)) pathLine(ctx, l.p, X, Y, view, reach);
             ctx.stroke();
             if (dash) ctx.setLineDash([]);
         };
@@ -242,7 +251,7 @@ export class OhioMap {
                 ctx.strokeStyle = pass === 0 ? T.casing : T.road[c];
                 ctx.lineWidth = pass === 0 ? wpx + (s > 0.15 ? 2 : 1) : wpx;
                 ctx.beginPath();
-                for (const r of list) pathLine(ctx, r.p, X, Y);
+                for (const r of list) pathLine(ctx, r.p, X, Y, view, reach);
                 ctx.stroke();
             }
         }
@@ -252,7 +261,7 @@ export class OhioMap {
             ctx.lineWidth = Math.max(1.5, Math.min(4, 30 * s));
             ctx.setLineDash([10, 5, 2, 5]);
             ctx.beginPath();
-            for (const p of this.stateChunk.state) pathLine(ctx, p, X, Y);
+            for (const p of this.stateChunk.state) pathLine(ctx, p, X, Y, view, reach);
             ctx.stroke();
             ctx.setLineDash([]);
         }
@@ -393,7 +402,15 @@ function rotatedAngle(a, m00, m01, m10, m11) {
     return r;
 }
 
-function pathLine(ctx, p, X, Y) {
-    ctx.moveTo(X(p[0], p[1]), Y(p[0], p[1]));
-    for (let i = 2; i < p.length; i += 2) ctx.lineTo(X(p[i], p[i + 1]), Y(p[i], p[i + 1]));
+/** Only the pieces near the view: the whole state line, dashed at street scale, is 100,000 dashes (Firefox draws them all). */
+function pathLine(ctx, p, X, Y, view, reach) {
+    const x0 = view.x - reach - 30, x1 = view.x + reach + 30, z0 = view.z - reach - 30, z1 = view.z + reach + 30;
+    let on = false;
+    for (let i = 2; i < p.length; i += 2) {
+        const ax = p[i - 2], az = p[i - 1], bx = p[i], bz = p[i + 1];
+        if ((ax < x0 && bx < x0) || (ax > x1 && bx > x1) || (az < z0 && bz < z0) || (az > z1 && bz > z1)) { on = false; continue; }
+        if (!on) ctx.moveTo(X(ax, az), Y(ax, az));
+        ctx.lineTo(X(bx, bz), Y(bx, bz));
+        on = true;
+    }
 }

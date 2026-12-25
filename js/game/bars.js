@@ -3478,7 +3478,7 @@ export class Bars {
                 }
             }
             // People squeeze past each other; now and then something happens
-            this._separate(b, dt);
+            if ((b.sepT = (b.sepT || 0) + dt) > 0.04) { this._separate(b, b.sepT); b.sepT = 0; }      // (every pair of them: not every step)
             this._moments(b, dt);
             // New arrivals off the street while it isn't kicking off
             let guests = 0;

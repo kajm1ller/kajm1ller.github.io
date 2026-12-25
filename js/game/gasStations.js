@@ -18,6 +18,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const GAS_CONFIG = Object.freeze({
     BUILD_DISTANCE: 450,
@@ -143,6 +144,28 @@ function sharedAssets() {
         tile: std(0x333333)
     };
     return shared;
+}
+
+/** Everything in a group made of the same stuff in one draw (a station was 53, of a dozen materials). None of it moves. */
+function mergeStill(group) {
+    const sets = new Map();
+    for (const m of [...group.children]) {
+        if (!m.isMesh || Array.isArray(m.material)) continue;
+        const key = `${m.material.uuid}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}`;
+        if (!sets.has(key)) sets.set(key, []);
+        sets.get(key).push(m);
+    }
+    for (const list of sets.values()) {
+        if (list.length < 2) continue;
+        const parts = list.map((m) => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+        const g = mergeGeometries(parts, false);
+        if (!g) continue;
+        const one = new THREE.Mesh(g, list[0].material);
+        one.castShadow = list[0].castShadow; one.receiveShadow = list[0].receiveShadow; one.renderOrder = list[0].renderOrder;
+        for (const m of list) group.remove(m);
+        for (const p of parts) p.dispose();
+        group.add(one);
+    }
 }
 
 export class GasStations {
@@ -403,6 +426,7 @@ export class GasStations {
             group.add(m);
         }
 
+        mergeStill(group);
         this.scene.add(group);
 
         // Walls and pumps are solid for the player, cars, planes and bullets

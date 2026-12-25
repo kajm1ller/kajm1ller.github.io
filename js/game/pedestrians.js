@@ -827,7 +827,7 @@ class PedestrianRenderer {
         const counts = this.counts;
         const tick = (this._tick = (this._tick || 0) + 1);
         for (const k in counts) counts[k] = 0;
-        const max2 = maxDist * maxDist;
+        const max2 = maxDist * maxDist, eye = this.eye;
         const n = peds.length + (extra ? extra.length : 0);
         for (let i = 0; i < n; i++) {
             const ped = i < peds.length ? peds[i] : extra[i - peds.length];
@@ -837,6 +837,8 @@ class PedestrianRenderer {
             const dx = p.x - cx, dz = p.z - cz;
             const d2 = dx * dx + dz * dz;
             if (d2 > max2) continue;
+            // (nor anyone well behind the camera; not so near that their shadow would go)
+            if (eye && d2 > 25 && (p.x - eye.x) * eye.dx + (p.z - eye.z) * eye.dz < (ped.state === 'bar' ? -5 : -20)) continue;
             // (near people every frame; further off, or behind you, every few, each on their own beat so it never bunches up.
             // Your own body, ragdolls and anyone falling always)
             let every = 1;
@@ -1277,7 +1279,16 @@ export class PedestrianSystem {
                 case 'downed': this._updateDowned(ped, dt); break;
                 case 'held': this._updateHeld(ped, dt); break;
                 case 'activity': this.scenes.updatePed(ped, dt, ctx); break;
-                case 'bar': if (ped.barCtl) ped.barCtl.updatePed(ped, dt, ctx); break;
+                case 'bar':
+                    if (ped.barCtl) {
+                        // (seen through a window from across the street: a third of the steps, three times as long)
+                        const bx = ped.mesh.position.x - ctx.center.x, bz = ped.mesh.position.z - ctx.center.z;
+                        ai.barDt = (ai.barDt || 0) + dt;
+                        if (bx * bx + bz * bz > 324 && ai.barDt < dt * 2.5) break;
+                        ped.barCtl.updatePed(ped, ai.barDt, ctx);
+                        ai.barDt = 0;
+                    }
+                    break;
                 case 'following': this._updateFollowing(ped, dt); break;
                 default: this._updateWalking(ped, dt); break;
             }

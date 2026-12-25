@@ -241,8 +241,10 @@ export class InstancedVehicleFleet {
         let plateIndex = 0;
         const plates = this.meshes.plates;
 
+        const eye = this.eye;      // (cars well behind the camera aren't placed)
         for (let i = 0; i < count; i++) {
             const v = vehicles[i];
+            if (eye && (v.position.x - eye.x) * eye.dx + (v.position.z - eye.z) * eye.dz < -30) continue;
             const batch = this._batchFor(v);
             const slot = batch.count++;
             const px = v.position.x;

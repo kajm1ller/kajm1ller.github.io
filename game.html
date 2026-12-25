@@ -1221,6 +1221,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { installLightSkips, keepLights } from './js/game/steadyLights.js';
         import { LampField, installLampField } from './js/game/lampField.js';
         import { installTinyCull, TINY } from './js/game/tinyCull.js';
+        import { installStillMatrices } from './js/game/stillMatrices.js';
         import { installSoundFx, setSoundFx, soundFxState, captureMedia, muteWorld, tapeStop, tapeBypass, playClip, loadClip, playBlown, earRing, earMuffle, busTap, speakers, setVolumes, markMusic } from './js/game/soundFx.js';
         import { NetOwner, NetReplica, NetCops } from './js/game/netWorld.js';
         import { CarRiders, npcOccupants, seatWorld, seatLocal, seatRider } from './js/game/riders.js';
@@ -1307,6 +1308,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const lowSpecDevice = quality !== 'high' && !photoreal;
         installLightSkips();
         installLampField();
+        installStillMatrices();
         if (photoreal) installPhotoShaders();      // (before any shader is compiled)
         const lowSpecTier = lowestSpec ? 'lowest' : lowSpecDevice;
         bootLog(`Graphics: ${QUALITY_NAMES[quality]}${touchDevice ? ' (touch device)' : ''}`);
@@ -22973,7 +22975,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (_ipNow.car) { _ipNow.car.mesh.position.copy(_ipNow.carPos); _ipNow.car.mesh.quaternion.copy(_ipNow.carQ); }
         }
 
-        const _vmOverlay = { scene: null, camera: null };
+        const _vmOverlay = { scene: null, camera: null }, _eyeDir = new THREE.Vector3(), _drawEye = { x: 0, z: 0, dx: 0, dz: 0 };
         const _visAt = new THREE.Vector3(1e9, 0, 0);   // where map / tree visibility was last worked out
         let _visDist = 0;
         let _highFog = null;          // the fog's own distances while high up opens them out (restored low down)
@@ -22997,9 +22999,16 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             _vmOverlay.scene = viewmodelScene;
             _vmOverlay.camera = viewmodelCamera;
             // (people and cars are placed once a frame: done in every step, a slow frame's catching up made the next one slower)
-            if (trafficManager.instancedFleet) { trafficManager.instancedFleet.once = true; trafficManager.instancedFleet.flush(); }
+            // (and not those behind the camera, unless something else is looking too: the phone's camera, or the one that films you)
+            camera.getWorldDirection(_eyeDir);
+            const flat = Math.hypot(_eyeDir.x, _eyeDir.z);
+            const eye = flat > 0.8 && !cameraAppOn() && !vlogRecording() ? _drawEye : null;
+            if (eye) { eye.x = camera.position.x; eye.z = camera.position.z; eye.dx = _eyeDir.x / flat; eye.dz = _eyeDir.z / flat; }
+            pedestrianSystem.renderer.eye = eye;
+            if (trafficManager.instancedFleet) trafficManager.instancedFleet.eye = eye;
             pedestrianSystem.renderer.once = true;
             pedestrianSystem.renderer.flush();
+            if (trafficManager.instancedFleet) { trafficManager.instancedFleet.once = true; trafficManager.instancedFleet.flush(); }
             const nowMs = performance.now();
             const renderDt = Math.min(0.1, (nowMs - lastRenderTime) / 1000);
             lastRenderTime = nowMs;
