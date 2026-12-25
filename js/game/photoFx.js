@@ -24,6 +24,7 @@
 import * as THREE from 'three';
 import { PostFx } from './postFx.js';
 import { RtScene, RT_CONFIG } from './rtScene.js';
+import { LAMP_GLSL, LAMPS as FIELD_LAMPS, FIELD } from './lampField.js';
 
 export const PHOTO_CONFIG = {
     SHADOW_MAP: 4096,
@@ -33,19 +34,20 @@ export const PHOTO_CONFIG = {
     SUN: 1.5,                // times High's sun: deeper, crisper light and shade
     SKY_FILL: 0.6,           // how much of the sky dome's light falls on things
     SKY_GREY: 0.65,          // and how far that's greyed: the dome's blue is deeper than daylight's
-    LAMPS: 16,
-    FADE_FROM: 150, FADE_TO: 215,        // m: the rays' light fades back to plain sky light
+    LAMPS: 5,                // lights that aren't in the lamp field (rooms', gunfire)
+    FADE_FROM: 120, FADE_TO: 180,        // m: the rays' light fades back to plain sky light (what they can hit ends 185 m off just before the tree's rebuilt)
     BEAMS: 0.0007,           // sunbeams: light scattered per m
     NIGHT_EYE: 1.2,          // times the exposure on a dark night, as eyes get used to it
     SATURATION: 0.8          // the world's colours are a cartoon's; a camera sees less
 };
 /** The setting's steps: part of the resolution the rays run at, blur passes, steps along the screen for a reflection. */
+// (and at most so many ray pixels, in millions: a very wide screen has four times 1600 x 900's)
 export const RT_LEVELS = {
     off: null,
-    low: { scale: 0.4, blur: 3, march: 20 },
-    medium: { scale: 0.5, blur: 4, march: 32 },
-    high: { scale: 0.7, blur: 4, march: 40 },
-    ultra: { scale: 1, blur: 5, march: 56 }
+    low: { scale: 0.4, most: 0.6, blur: 3, march: 20 },
+    medium: { scale: 0.5, most: 0.9, blur: 4, march: 32 },
+    high: { scale: 0.7, most: 1.3, blur: 4, march: 40 },
+    ultra: { scale: 1, most: 9, blur: 5, march: 56 }
 };
 
 // ---- What the game's own materials do differently ----
@@ -223,7 +225,7 @@ void main() {
     o = vec4(normalize(n), c.w);
 }`;
 
-const WORLD = /* glsl */`${SKY}
+const WORLD = /* glsl */`${SKY}${LAMP_GLSL}
 uniform sampler2D tG;
 uniform sampler2D tScene;
 uniform mat4 uViewProj;       // of places relative to the camera
@@ -269,6 +271,19 @@ vec3 lampE(int i, vec3 p, vec3 n, out vec3 to, out float far) {
     if (at.w > 0.0) { float e = clamp(1.0 - pow(far / at.w, 4.0), 0.0, 1.0); k *= e * e; }
     if (dir.w > -1.5) k *= smoothstep(dir.w, uLampSoft[i], dot(-to, dir.xyz));
     return col.rgb * k;
+}
+
+/** The street lamps' and headlights' light on a surface (lampField.js). */
+vec3 fieldE(vec3 p, vec3 n) {
+    vec3 E = vec3(0.0), to;
+    float far;
+    ivec2 c = lampCell(p + uLampEye.xyz);
+    if (uLampEye.w < 0.5 || c.x < 0) return E;
+    for (int k = 0; k < ${FIELD.SLOTS / 4}; k++) {
+        vec4 ids = lampIds(c, k);
+        for (int j = 0; j < 4; j++) { int id = int(ids[j] + 0.5); if (id == 0) return E; vec3 l = lampLight(id, p + uLampEye.xyz, to, far); E += l * max(dot(n, to), 0.0); }
+    }
+    return E;
 }
 
 ivec2 texel(int i) { return ivec2(i % ${RT_CONFIG.WIDTH}, i / ${RT_CONFIG.WIDTH}); }
@@ -368,7 +383,7 @@ vec2 onScreen(vec3 o, vec3 d, float len, int steps, float thick, float grow) {
 vec3 seenAt(vec2 uv) { return min(decode(textureLod(tScene, uv, 0.0).rgb) / uExposure, vec3(6.0)); }
 /** The light off a triangle met at p: sun, lamps, and half the sky's (it can't see all of it either). */
 vec3 offTri(vec3 p, vec3 n, vec3 alb, vec3 emi, float sun) {
-    vec3 E = skyE(n) * 0.5 + uSunE * max(dot(n, uSunDir), 0.0) * sun, to;
+    vec3 E = skyE(n) * 0.5 + uSunE * max(dot(n, uSunDir), 0.0) * sun + fieldE(p, n) * 0.7, to;
     float far;
     for (int i = 0; i < ${LAMPS}; i++) { if (i >= uLamps) break; E += lampE(i, p, n, to, far) * 0.7; }
     return alb / PI * E + emi;
@@ -413,6 +428,19 @@ void main() {
             if (e < 0.002) continue;
             total += e;
             if (rnd() * total < e) { pick = normalize(to * d + jitter() * 0.3); far = d - 0.6; }
+        }
+        ivec2 c = lampCell(P + uLampEye.xyz);
+        if (uLampEye.w > 0.5 && c.x >= 0) for (int k = 0; k < ${FIELD.SLOTS / 4}; k++) {
+            vec4 ids = lampIds(c, k);
+            for (int j = 0; j < 4; j++) {
+                int id = int(ids[j] + 0.5);
+                if (id == 0) break;
+                float d, e = dot(lampLight(id, P + uLampEye.xyz, to, d), LUM) * max(dot(N, to), 0.0);
+                if (e < 0.002) continue;
+                total += e;
+                if (rnd() * total < e) { pick = normalize(to * d + jitter() * 0.3); far = d - 0.6; }
+            }
+            if (ids.w < 0.5) break;
         }
     }
     bool shade = total > 0.0 && far > 0.05;
@@ -686,6 +714,7 @@ export class PhotoFx extends PostFx {
         this.show = 0;                // debug: see COMPOSITE_FRAG
         this.rays = new RtScene({ scene, renderer });
         this.frame = 0;
+        this.field = null;            // lampField.js
         this.t = null;
         this._lights = [];
         this._viewProj = new THREE.Matrix4();
@@ -703,6 +732,7 @@ export class PhotoFx extends PostFx {
             uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunE: U(new THREE.Vector3()), uUpE: U(this.upE), uDownE: U(this.downE),
             uZenith: U(new THREE.Vector3()), uHorizon: U(new THREE.Vector3()), uGround: U(new THREE.Vector3()), uInside: U(0),
             uLamps: U(0), uLampAt: U(four()), uLampCol: U(four()), uLampDir: U(four()), uLampSoft: U(new Array(LAMPS).fill(0)),
+            uLampMap: FIELD_LAMPS.uLampMap, uLampEye: U(new THREE.Vector4()),
             uMarch: U(32), uBeams: U(0), uPrevViewProj: U(this._prevViewProj), uMoved: U(new THREE.Vector3()), uKeep: U(0), uFog: U(new THREE.Vector2(1, 2)), uShow: U(0)
         };
         const make = (fragmentShader) => new THREE.ShaderMaterial({
@@ -752,9 +782,9 @@ export class PhotoFx extends PostFx {
         this._fresh = true;
     }
 
-    /** The lamps, headlights and flashes that light what's near. */
+    /** The lights that aren't in the lamp field: rooms' and flashes. */
     _lamps(eye) {
-        if (this.frame % 120 === 0) { this._lights = []; this.world.traverse((o) => { if (o.isPointLight || o.isSpotLight) this._lights.push(o); }); }
+        if (this.frame % 600 === 0) { this._lights = []; this.world.traverse((o) => { if (o.isPointLight || o.isSpotLight) this._lights.push(o); }); }
         const list = [], u = this.u;
         for (const l of this._lights) {
             if (!(l.intensity > 0) || !l.parent) continue;
@@ -785,10 +815,12 @@ export class PhotoFx extends PostFx {
         const L = RT_LEVELS[this.level];
         if (!L || !rt.depthTexture) { this._fresh = true; return super.run(renderer, rt, camera); }
         const w = rt.width, h = rt.height, u = this.u, S = this.sky, sun = this.sunLight;
-        this._targets(w, h, L.scale);
+        this._targets(w, h, Math.min(L.scale, Math.sqrt(L.most * 1e6 / (w * h))));
         const eye = _eye.setFromMatrixPosition(camera.matrixWorld);
         this.rays.update(eye);
         this._lamps(eye);
+        const F = this.field;
+        if (F) u.uLampEye.value.set(eye.x - F.x, eye.y - F.y, eye.z - F.z, F.lit ? 1 : 0);
         const t = this.t, P = this.pass, prev = renderer.getRenderTarget(), autoClear = renderer.autoClear;
         renderer.autoClear = false;
 

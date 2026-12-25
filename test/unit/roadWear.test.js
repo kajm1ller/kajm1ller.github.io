@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { ROAD_WEAR, roadHeight, roadWearTexture } from '../../js/game/roadWear.js';
 import { BEAMS, PUDDLE, WET } from '../../js/game/wetGround.js';
 import { Headlights } from '../../js/game/headlights.js';
-import * as THREE from 'three';
 
 test('the road is uneven, by millimetres, and the map repeats inside the puddles\' period', () => {
     let lo = 1, hi = -1;
@@ -23,11 +22,13 @@ test('worn, but on average as light as it was', () => {
 });
 
 test('the nearest cars\' lamps go to the wet road, none by day', () => {
-    const h = new Headlights(new THREE.Scene());
+    const h = new Headlights({ add() {} });
+    WET.uWet.value = 1;
     const cars = Array.from({ length: 20 }, (_, i) => ({ position: { x: 0, y: 0, z: -(100 - i * 5) }, yaw: 0, length: 4 }));
-    h.update(1, null, cars, { x: 0, z: 0 });
+    h.update(1, 1, null, cars, { x: 0, z: 0 });
     assert.equal(WET.uBeams.value, BEAMS);
     assert.equal(WET.uBeamAt.value[0].z, -5 - 2);      // (the nearest first, at its nose)
-    h.update(0, null, cars, { x: 0, z: 0 });
+    h.update(1, 0, null, cars, { x: 0, z: 0 });
     assert.equal(WET.uBeams.value, 0);
+    WET.uWet.value = 0;
 });

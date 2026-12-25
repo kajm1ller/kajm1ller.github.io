@@ -819,7 +819,11 @@ class PedestrianRenderer {
         }
     }
 
-    render(peds, cx, cz, maxDist, extra = null, view = null) {
+    /** Places everyone as they are now. With `once` set: only when flush() is called, so once a frame however many steps it had. */
+    render(...a) { if (this.once) this._due = a; else this._place(...a); }
+    flush() { if (this._due) { const a = this._due; this._due = null; this._place(...a); } }
+
+    _place(peds, cx, cz, maxDist, extra = null, view = null) {
         const counts = this.counts;
         const tick = (this._tick = (this._tick || 0) + 1);
         for (const k in counts) counts[k] = 0;
@@ -850,8 +854,12 @@ class PedestrianRenderer {
                 const mesh = this.meshes[bnd.part];
                 const idx = counts[bnd.part];
                 if (idx >= mesh.userData.max) continue;
-                mesh.setMatrixAt(idx, bnd.joint.matrixWorld);
-                mesh.setColorAt(idx, bnd.color);
+                // (setMatrixAt and setColorAt written out: thousands of these a frame. Relative to the mesh: renderAnchor.js)
+                const e = bnd.joint.matrixWorld.elements, M = mesh.instanceMatrix.array, K = mesh.instanceColor.array, c = bnd.color, at = mesh.position, o = idx * 16;
+                M[o] = e[0]; M[o + 1] = e[1]; M[o + 2] = e[2]; M[o + 4] = e[4]; M[o + 5] = e[5]; M[o + 6] = e[6];
+                M[o + 8] = e[8]; M[o + 9] = e[9]; M[o + 10] = e[10];
+                M[o + 12] = e[12] - at.x; M[o + 13] = e[13] - at.y; M[o + 14] = e[14] - at.z; M[o + 15] = 1;
+                K[idx * 3] = c.r; K[idx * 3 + 1] = c.g; K[idx * 3 + 2] = c.b;
                 counts[bnd.part] = idx + 1;
             }
         }

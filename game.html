@@ -1219,6 +1219,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { PostFx } from './js/game/postFx.js';
         import { PhotoFx, PHOTO_CONFIG, installPhotoShaders } from './js/game/photoFx.js';
         import { installLightSkips, keepLights } from './js/game/steadyLights.js';
+        import { LampField, installLampField } from './js/game/lampField.js';
+        import { installTinyCull, TINY } from './js/game/tinyCull.js';
         import { installSoundFx, setSoundFx, soundFxState, captureMedia, muteWorld, tapeStop, tapeBypass, playClip, loadClip, playBlown, earRing, earMuffle, busTap, speakers, setVolumes, markMusic } from './js/game/soundFx.js';
         import { NetOwner, NetReplica, NetCops } from './js/game/netWorld.js';
         import { CarRiders, npcOccupants, seatWorld, seatLocal, seatRider } from './js/game/riders.js';
@@ -1304,6 +1306,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const photoreal = quality === 'photo';
         const lowSpecDevice = quality !== 'high' && !photoreal;
         installLightSkips();
+        installLampField();
         if (photoreal) installPhotoShaders();      // (before any shader is compiled)
         const lowSpecTier = lowestSpec ? 'lowest' : lowSpecDevice;
         bootLog(`Graphics: ${QUALITY_NAMES[quality]}${touchDevice ? ' (touch device)' : ''}`);
@@ -1675,7 +1678,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             false
         );
         scene.add(playerVehicle.getMesh());
-        const headlights = new Headlights(scene);
+        // every street lamp and headlight near you, for the shaders to look up (lampField.js); specks aren't drawn (tinyCull.js)
+        const lampField = new LampField(scene);
+        installTinyCull(scene);
+        window.__LAMPS__ = { field: lampField, tiny: TINY };   // debug
+        const headlights = new Headlights(lampField);
         spatialGrid.insertDynamic(playerVehicle.id, playerVehicle.position.x, playerVehicle.position.z, playerVehicle.radius, playerVehicle);
 
         // Autonomous AI traffic (GPU InstancedVehicleFleet) scattered over the streets around the player;
@@ -1771,18 +1778,18 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // Street lamps that switch on at dusk (OSM lamps already in the map plus new ones along every street)
         const streetLamps = await loadStreetLamps(scene, './js/game/data/streetLamps.json', {
-            lightCount: lowestSpec ? 1 : lowSpecDevice ? 4 : 10,
+            field: lampField,
             castShadow: !lowSpecDevice
         });
         bootLog(`Street lamps: ${streetLamps.counts.existing} from the map + ${streetLamps.counts.added} along the streets`, 'ok');
         // Power poles and their wires (js/game/powerLines.js); they and the lamps go over when you hit them hard enough
         const powerLines = await loadPowerLines(scene, './js/game/data/powerLines.json', { castShadow: !lowSpecDevice, audioCtx: () => _carAudioCtx });
         bootLog(`Power lines: ${powerLines.n} poles, ${powerLines.spanA.length} spans`, 'ok');
-        // Out in Ohio: one more lamp set (no real lights: no new lights, no recompiles), power lines and signals, refilled
+        // Out in Ohio: one more lamp set, power lines and signals, refilled
         // round the player from mapohio/props (ohioProps.js; started once the ground's here)
-        const ohioLamps = new StreetLamps(scene, {}, { lightCount: 0, castShadow: !lowSpecDevice });
+        const ohioLamps = new StreetLamps(scene, {}, { field: lampField, castShadow: !lowSpecDevice });
         const ohioPower = new PowerLines(scene, { poles: [], spans: [] }, { castShadow: !lowSpecDevice, audioCtx: () => _carAudioCtx });
-        for (const m of [ohioLamps.poles, ohioLamps.lenses, ohioLamps.posts, ohioLamps.lanterns, ohioLamps.glows, ohioLamps.pools, ...ohioPower.meshes]) anchorInstances(m);
+        for (const m of [ohioLamps.poles, ohioLamps.lenses, ohioLamps.posts, ohioLamps.lanterns, ohioLamps.glows, ...ohioPower.meshes]) anchorInstances(m);
         const ohioSignals = new OhioSignals(scene);
         const ohioSigns = new OhioSigns(scene);   // stop / yield / speed limit / street name signs (ohioSigns.js)
         let ohioProps = null;
@@ -3711,7 +3718,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const q = new URLSearchParams(location.search).get('post');
             let off = q === '0';
             try { if (q === null && localStorage.getItem('kajsim.post') === '0') off = true; } catch (e) { /* no storage */ }
-            if (photoreal) return new PhotoFx({ scene, renderer, sunLight, sky: skyDomeMat.uniforms });
+            if (photoreal) return Object.assign(new PhotoFx({ scene, renderer, sunLight, sky: skyDomeMat.uniforms }), { field: lampField });
             return off ? null : new PostFx();
         })();
         if (speedBlur) speedBlur.post = postFx;
@@ -22756,7 +22763,6 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 : { x: myPosition.x, z: myPosition.z, speed: 0 });
             trafficManager.update(dt, trafficRef);
             if (mapEditor) mapEditor.update(dt);
-            headlights.update(nightFactor(dayNight.getTime()), drivenVehicle, trafficManager.vehicles, myPosition);
             roadSigns.update();
             // Recycle cars left far behind onto streets around the player (out of view); walking into
             // another district loads it and clears out the one left behind
@@ -22990,6 +22996,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function renderFrame() {
             _vmOverlay.scene = viewmodelScene;
             _vmOverlay.camera = viewmodelCamera;
+            // (people and cars are placed once a frame: done in every step, a slow frame's catching up made the next one slower)
+            if (trafficManager.instancedFleet) { trafficManager.instancedFleet.once = true; trafficManager.instancedFleet.flush(); }
+            pedestrianSystem.renderer.once = true;
+            pedestrianSystem.renderer.flush();
             const nowMs = performance.now();
             const renderDt = Math.min(0.1, (nowMs - lastRenderTime) / 1000);
             lastRenderTime = nowMs;
@@ -23128,14 +23138,20 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 onFoot: playerController.getState() === 'ON_FOOT' && playerHealth > 0,
                 lowering: !!(switchFrom && switchFrom.vm === fishing.viewmodel)
             });
-            streetLamps.update(renderDt, camera.position, shadowLookDir, dayNight.darkness);
+            streetLamps.update(renderDt, camera.position, dayNight.darkness);
             powerLines.update(renderDt, camera.position);
             if (ohioProps) {
                 ohioProps.update(myPosition.x, myPosition.z);
-                ohioLamps.update(renderDt, camera.position, shadowLookDir, dayNight.darkness);
+                ohioLamps.update(renderDt, camera.position, dayNight.darkness);
                 ohioPower.update(renderDt, camera.position);
                 ohioSignals.update(performance.now() / 1000);
                 ohioSigns.update(camera.position);
+            }
+            {
+                const night = nightFactor(dayNight.getTime());
+                lampField.begin();
+                headlights.update(renderDt, night, playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null, trafficManager.vehicles, myPosition);
+                lampField.end(night > 0.05 || dayNight.darkness > 0.1);
             }
             updatePoleFlash(renderDt);
 

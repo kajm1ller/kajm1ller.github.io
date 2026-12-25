@@ -221,8 +221,15 @@ export class InstancedVehicleFleet {
         return this.batches.get(v.modelId) || this.batches.get(this.modelIds[0]);
     }
 
+    /** Places every car as it is now. With `once` set: only when flush() is called, so once a frame however many steps it had. */
     update(vehicles, dt = 1 / 60) {
         if (!this.meshes.tires) return;
+        if (this.once) { this._due = vehicles; return; }
+        this._place(vehicles, dt);
+    }
+    flush() { if (this._due) { const v = this._due; this._due = null; this._place(v); } }
+
+    _place(vehicles, dt = 1 / 60) {
         const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
         const count = Math.min(this.maxCapacity, vehicles.length);
         if (this.activeCount !== count) {
