@@ -20,10 +20,10 @@ test('A knockdown puts them on the ground, and they get back up', () => {
     assert.ok(ped);
     assert.equal(sys.knockDown(ped, 1, 0, 1.0), true);
     assert.equal(ped.state, 'downed');
-    run(sys, ctx, 0.5);
-    const rig = ped.mesh.userData.rig;
-    assert.ok(Math.abs(rig.body.rotation.x) + Math.abs(rig.body.rotation.z) > 1.2, 'lying flat');
-    run(sys, ctx, 3);
+    run(sys, ctx, 1.2);
+    const neck = ped.mesh.userData.rig.neck.getWorldPosition(new THREE.Vector3());
+    assert.ok(neck.y < 0.5, `lying flat (neck at ${neck.y.toFixed(2)})`);
+    run(sys, ctx, 4.5);
     assert.ok(ped.state === 'fighting' || ped.state === 'fleeing', `up again (${ped.state})`);
 });
 

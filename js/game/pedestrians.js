@@ -23,6 +23,7 @@
  */
 
 import * as THREE from 'three';
+import { BodyRagdoll } from './bodyRagdoll.js';
 import { arms, cycleLength, gait, glanceAt, head, lookAbout, newBody, settle, stand } from './npcBody.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WALK_EDGE, FURNITURE } from './cityNav.js';
@@ -128,6 +129,9 @@ export const PED_CONFIG = Object.freeze({
 });
 
 const TWO_PI = Math.PI * 2;
+const RAG_JOINTS = ['body', 'torso', 'neck', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'legL', 'legR', 'kneeL', 'kneeR', 'ankleL', 'ankleR'];
+const RAG_WAKE = 0.75;     // seconds from lying as they fell to moving again
+const _rq = new THREE.Quaternion(), _rv = new THREE.Vector3();
 const ALL_DOORS = Object.values(DOOR_KIND);
 
 function mulberry32(seed) {
@@ -1004,6 +1008,10 @@ export class PedestrianSystem {
         this.lowSpec = lowSpec;
         // The ground's height under a walker: kerbs and sidewalks (game.html sets it to sidewalks.heightAt)
         this.groundAt = (x, z) => 0;
+        // Going down limp (bodyRagdoll.js): the walls about someone, [{ x, z, nx, nz, half, top }], and the sound
+        // of them landing, { v, x, y, z, head, wall } (both set by game.html)
+        this.wallsNear = null;
+        this.onThud = null;
         // lowSpec 'lowest' is the super low graphics mode: a thin crowd, drawn only when close
         this.lowest = lowSpec === 'lowest';
         this.renderDistance = this.lowest ? 70 : PED_CONFIG.RENDER_DISTANCE;
@@ -1330,7 +1338,7 @@ export class PedestrianSystem {
         this._separate(ctx);
         for (let i = 0; i < peds.length; i++) {
             const ped = peds[i];
-            if (ped.ai && !ped.isDead && ped.state !== 'ragdoll' && ped.state !== 'carjacked' && !ped.isPoliceOfficer && ped.state !== 'bar') {
+            if (ped.ai && !ped.isDead && !ped.rag && ped.state !== 'ragdoll' && ped.state !== 'carjacked' && !ped.isPoliceOfficer && ped.state !== 'bar') {
                 this._animate(ped, dt);
                 if (ped.ai.armed && ped.state === 'fighting') this._poseArmed(ped);
             }
@@ -1511,6 +1519,7 @@ export class PedestrianSystem {
                 continue;
             }
             const n = ped.net;
+            if (ped.rag && !(n && n.local)) { this._stepRag(ped, dt); continue; }      // (going down: it plays out here, then follows the owner's)
             if (n && n.local) {
                 // We hold them: game.html places them; just the animation clock here
                 if (ped.state === 'downed') ai.downAge = (ai.downAge || 0) + dt;
@@ -3047,7 +3056,7 @@ export class PedestrianSystem {
             ai.flinchMove = hit.move === 'kick' ? 'shove' : hit.move || 'cross';
             ai.flinchPower = hit.power || 0;
             ai.flinchSide = hit.side || (Math.random() < 0.5 ? 1 : -1);
-            this._knockLean(ped, hit, ped.state === 'downed');
+            if (!ped.rag) this._knockLean(ped, hit, ped.state === 'downed');
             return { knockedOut: false };
         }
         ped.hp -= hit.damage;
@@ -3090,6 +3099,7 @@ export class PedestrianSystem {
         if (ped.hp <= 0) {
             if (ped.isPoliceOfficer) return { knockedOut: true }; // police.js handles officers
             const kill = { x: hit.x, y: hit.y !== undefined ? hit.y : p.y + 1.6, z: hit.z, dirX: hit.dirX, dirY: 0, dirZ: hit.dirZ };
+            if (!pinned) Object.assign(kill, { move: hit.move || 'cross', power: hit.power || 0, side: hit.side });     // (which way they go down: bodyRagdoll.js)
             if (grounded) this._dieOnGround(ped, kill);
             else {
                 if (ped.state === 'held') ai.held = null;
@@ -3104,11 +3114,16 @@ export class PedestrianSystem {
         if (grounded) {
             ai.downT = Math.max(ai.downT || 0, 1.2) + 0.5; // kept down by the beating
             ai.getUp = 0;
+            if (ped.state === 'downed' && ai.downPose !== 'wall') {
+                // Booted where they lie, or hit again on the way down: the body goes with it
+                if (ped.rag) ped.rag.hit(hit);
+                else if (hit.move === 'kick') this._startRag(ped, Object.assign({}, hit, { power: (hit.power || 0) * 0.6 }), false);
+            }
             return { knockedOut: false };
         }
         if (ped.state === 'held') return { knockedOut: false, pinned };
         if (hit.knock && Math.random() < hit.knock + (ped.hp < 40 ? 0.25 : 0)) {
-            this.knockDown(ped, hit.dirX, hit.dirZ);
+            this.knockDown(ped, hit.dirX, hit.dirZ, null, undefined, hit);
             return { knockedOut: false, knockedDown: true };
         }
         this._releaseActivity(ped);
@@ -3477,8 +3492,11 @@ export class PedestrianSystem {
     // --------------------------------------------------------------------------------------------
     // Brawls: knocked down, grabbed, dragged, pinned (the player's side is in game.html / brawl.js)
     // --------------------------------------------------------------------------------------------
-    /** Puts someone on the ground for a few seconds, falling along (dirX, dirZ) over fallDur seconds. */
-    knockDown(ped, dirX = 0, dirZ = 0, secs = null, fallDur = 0.45) {
+    /**
+     * Puts someone on the ground for a few seconds, along (dirX, dirZ): limp, thrown by the blow (`hit`: its move,
+     * power, side; bodyRagdoll.js). With a `fallDur` they go over flat on a set pose in that many seconds instead (a tackle).
+     */
+    knockDown(ped, dirX = 0, dirZ = 0, secs = null, fallDur = 0, hit = null) {
         if (!ped || ped.isDead || ped.isPoliceOfficer || (ped.net && !ped.net.local) || !ped.mesh || ped.state === 'ragdoll' || ped.state === 'dying') return false;
         if (!ped.ai) this._initAI(ped);
         const ai = ped.ai;
@@ -3492,7 +3510,7 @@ export class PedestrianSystem {
         ai.downPose = facing > 0.3 ? 'front' : (Math.random() < 0.25 ? 'side' : 'back');
         ai.downT = secs !== null ? secs : 3 + Math.random() * 3;
         ai.downAge = 0;
-        ai.fallDur = fallDur;
+        ai.fallDur = fallDur || 0.45;
         ai.getUp = 0;
         ai.fallDX = dirX;
         ai.fallDZ = dirZ;
@@ -3500,6 +3518,7 @@ export class PedestrianSystem {
         ped.state = 'downed';
         ai.lastState = 'downed';
         ai.pose = 'downed';
+        if (!fallDur && Math.hypot(dirX, dirZ) > 0.2) this._startRag(ped, Object.assign({}, hit, { dirX, dirZ }), false);
         return true;
     }
 
@@ -3507,6 +3526,7 @@ export class PedestrianSystem {
         const ai = ped.ai;
         const p = ped.mesh.position;
         ai.downAge += dt;
+        if (ped.rag) { this._stepRag(ped, dt); return; }
         if (ai.downAge < 0.4) {
             // The fall carries them a little way
             const k = (0.4 - ai.downAge) * 2.5;
@@ -3539,8 +3559,144 @@ export class PedestrianSystem {
         if (ai.downT <= 0) ai.getUp = 0.001;
     }
 
+    // ---- Limp (bodyRagdoll.js)
+    /** Lets them go limp from the pose they're in, thrown by `hit` { dirX, dirZ, move, power, side }. */
+    _startRag(ped, hit, dead) {
+        const rig = ped.mesh && ped.mesh.userData.rig;
+        if (!rig || !rig.ankleL) return false;
+        const ai = ped.ai, p = ped.mesh.position;
+        rig.body.scale.set(1, 1, 1);
+        if (ped.rag) { ped.rag.dead = dead; ped.rag.hit(Object.assign({ dead }, hit)); }
+        else {
+            const walls = this.wallsNear && Math.hypot(hit.dirX || 0, hit.dirZ || 0) > 0.1 ? this.wallsNear(p, hit.dirX, hit.dirZ) : [];
+            ped.rag = new BodyRagdoll(ped.mesh, Object.assign({}, hit, { dead, walls }));
+        }
+        ai.knock = null;
+        ai.shoveT = 0;
+        ai.flinch = 0;
+        ai.ragBlend = null;
+        ai.moveSpeed = 0;
+        if (!dead && !ped.net && this.net) this.net.emit('down', { id: ped.index, hit: pickHit(hit) });
+        if (dead) {
+            // The state everything else knows a loose body by (cars, telekinesis, the shovel)
+            ped.state = 'ragdoll';
+            ped.isDead = true;
+            ped.death = { done: true, spin: 0 };       // (its limbs are the ragdoll's, not the procedural death's)
+            ai.deadPosed = true;
+            ped.ragdollOrigin = { x: p.x, z: p.z };
+            ped.ragdollDisplacement = ped.ragdollTime = ped.ragdollSettle = 0;
+            ped.ragdollHeading = ai.yaw;
+            ped.ragdollFace = 1;
+            ped.ragdollCar = null;
+            ped.ragdollContact = false;
+            ped.ragdollQuat = new THREE.Quaternion();
+            ped.ragdollCom = new THREE.Vector3();
+            ped.ragdollVel = new THREE.Vector3();
+            ped.ragdollAngVel = new THREE.Vector3();
+            ped.rag.pose();
+            this._ragState(ped);
+        }
+        return true;
+    }
+
+    /** What the shared ragdoll fields say of a jointed one. */
+    _ragState(ped) {
+        const R = ped.rag, v = R.velocity();
+        ped.ragdollQuat.copy(ped.mesh.quaternion);
+        ped.ragdollCom.set(0, 1, 0).applyQuaternion(ped.ragdollQuat).add(ped.mesh.position);
+        ped.ragdollVel.set(v[0], v[1], v[2]);
+        R.gave = v;
+    }
+
+    _ragFloor(ped) {
+        return ped.floorY ? () => ped.floorY : this.groundAt;
+    }
+
+    /** A living person going down: when they've come to rest they lie there a moment, then stir (the lying poses). */
+    _stepRag(ped, dt) {
+        const R = ped.rag;
+        R.step(dt, this._ragFloor(ped));
+        if (R.thud && this.onThud) this.onThud(ped, R.thud);
+        R.pose();
+        if (R.settled) this._ragDone(ped);
+    }
+
+    /** From limp to lying: their place, heading and pose taken from the body, and the pose it's in kept to blend out of. */
+    _ragDone(ped, hold = 0.35 + Math.random() * 0.9) {
+        const R = ped.rag, ai = ped.ai, rig = ped.mesh.userData.rig, m = ped.mesh, p = m.position;
+        ped.rag = null;
+        const L = R.lie();
+        const hx = R.ox + R.p[0], hy = R.oy + R.p[1], hz = R.oz + R.p[2];
+        const S = { t: 0, hold, q: [], y: new THREE.Vector3() };
+        const world = m.quaternion.clone();
+        ai.yaw = L.yaw;
+        p.set(L.x, ped.floorY || this.groundAt(L.x, L.z), L.z);
+        m.rotation.set(0, L.yaw, 0);
+        _rq.copy(m.quaternion).invert();
+        for (const j of RAG_JOINTS) S.q.push(new THREE.Quaternion().setFromEuler(rig[j].rotation));     // (a joint's rotation is the one that's kept: joint())
+        S.q[0].copy(_rq).multiply(world);
+        S.y.set(hx - p.x, hy - p.y, hz - p.z).applyQuaternion(_rq);
+        S.y.x /= m.scale.x; S.y.y /= m.scale.y; S.y.z /= m.scale.z;
+        // (laid flat under a rig that's taller than it's wide, or the other way about: their own length, until they stir)
+        const hw = m.scale.y / m.scale.x;
+        S.s = L.pose === 'side' ? [1 / hw, hw, 1] : [1, hw, 1 / hw];
+        S.y.sub(_rv.set(0, 0.92 * hw, 0).applyQuaternion(S.q[0]));
+        ai.ragBlend = S;
+        ai.downPose = L.pose;
+        ai.downAge = Math.max(1, ai.downAge || 0);
+        ai.downT = Math.max(ai.downT || 0, hold + RAG_WAKE + 0.2);
+        ai.xf = 1;
+        this._blendRag(ped, rig, 0);
+    }
+
+    /** Lays the pose they landed in over the one they're moving to (the end of _animate). */
+    _blendRag(ped, rig, dt) {
+        const S = ped.ai.ragBlend;
+        S.t += dt;
+        const u = Math.min(1, Math.max(0, (S.t - S.hold) / RAG_WAKE)), k = u * u * (3 - 2 * u);
+        for (let i = 0; i < RAG_JOINTS.length; i++) {
+            const q = rig[RAG_JOINTS[i]].quaternion;
+            _rq.setFromEuler(rig[RAG_JOINTS[i]].rotation);
+            q.copy(S.q[i]).slerp(_rq, k);
+        }
+        rig.body.position.lerpVectors(S.y, _rv.copy(rig.body.position), k);
+        rig.body.scale.set(S.s[0] + (1 - S.s[0]) * k, S.s[1] + (1 - S.s[1]) * k, S.s[2] + (1 - S.s[2]) * k);
+        if (u >= 1) ped.ai.ragBlend = null;
+    }
+
+    /**
+     * A dead one, stepped by game.html's stepPedRagdoll: false when it isn't a jointed body (or no longer is).
+     * Anything that changed ragdollVel since the last step (a car's tyre, the shovel) pushes the whole body.
+     */
+    stepDeadRag(ped, dt, onRest) {
+        const R = ped.rag;
+        if (!R) return false;
+        if (!R.dead || ped.tkHold || !ped.ragdollVel || !R.gave) { ped.rag = null; return false; }
+        const v = ped.ragdollVel, g = R.gave;
+        const dx = v.x - g[0], dy = v.y - g[1], dz = v.z - g[2];
+        if (dx * dx + dy * dy + dz * dz > 1e-6) R.push(dx, dy, dz);
+        ped.ragdollTime += dt;
+        R.step(dt, this._ragFloor(ped));
+        if (R.thud && this.onThud) this.onThud(ped, R.thud);
+        R.pose();
+        this._ragState(ped);
+        const o = ped.ragdollOrigin;
+        if (o) ped.ragdollDisplacement = Math.hypot(ped.ragdollCom.x - o.x, ped.ragdollCom.z - o.z);
+        if (R.settled) {
+            ped.rag = null;
+            ped.ragdollVel.set(0, 0, 0);
+            ped.state = 'dead';
+            const L = R.lie();
+            ped.ragdollHeading = L.yaw;
+            ped.ragdollFace = L.pose === 'back' ? -1 : 1;
+            if (onRest) onRest(ped);
+        }
+        return true;
+    }
+
     /** The player takes hold of someone (standing or lying). */
     grab(ped) {
+        if (ped && ped.rag && !ped.rag.dead) this._ragDone(ped, 0);
         if (!ped || ped.isDead || ped.isPoliceOfficer || !ped.mesh || ped.state === 'ragdoll' || ped.state === 'dying' ||
             ped.state === 'carjacked' || ped.state === 'sitting') return false;
         if (ped.net) ped.net.local = true;   // someone else's: we move them while we hold them (game.html tells the owner)
@@ -4278,6 +4434,11 @@ export class PedestrianSystem {
         if (this.onDeath) this.onDeath(ped, hit);
         ped.ai.deadPosed = false;
         ped.ai.moveSpeed = 0;
+        // Fists and feet: limp at the blow, thrown by it. Killed lying down: limp where they lie
+        if (!hit.explosive && (hit.move || ped.state === 'downed' || ped.rag) && this._startRag(ped, hit.move ? hit : Object.assign({}, hit, { move: 'stomp' }), true)) return;
+        ped.rag = null;
+        ped.ai.ragBlend = null;
+        if (ped.mesh.userData.rig) ped.mesh.userData.rig.body.scale.set(1, 1, 1);
         const D = this._makeDeath(ped, hit, hit.explosive ? 'blast' : 'shot');
         ped.death = D;
 
@@ -4784,6 +4945,10 @@ export class PedestrianSystem {
             const n = XF_JOINTS.length * 3;
             rig.body.position.y = snap[n] + (rig.body.position.y - snap[n]) * k;
             rig.body.position.z = snap[n + 1] + (rig.body.position.z - snap[n + 1]) * k;
+        }
+        if (ai.ragBlend) {
+            if (ai.flinch > 0 || pose === 'held') ai.ragBlend.hold = Math.min(ai.ragBlend.hold, ai.ragBlend.t);     // (stamped on, or hauled off: awake)
+            this._blendRag(ped, rig, dt);
         }
         // Keep the body facing its heading (ragdoll/kill code may have touched the root)
         ped.mesh.rotation.set(0, ai.yaw, 0);

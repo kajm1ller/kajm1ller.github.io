@@ -83,7 +83,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Mermaid World**: mermaid/ (LSD trip); tools/mermaidPreview.html, mermaidGallery.html; test mermaid.
 - **Aircraft** (and **Armed aircraft**): aircraft.js, plane.js, rotorcraft.js, airWeapons.js; `__AIR__`, `__AIRWEAPONS__`; tools/aircraftPreview.html; test airWeapons.
 - **Real buildings**: realBuildings.js, signLogos.js, data/buildings.json, data/buildingLooks.json (+ tools/add*Looks.mjs); `__RB__`; test realBuildings. **Hand-built buildings**: buildingModels.js.
-- **Fist fights**: brawl.js (+ pedestrians.js downed / held); `__BRAWL__`; tests brawl, brawlPeds.
+- **Fist fights**: brawl.js (+ pedestrians.js downed / held); going down limp: bodyRagdoll.js; `__BRAWL__`; tests brawl, brawlPeds, bodyRagdoll.
 - **Kicking** (K / middle mouse: people, doors, cars, things): kick.js, game.html FIST FIGHTS `throwKick`, doors.js / interiors.js `kick`; `__KICK__`; test kick.
 - **Carjacks, gore, crashes**: game.html, seatbelt.js; `__CARJACK__`, `__GORE__`, `__EJECT__`.
 - **Psychic powers**: psychic.js; `__PSY__`; test psychic.
