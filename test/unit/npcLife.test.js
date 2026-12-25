@@ -242,7 +242,7 @@ test('gestures finish, and leave the arms as they were', () => {
         assert.ok(p.ai.emote, type);
         step(0.4);
         assert.equal(p.ai.emote, null, type);
-        assert.ok(Math.abs(p.mesh.userData.rig.shoulderR.rotation.x) < 0.2, type);
+        assert.ok(Math.abs(p.mesh.userData.rig.shoulderR.rotation.x) < 0.9, type);      // (hanging, or on a hip, or folded)
     }
 });
 

@@ -6,6 +6,11 @@
  * resets the joints it touches first, so call exactly one per rig per frame.
  */
 
+import { arms, cycleLength, gait, glanceAt, newBody, settle, stand } from './npcBody.js';
+
+/** How far round the walk (radians) a metre takes them at this speed, so their feet don't slide. */
+export const strideRate = (speed) => Math.PI * 2 / cycleLength(speed);
+
 const JOINTS = ['torso', 'neck', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'legL', 'legR', 'kneeL', 'kneeR'];
 
 export function resetRig(rig) {
@@ -16,25 +21,15 @@ export function resetRig(rig) {
     rig.shoulderR.rotation.z = -0.06;
     rig.elbowL.rotation.x = -0.12;
     rig.elbowR.rotation.x = -0.12;
+    if (rig.ankleL) { rig.ankleL.rotation.set(0, 0, 0); rig.ankleR.rotation.set(0, 0, 0); }
 }
 
 /** Arms and legs of someone on foot: `speed` m/s picks walking or running, `phase` is advanced by the caller. */
 export function poseWalk(rig, phase, speed) {
     resetRig(rig);
     if (speed < 0.15) return;
-    const run = speed > 3.6;
-    const s = Math.sin(phase), c = Math.cos(phase);
-    const amp = run ? 0.85 : 0.5 * Math.min(1.2, speed / 1.3);
-    rig.legL.rotation.x = -s * amp;
-    rig.legR.rotation.x = s * amp;
-    rig.kneeL.rotation.x = Math.max(0, c) * amp * 1.3 + 0.05;
-    rig.kneeR.rotation.x = Math.max(0, -c) * amp * 1.3 + 0.05;
-    rig.shoulderL.rotation.x = s * amp * 0.75;
-    rig.shoulderR.rotation.x = -s * amp * 0.75;
-    rig.elbowL.rotation.x = rig.elbowR.rotation.x = run ? -1.35 : -0.25;
-    rig.body.position.y = Math.abs(c) * (run ? 0.06 : 0.03);
-    rig.torso.rotation.x = run ? 0.18 : 0.04;
-    rig.torso.rotation.y = s * (run ? 0.12 : 0.06);
+    const h = gait(rig, phase, speed);
+    rig.neck.rotation.set(h.pitch, h.yaw, h.roll);
 }
 
 /** Standing with a gun out in front (both hands) looking along `pitch`. */
@@ -52,8 +47,12 @@ export function poseAim(rig, pitch = 0) {
 
 export function poseIdle(rig, t) {
     resetRig(rig);
-    rig.torso.rotation.x = Math.sin(t * 1.6) * 0.012;
-    rig.shoulderL.rotation.x = Math.sin(t * 1.6) * 0.03;
+    const B = rig.idle || (rig.idle = newBody()), dt = Math.max(0, Math.min(0.1, t - (rig.idleAt === undefined ? t : rig.idleAt)));
+    rig.idleAt = t;
+    const h = stand(rig, B, t, dt);
+    arms(rig, B, t, dt, false);
+    settle(rig, B, dt, 9);
+    rig.neck.rotation.set(h.pitch, h.yaw + glanceAt(t, B.seed) * 0.7, h.roll);
 }
 
 /** Lighting up / taking a hit: one hand to the face. */

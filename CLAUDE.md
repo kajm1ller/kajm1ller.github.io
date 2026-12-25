@@ -107,6 +107,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Road markings**, **Kerbs and sidewalks**, **License plates**: roadMarkings.js (+ OhioRoadMarkings, tools/roadMarkingsCore.mjs, tools/ohio/buildOhioRoadMarkings.mjs; `__OHIOMARKS__`), ohioChunks.js, sidewalks.js (+ OhioSidewalks, tools/sidewalkLines.mjs, tools/ohio/buildOhioSidewalks.mjs; `__OHIOSIDEWALKS__`), licensePlates.js; `__ROADMARKS__`, `__SIDEWALKS__`, `__SIGNS__`.
 - **Street furniture (Ohio)**: ohioStreetFurniture.js (on mapohio/sidewalks); `__STREETFURN__`; test ohioStreetFurniture.
 - **Roundabouts**: roundabouts.js, tools/ohio/buildRoundabouts.mjs, mapohio/roundabouts.json; `__ROUNDABOUTS__`; test roundabouts. Curved ramps / roundabouts in BG: tools/smoothRoads.mjs (in **Road widths (US)**); test smoothRoads.
+- **How people move**: npcBody.js (gait, stances, gestures, springs), pedestrians.js `_moveTo` / `_steer`; tests npcBody, npcWalk.
 - **Poles you can hit**: poles.js, knockSigns.js, powerLines.js, streetLamps; `__POWER__`; test poles.
 - **Shot drivers**, **Shot-up cars** (and what a bullet breaks), **Car crashes**, **Punching cars**: carCrash.js, carHits.js, carSim.js (`shot` / `leak` / `puncture` / `settle`), game.html `shootCarPart`; `__CRASH__`, `__CARFIRE__`, `__CARHITS__`; test carHits.
 - **Blood pools**: game.html `createBloodPool`.

@@ -17,7 +17,7 @@ export function installStillMatrices(proto = THREE.Object3D.prototype) {
         const up = this.parent;
         if (this.matrixAutoUpdate) {
             let same = false;
-            if (up !== null && (up.matrixAutoUpdate || up.isScene)) {
+            if (up !== null && !this.ownMatrix && (up.matrixAutoUpdate || up.isScene)) {
                 const p = this.position, q = this.quaternion, s = this.scale;
                 let w = this._still;
                 if (w === undefined) w = this._still = { x: NaN, y: 0, z: 0, a: 0, b: 0, c: 0, d: 0, u: 0, v: 0, w: 0, up: null };

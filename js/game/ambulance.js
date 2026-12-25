@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { PoliceSirenAudio, textDecal } from './police.js';
 import { RoadRouter } from './snag.js';
-import { resetRig, poseWalk } from './avatarPose.js';
+import { resetRig, poseWalk, strideRate } from './avatarPose.js';
 
 export const AMB_CFG = {
     COVER: 220,         // m round a call: every body in it is this crew's, and nobody calls another
@@ -346,7 +346,7 @@ export class Ambulances {
         p.z += dz / d * s;
         p.y = this.o.groundAt(p.x, p.z);
         this._face(ped, Math.atan2(dx, dz));
-        m.ph = (m.ph || 0) + dt * 6.5 * (speed / AMB_CFG.WALK);
+        m.ph = (m.ph || 0) + dt * speed * strideRate(AMB_CFG.WALK);
         m.moving = true;
         return false;
     }

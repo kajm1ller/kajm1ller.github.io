@@ -37,7 +37,7 @@ test('A hook knocks them along the fist\'s path, tipping their body that way', (
     sys.punchPed(ped, { dirX: 0, dirZ: 1, damage: 5, knock: 0, move: 'hook', power: 1, side: 1, x: 0, y: 1.6, z: 0 });
     run(sys, ctx, 0.12);
     const rig = ped.mesh.userData.rig;
-    assert.ok(Math.abs(rig.torso.rotation.z) + Math.abs(rig.torso.rotation.x) > 0.2, 'upper body thrown with it');
+    assert.ok(Math.abs(rig.torso.rotation.z + rig.body.rotation.z) + Math.abs(rig.torso.rotation.x + rig.body.rotation.x) > 0.2, 'thrown with it');
     run(sys, ctx, 0.5);
     assert.ok(ped.mesh.position.z - z0 > 0.8, `knocked along it (${(ped.mesh.position.z - z0).toFixed(2)} m)`);
     assert.ok(Math.abs(ped.mesh.position.x - x0) < 0.4, 'not towards or away from you much');

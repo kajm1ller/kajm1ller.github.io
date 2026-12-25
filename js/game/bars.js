@@ -25,7 +25,8 @@
  */
 
 import * as THREE from 'three';
-import { resetRig, poseSeated, poseWalk } from './avatarPose.js';
+import { resetRig, poseSeated, poseWalk, strideRate } from './avatarPose.js';
+import { arms, glanceAt, newBody, settleAll, stand } from './npcBody.js';
 import { DOOR_KIND } from './districts.js';
 import {
     Kit, mat, rng, hashStr, brickTex, woodTex, checkerTex, concreteTex, tinTex, panelTex, paintTex, dropTex, bottlesTex,
@@ -2927,7 +2928,18 @@ export class Bars {
 
     /** From pedestrians.js, for each bar person in state 'bar'. */
     updatePed(ped, dt) {
+        const p = ped.barPerson, rig = ped.mesh.userData.rig;
+        this._updatePed(ped, dt);
+        if (!p || !rig || ped.barPerson !== p || p.phase === 'away') return;
+        // (whatever they're doing runs into what they do next)
+        const walking = p.phase === 'walk' || p.phase === 'leave' || p.phase === 'flee', kind = p.spot && p.spot.kind;
+        settleAll(rig, this._body(p), dt, walking || BAND.has(kind) ? 24 : kind === 'dance' ? 20 : 10);
+    }
+    _body(p) { const ai = p.ped.ai; return ai.B || (ai.B = newBody(ai.seed)); }
+
+    _updatePed(ped, dt) {
         const p = ped.barPerson;
+        if (p) p.dt = dt;
         if (!p) { ped.barCtl = null; ped.state = 'walking'; return; }
         p.phaseT += dt;
         const rig = ped.mesh.userData.rig;
@@ -3408,7 +3420,7 @@ export class Bars {
         ped.floorY = fy;
         ped.position.y = fy;
         this._face(p, Math.atan2(dx, dz));
-        poseWalk(rig, (p.phaseT * (run ? 11 : 6.5)) % (Math.PI * 2), run ? 4 : speed);
+        poseWalk(rig, (p.stride = (p.stride || 0) + step * strideRate(speed)), speed);
     }
 
     _arrive(p) {
@@ -3497,10 +3509,11 @@ export class Bars {
 
     _doPose(p, r, t) {
         const s = p.spot;
-        const k = p.ped.mesh.scale.y || 1;
+        const k = p.ped.mesh.scale.y || 1, B = this._body(p), dt = p.dt || 0;
+        const about = (every = 2.6) => glanceAt(t, B.seed, every);
         switch (s.kind) {
-            case 'sit': poseSeated(r, s.seatH || 0.48, k, 'table', t, Math.sin(t * 0.3) * 0.4); this._sip(r, t); this._chat(r, t); break;
-            case 'stool': poseSeated(r, s.seatH || 0.8, k, 'table', t, Math.sin(t * 0.25) * 0.5); this._sip(r, t); break;
+            case 'sit': poseSeated(r, s.seatH || 0.48, k, 'table', t); this._chat(p, r, B, t, dt, true); this._sip(r, t); r.neck.rotation.y = about() * 0.8; r.neck.rotation.x *= 0.4; break;
+            case 'stool': poseSeated(r, s.seatH || 0.8, k, 'table', t); this._sip(r, t); r.neck.rotation.y = about(3.1); r.neck.rotation.x *= about(5) > 0 ? 0.3 : 1; break;
             case 'drums':
                 poseSeated(r, s.seatH || 0.55, k, 'drive', t);
                 r.shoulderL.rotation.x = -1.0 + Math.max(0, Math.sin(t * 13)) * 0.45;
@@ -3509,12 +3522,32 @@ export class Bars {
                 break;
             case 'dance': {
                 resetRig(r);
-                const b = Math.abs(Math.sin(t * 6.5));
-                r.body.position.y = b * 0.06;
-                r.kneeL.rotation.x = r.kneeR.rotation.x = 0.1 + b * 0.3;
-                r.legL.rotation.x = r.legR.rotation.x = -b * 0.15;
-                r.torso.rotation.y = Math.sin(t * 3.25) * 0.35;
-                const up = Math.sin(t * 0.9) > 0.3;
+                // all to the one beat, each in their own way, and a new move every few bars
+                const at = (t - p.phaseT) * 6.5, b = Math.abs(Math.sin(at)), way = Math.floor(B.seed * 7 + t / 7.5) % 4, half = Math.sin(at / 2);
+                r.body.position.y = -b * (0.05 + 0.03 * (B.seed % 1));
+                r.kneeL.rotation.x = 0.1 + b * 0.45 + Math.max(0, half) * 0.35;
+                r.kneeR.rotation.x = 0.1 + b * 0.45 + Math.max(0, -half) * 0.35;
+                r.legL.rotation.x = -r.kneeL.rotation.x * 0.5; r.legR.rotation.x = -r.kneeR.rotation.x * 0.5;
+                r.body.rotation.z = half * 0.07;
+                r.legL.rotation.z = r.legR.rotation.z = -half * 0.07;
+                r.torso.rotation.set(0.05 + b * 0.06, half * (way === 2 ? 0.45 : 0.22), -half * 0.1);
+                r.neck.rotation.set(b * 0.16, about(3) * 0.7, half * 0.08);
+                if (way === 0) {         // elbows in, rolling the shoulders
+                    r.shoulderL.rotation.set(-0.35 - b * 0.25 + half * 0.2, 0, 0.12); r.shoulderR.rotation.set(-0.35 - b * 0.25 - half * 0.2, 0, -0.12);
+                    r.elbowL.rotation.x = r.elbowR.rotation.x = -1.5 - b * 0.2;
+                    break;
+                }
+                if (way === 1) {         // one hand up
+                    r.shoulderL.rotation.set(-0.3 + half * 0.25, 0, 0.1); r.elbowL.rotation.x = -1.2;
+                    r.shoulderR.rotation.set(-2.75 + b * 0.3, 0, -0.15); r.elbowR.rotation.x = -0.5 - b * 0.3;
+                    break;
+                }
+                if (way === 2) {         // arms swinging across
+                    r.shoulderL.rotation.set(-0.7, 0, -0.35 + half * 0.6); r.shoulderR.rotation.set(-0.7, 0, 0.35 + half * 0.6);
+                    r.elbowL.rotation.x = r.elbowR.rotation.x = -1.1;
+                    break;
+                }
+                const up = true;
                 r.shoulderL.rotation.set(up ? -2.6 + Math.sin(t * 6.5) * 0.3 : -0.6 + b * 0.4, 0, -0.2);
                 r.shoulderR.rotation.set(up ? -2.5 - Math.sin(t * 6.5) * 0.3 : -0.7 + b * 0.4, 0, 0.2);
                 r.elbowL.rotation.x = r.elbowR.rotation.x = -0.6;
@@ -3529,7 +3562,7 @@ export class Bars {
                 r.elbowL.rotation.x = -1.0;
                 r.shoulderR.rotation.x = Math.sin(t * 0.6) > 0.7 ? -2.4 : -0.9;
                 r.elbowR.rotation.x = -0.8;
-                r.neck.rotation.y = Math.sin(t * 0.4) * 0.5;
+                r.neck.rotation.y = about() * 0.8;
                 break;
             case 'bartender': {
                 resetRig(r);
@@ -3538,7 +3571,7 @@ export class Bars {
                 r.shoulderL.rotation.x = -0.7;
                 r.elbowL.rotation.x = r.elbowR.rotation.x = -0.6;
                 r.torso.rotation.x = 0.12;
-                r.neck.rotation.y = Math.sin(t * 0.4) * 0.5;
+                r.neck.rotation.set(about(4) > 0.2 ? 0 : 0.3, about() * 0.8, 0);
                 break;
             }
             case 'bouncer':
@@ -3546,7 +3579,7 @@ export class Bars {
                 r.shoulderL.rotation.set(-1.1, 0, 0.6);
                 r.shoulderR.rotation.set(-1.1, 0, -0.6);
                 r.elbowL.rotation.x = r.elbowR.rotation.x = -1.7;
-                r.neck.rotation.y = Math.sin(t * 0.25) * 0.7;
+                r.neck.rotation.y = about(3.4);
                 break;
             case 'cook':
                 resetRig(r);
@@ -3610,15 +3643,18 @@ export class Bars {
                 resetRig(r);
                 r.shoulderR.rotation.set(-0.3, 0, 0.35);
                 r.elbowR.rotation.x = -0.3;
-                r.neck.rotation.y = Math.sin(t * 0.5) * 0.4;
+                r.neck.rotation.y = about() * 0.7;
                 break;
             default:      // standing about with a drink, talking
+            {
                 resetRig(r);
-                r.shoulderL.rotation.z = 0.08;
-                r.neck.rotation.y = Math.sin(t * 0.35) * 0.5;
-                r.torso.rotation.y = Math.sin(t * 0.2) * 0.1;
+                const h = stand(r, B, t, dt, p.ped.ai.yaw);
+                this._chat(p, r, B, t, dt, false);
                 this._sip(r, t);
-                this._chat(r, t);
+                const eyes = about() * 0.8;
+                r.torso.rotation.y += eyes * 0.2;
+                r.neck.rotation.set(h.pitch, eyes + h.yaw, h.roll);
+            }
         }
     }
 
@@ -3629,12 +3665,13 @@ export class Bars {
         r.elbowR.rotation.x = -1.2 - sip * 0.6;
     }
 
-    /** Talking with your hands. */
-    _chat(r, t) {
-        const g = Math.max(0, Math.sin(t * 0.7 + 1.3));
-        r.shoulderL.rotation.x = Math.min(r.shoulderL.rotation.x, -0.3 - g * 0.6 + Math.sin(t * 5) * 0.12 * g);
-        r.elbowL.rotation.x = -0.6 - g * 0.5;
-        r.neck.rotation.x = Math.sin(t * 2.1) * 0.05 * g;
+    /** Talking in turns with whoever's next to them, hands going; listening in between (the right hand has the drink). */
+    _chat(p, r, B, t, dt, seated) {
+        const talking = glanceAt(t, B.seed + 4, 4.5) > 0.15, n = B.side;
+        B.side = -1;       // (the left hand does the talking)
+        arms(r, B, t, dt, talking, { listen: true, seated: true });
+        B.side = n < 0 ? -1 : 1;
+        if (!talking && !seated) { r.shoulderL.rotation.set(0.14, 0, 0.17); r.elbowL.rotation.x = -0.5; }
     }
 
     stats() {

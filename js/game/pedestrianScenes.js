@@ -24,6 +24,7 @@
  * whole cast costs a handful of extra draw calls.
  */
 
+import { glanceAt } from './npcBody.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR_KIND } from './districts.js';
@@ -1523,7 +1524,7 @@ export class SceneDirector {
                 const sp = s.speaker.mesh.position;
                 ai.look = clamp(angleDiff(ai.yaw, Math.atan2(sp.x - p.x, sp.z - p.z)), -1.1, 1.1);
             } else {
-                ai.look = Math.sin(this.sys._time * 0.8 + ai.seed) * 0.3;
+                ai.look = glanceAt(this.sys._time, ai.seed, 1.7) * 0.6;
             }
         } else if (s.type === 'troupe' && s.leadPed && s.leadPed !== ped) {
             // Watching whoever's on
@@ -1540,7 +1541,7 @@ export class SceneDirector {
             const b = s.ball.mesh.position;
             ai.look = clamp(angleDiff(ai.yaw, Math.atan2(b.x - p.x, b.z - p.z)), -1.2, 1.2);
         } else {
-            ai.look = act.pose === 'stand' || act.pose === 'talk' ? Math.sin(this.sys._time * 0.4 + ai.seed) * 0.6 : 0;
+            ai.look = act.pose === 'stand' || act.pose === 'talk' ? glanceAt(this.sys._time, ai.seed, 2.4) * 0.9 : 0;
         }
 
         // Smoke / sip / bite every few seconds

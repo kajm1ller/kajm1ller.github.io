@@ -17,7 +17,7 @@ import { createHondaCivic } from './vehicle.js';
 import { createPlaneMesh } from './plane.js';
 import { AIRCRAFT, buildAircraft } from './aircraft.js';
 import { lerpAngle } from './camera.js';
-import { poseWalk, poseAim, poseIdle, poseUse, poseSeated, poseStagger, poseHold, poseGrabbing, posePunch } from './avatarPose.js';
+import { poseWalk, poseAim, poseIdle, poseUse, poseSeated, poseStagger, poseHold, poseGrabbing, posePunch, strideRate } from './avatarPose.js';
 
 const _tmpV = new THREE.Vector3();
 
@@ -562,7 +562,7 @@ export class RemotePlayers {
             poseStagger(rig, e.walkClock, e.anim === 'sway' ? 0 : e.speed, this.time + hashId(e.id) % 10);
             if (prop) poseHold(rig, prop[2], prop[3]);
         } else if (e.speed > 0.15 || e.anim === 'walk' || e.anim === 'run') {
-            e.walkClock += e.speed * dt * 2.1;
+            e.walkClock += e.speed * dt * strideRate(Math.max(e.speed, e.anim === 'run' ? 4 : 0));
             poseWalk(rig, e.walkClock, Math.max(e.speed, e.anim === 'run' ? 4 : 0));
             const running = e.anim === 'run' || e.speed > 3.6;
             if (prop && (!running || prop[2] === 'gun')) poseHold(rig, prop[2], prop[3], running, e.walkClock);

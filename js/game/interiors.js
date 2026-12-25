@@ -15,7 +15,7 @@ import { FLAT_BUILDERS } from './imogenApartment.js';
 import { SwingDoor, DOOR } from './doors.js';
 import { Visits, VISIT } from './houseVisit.js';
 import { zoneLight } from './brookwoodHouse.js';
-import { resetRig, poseSeated, poseWalk, poseIdle, poseUse } from './avatarPose.js';
+import { resetRig, poseSeated, poseWalk, poseIdle, poseUse, strideRate } from './avatarPose.js';
 
 export const INTERIOR_CONFIG = Object.freeze({
     DOOR_REACH: 2.2,
@@ -1311,7 +1311,7 @@ export class Interiors {
         const yaw = Math.atan2(f.ux * du + f.vx * dv, f.uz * du + f.vz * dv);
         ped.ai.yaw = yaw;
         ped.mesh.rotation.set(0, yaw, 0);
-        if (rig) poseWalk(rig, (p.phaseT * (run ? 11 : 6.5)) % (Math.PI * 2), run ? 4 : speed);
+        if (rig) poseWalk(rig, (p.stride = (p.stride || 0) + speed * dt * strideRate(speed)), speed);
         // they open whatever door's in their way, and leave it
         const A = this.active;
         if (A) for (const D of A.doors) if (D.angle < 0.8 && !D.held && Math.abs(D.y - p.spot.y) < 0.5 && D.dist(u, v) < 0.9 && D !== A.door) { D.locked = false; D.swingTo(1.5, 0.6); }

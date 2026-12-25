@@ -23,6 +23,7 @@
  */
 
 import * as THREE from 'three';
+import { arms, cycleLength, gait, glanceAt, head, lookAbout, newBody, settle, stand } from './npcBody.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WALK_EDGE, FURNITURE } from './cityNav.js';
 import { DOOR_KIND, districtAt, districtProfile, pickTable, pickWeighted } from './districts.js';
@@ -448,7 +449,7 @@ function buildPartGeometries() {
         hand: box(0.085, 0.09, 0.06, 0, -0.295, 0.005),
         thigh: box(0.155, 0.47, 0.17, 0, -0.225, 0),
         shin: box(0.13, 0.4, 0.145, 0, -0.2, 0),
-        shoe: box(0.125, 0.075, 0.25, 0, -0.4225, 0.035),
+        shoe: box(0.125, 0.075, 0.25, 0, -0.0225, 0.035),
         skirt: taper(box(0.46, 0.42, 0.31, 0, -0.2, 0), -0.05, 1.0, 1.0),
         backpack: box(0.3, 0.36, 0.13, 0, 0.3, -0.18),
         // A beaten face, in stages (PedestrianSystem.bruiseFace): a bloody nose and mouth, swelling,
@@ -644,9 +645,20 @@ const PATIO_CHAIR_COLORS = [0x22302a, 0x1c1c1c, 0x8a8f94, 0x3b2a1e];
 // ================================================================================================
 // Rig: the transform hierarchy behind every pedestrian (no renderables of its own)
 // ================================================================================================
+/** A joint goes by its Euler angles alone: three.js keeps a quaternion in step on every change to one, thirty times a person a step. */
+function eulerMatrix() {
+    this.matrix.makeRotationFromEuler(this.rotation);
+    const e = this.matrix.elements, p = this.position, s = this.scale;
+    if (s.x !== 1 || s.y !== 1 || s.z !== 1) this.matrix.scale(s);
+    e[12] = p.x; e[13] = p.y; e[14] = p.z;
+    this.matrixWorldNeedsUpdate = true;
+}
 function joint(parent, x, y, z) {
     const o = new THREE.Object3D();
     o.position.set(x, y, z);
+    o.rotation._onChange(() => {});
+    o.updateMatrix = eulerMatrix;
+    o.ownMatrix = true;          // (stillMatrices.js)
     parent.add(o);
     return o;
 }
@@ -664,6 +676,7 @@ function buildRig(root, look) {
     const kneeL = joint(legL, 0, -0.46, 0);
     const legR = joint(body, -0.1, 0.92, 0);
     const kneeR = joint(legR, 0, -0.46, 0);
+    const ankleL = joint(kneeL, 0, -0.4, 0), ankleR = joint(kneeR, 0, -0.4, 0);
     root.scale.set(look.width, look.height, look.width);
 
     const c = (hex) => new THREE.Color(hex);
@@ -689,8 +702,8 @@ function buildRig(root, look) {
         ['thigh', legR, legColor],
         ['shin', kneeL, shinColor],
         ['shin', kneeR, shinColor],
-        ['shoe', kneeL, c(look.shoes)],
-        ['shoe', kneeR, c(look.shoes)]
+        ['shoe', ankleL, c(look.shoes)],
+        ['shoe', ankleR, c(look.shoes)]
     ];
     if (look.hairStyle === 'short' && !look.hat && !look.helmet) b.push(['hairShort', neck, c(look.hair)]);
     if (look.hairStyle === 'long' && !look.helmet) b.push(['hairLong', neck, c(look.hair)]);
@@ -754,7 +767,7 @@ function buildRig(root, look) {
     return {
         body, hips, torso, neck,
         shoulderL, elbowL, shoulderR, elbowR,
-        legL, kneeL, legR, kneeR,
+        legL, kneeL, legR, kneeR, ankleL, ankleR,
         handR, handL,
         pistol: pistolJoint,
         props: {},
@@ -842,8 +855,8 @@ class PedestrianRenderer {
             // (near people every frame; further off, or behind you, every few, each on their own beat so it never bunches up.
             // Your own body, ragdolls and anyone falling always)
             let every = 1;
-            if (i < peds.length && rig._drawn && d2 > 196 && ped.state !== 'ragdoll' && ped.state !== 'dying' && ped.state !== 'carjacked') {
-                every = d2 > 4900 ? 6 : d2 > 900 ? 3 : 2;
+            if (i < peds.length && rig._drawn && d2 > 900 && ped.state !== 'ragdoll' && ped.state !== 'dying' && ped.state !== 'carjacked') {
+                every = d2 > 10000 ? 4 : d2 > 3600 ? 3 : 2;
                 if (view && every < 4 && dx * view.x + dz * view.z > 0) every = 4;   // (dx points from them to you: they're behind)
             }
             if (every === 1 || ((tick + (ped.index | 0)) % every) === 0) {
@@ -851,13 +864,15 @@ class PedestrianRenderer {
                 rig._drawn = true;
             }
             const bindings = rig.bindings;
+            // (a blink: the eyes the colour of the skin for a tenth of a second)
+            const shut = d2 < 400 && ped.ai && (tick * 0.0167 + ped.ai.seed) % (2.4 + ped.ai.seed % 2.5) < 0.12;
             for (let j = 0; j < bindings.length; j++) {
                 const bnd = bindings[j];
                 const mesh = this.meshes[bnd.part];
                 const idx = counts[bnd.part];
                 if (idx >= mesh.userData.max) continue;
                 // (setMatrixAt and setColorAt written out: thousands of these a frame. Relative to the mesh: renderAnchor.js)
-                const e = bnd.joint.matrixWorld.elements, M = mesh.instanceMatrix.array, K = mesh.instanceColor.array, c = bnd.color, at = mesh.position, o = idx * 16;
+                const e = bnd.joint.matrixWorld.elements, M = mesh.instanceMatrix.array, K = mesh.instanceColor.array, c = shut && bnd.part === 'eyes' ? bindings[2].color : bnd.color, at = mesh.position, o = idx * 16;
                 M[o] = e[0]; M[o + 1] = e[1]; M[o + 2] = e[2]; M[o + 4] = e[4]; M[o + 5] = e[5]; M[o + 6] = e[6];
                 M[o + 8] = e[8]; M[o + 9] = e[9]; M[o + 10] = e[10];
                 M[o + 12] = e[12] - at.x; M[o + 13] = e[13] - at.y; M[o + 14] = e[14] - at.z; M[o + 15] = 1;
@@ -1292,6 +1307,7 @@ export class PedestrianSystem {
                 case 'following': this._updateFollowing(ped, dt); break;
                 default: this._updateWalking(ped, dt); break;
             }
+            this._coast(ped, dt);
             this._attend(ped, dt, ctx);
             // People lying on the ground or kneeling in cuffs don't leap out of the way of cars
             const grounded = ped.state === 'activity' && ai.act && ai.act.stay;
@@ -1691,30 +1707,110 @@ export class PedestrianSystem {
     // --------------------------------------------------------------------------------------------
     // Movement helpers
     // --------------------------------------------------------------------------------------------
+    /** Turns to face a way: gathering speed and easing off, `rate` rad/s at most. */
     _turnTowards(ped, targetYaw, dt, rate = PED_CONFIG.TURN_RATE) {
         const ai = ped.ai;
         const d = angleDiff(ai.yaw, targetYaw);
-        const step = rate * dt;
-        ai.yaw += Math.abs(d) <= step ? d : Math.sign(d) * step;
+        if (ai.turnAt === undefined || this._time - ai.turnAt > dt * 2.5) ai.w = 0;
+        ai.turnAt = this._time;
+        const want = Math.max(-rate, Math.min(rate, d * 6.5)), dw = rate * 7 * dt;
+        ai.w += Math.max(-dw, Math.min(dw, want - ai.w));
+        const by = ai.w * dt;
+        ai.yaw += Math.abs(by) > Math.abs(d) && by * d > 0 ? d : by;
         ped.mesh.rotation.set(0, ai.yaw, 0);
     }
 
-    /** Moves towards (tx, tz); returns true once within `arrive` metres. */
+    /**
+     * Moves towards (tx, tz); returns true once within `arrive` metres. A body has weight: they build up to their speed, slow
+     * for a sharp turn and to stop on a spot, go the way they face and come round to where they're going, and step round
+     * whoever's in the way (_steer).
+     */
     _moveTo(ped, tx, tz, speed, dt, arrive = 0.5) {
-        const p = ped.mesh.position;
+        const p = ped.mesh.position, ai = ped.ai;
         const dx = tx - p.x, dz = tz - p.z;
         const dist = Math.hypot(dx, dz);
-        if (dist <= arrive) {
-            ped.ai.moveSpeed = 0;
-            return true;
-        }
-        const step = Math.min(dist, speed * dt);
-        p.x += (dx / dist) * step;
-        p.z += (dz / dist) * step;
+        ai.movedAt = this._time;
+        if (dist <= arrive) return true;
+        const hurry = speed > 2.2, fleeing = ped.state === 'fleeing';
+        let way = Math.atan2(dx, dz);
+        if (dist > 1.2 && (ped.state === 'walking' || ped.state === 'crossing' || fleeing)) {
+            this._steer(ped, dt, way);
+            if (ai.aside) way += Math.atan2(-ai.aside, Math.min(dist, 1.9));
+        } else ai.aside = 0;
+        const off = angleDiff(ai.yaw, way), wide = Math.abs(off);
+        let v = speed * (ai.behind || 1) * Math.max(0.3, Math.min(1, 1 - (wide - 0.7) / 1.8));
+        if (arrive < 0.3) v = Math.min(v, Math.sqrt(4.6 * dist) + 0.15);
+        const now = ai.v || 0;
+        ai.v = now + Math.max(-7 * dt, Math.min((fleeing ? 11 : hurry ? 6 : 3) * dt, v - now));
+        // the way they face, mostly; straight at it for the last metre
+        const go = way - off * (wide < 1.3 ? Math.max(0, Math.min(0.75, (dist - 0.8) / 2)) : 0);
+        const step = Math.min(dist, ai.v * dt);
+        p.x += Math.sin(go) * step;
+        p.z += Math.cos(go) * step;
         p.y = ped.floorY || this.groundAt(p.x, p.z);
-        this._turnTowards(ped, Math.atan2(dx, dz), dt);
-        ped.ai.moveSpeed = speed;
-        return dist - step <= arrive;
+        this._turnTowards(ped, way, dt, hurry || fleeing ? PED_CONFIG.TURN_RATE : 4.2);
+        ai.moveSpeed = ai.v;
+        return Math.hypot(tx - p.x, tz - p.z) <= arrive;
+    }
+
+    /**
+     * Who's in the way, a few times a second: ai.aside is how far (m) to their right to pass, ai.behind (0..1) slows them
+     * behind someone slower. People walking together, and the one they're with, don't count.
+     */
+    _steer(ped, dt, way) {
+        const ai = ped.ai;
+        ai.aside = (ai.aside || 0) + ((ai.asideTo || 0) - (ai.aside || 0)) * Math.min(1, dt * 3.5);
+        if (Math.abs(ai.aside) < 0.01) ai.aside = 0;
+        if ((ai.steerT = (ai.steerT || 0) - dt) > 0) return;
+        ai.steerT = 0.16 + (ai.seed % 1) * 0.08;
+        const p = ped.mesh.position, fx = Math.sin(way), fz = Math.cos(way), v = ai.v || 0;      // (the way they're going, not how they're turned: that swings as they step aside)
+        let best = 0, to = 0, slow = 1, met = null;
+        const see = (x, z, vx, vz, who) => {
+            const rx = x - p.x, rz = z - p.z;
+            if (rx > 5 || rx < -5 || rz > 5 || rz < -5) return;
+            const along = rx * fx + rz * fz, right = -rx * fz + rz * fx;
+            if (along < 0.15 || along > 4.6 || right > 0.8 || right < -0.8) return;
+            const closing = v - (vx * fx + vz * fz);
+            if (closing < 0.12) { if (along < 1.1 && Math.abs(right) < 0.45) slow = Math.min(slow, 0.8); return; }
+            const soon = 1 / (along / closing + 0.35);
+            if (soon <= best) return;
+            best = soon;
+            // (head on, both go right, as people do here)
+            to = right > 0.12 ? -1 : 1;
+            met = who;
+        };
+        const peds = this.pedestrians;
+        for (let i = 0; i < peds.length; i++) {
+            const o = peds[i];
+            if (o === ped || !o.mesh || o.state === 'bar') continue;
+            const q = o.mesh.position;
+            if (q.x - p.x > 5 || q.x - p.x < -5 || q.z - p.z > 5 || q.z - p.z < -5) continue;
+            const a = o.ai;
+            if (a && (a.leader === ped || (ai.leader && (o === ai.leader || a.leader === ai.leader)))) continue;
+            const ov = a && a.v ? a.v : 0;
+            see(q.x, q.z, ov ? Math.sin(a.yaw) * ov : 0, ov ? Math.cos(a.yaw) * ov : 0, o);
+        }
+        const C = this._lastCtx;
+        if (C && C.playerOnFoot && C.playerPos) see(C.playerPos.x, C.playerPos.z, 0, 0, null);
+        ai.asideTo = to;
+        ai.behind = slow;
+        // a look at whoever they're passing, sometimes
+        if (met && met !== ai.met && !(ai.gazeT > 0) && !ai.phone && Math.random() < 0.3) { ai.gazeAt = met.mesh.position; ai.gazeT = 0.5 + Math.random() * 0.7; }
+        ai.met = met;
+    }
+
+    /** Nobody stops dead: a step this step took them nowhere, and they were moving. */
+    _coast(ped, dt) {
+        const ai = ped.ai;
+        if (!(ai.v > 0) || ai.movedAt === this._time) return;
+        const st = ped.state;
+        if (st !== 'idle' && st !== 'waiting_to_cross' && st !== 'talking' && st !== 'walking') { ai.v = 0; return; }
+        ai.v = Math.max(0, ai.v - 4.2 * dt);
+        const p = ped.mesh.position;
+        p.x += Math.sin(ai.yaw) * ai.v * dt;
+        p.z += Math.cos(ai.yaw) * ai.v * dt;
+        p.y = ped.floorY || this.groundAt(p.x, p.z);
+        ai.moveSpeed = ai.v;
     }
 
     _currentNode(ped, maxDist = 60) {
@@ -1902,7 +1998,7 @@ export class PedestrianSystem {
             this._turnTowards(ped, y, dt, 4);
         }
         // Chatting on the way
-        ai.look = lMoving ? (Math.sin(this._time * 0.5 + ai.seed * 7) > 0.4 ? (side > 0 ? -0.6 : 0.6) : 0) : 0;
+        ai.look = lMoving && glanceAt(this._time, ai.seed, 2.6) > 0.1 ? (side > 0 ? -0.6 : 0.6) : 0;
     }
 
     /** Spawns a walker of district walker `kind` at walk node `node`. Returns people spawned. */
@@ -2024,6 +2120,7 @@ export class PedestrianSystem {
         if (ped.state === 'crossing' && ai.crossA < 0) ped.state = 'walking';
         const crossing = ped.state === 'crossing';
         let speed = ai.walkSpeed * (crossing ? 1.1 : 1) * (1 - 0.3 * ai.drunk);
+        speed *= 1 + 0.07 * Math.sin(this._time * 0.45 + ai.seed * 5);
         if (crossing && ai.hurry) speed = Math.max(speed, 3.6);
         ai.overlay = null;
         ai.pose = (ai.jogger || (crossing && ai.hurry)) ? 'run' : 'walk';
@@ -2091,12 +2188,20 @@ export class PedestrianSystem {
             tz += (ex / el) * lane;
         }
 
+        // Round a corner, not up to it and then away
+        const after = ai.path[ai.pathIdx + 1];
+        const onward = !crossing && after !== undefined && nav.edgeKind(node, after) !== WALK_EDGE.CROSSING;
+        if (onward) {
+            const p = ped.mesh.position, near = 1 - Math.hypot(tx - p.x, tz - p.z) / 2.4;
+            if (near > 0) { tx += (nav.nodeX[after] - tx) * near * 0.35; tz += (nav.nodeZ[after] - tz) * near * 0.35; }
+        }
+
         if (crossing) {
             // Hurry if a car turns up while we're in the road
             ai.hurry = ai.hurry || this._crossingThreat(nav.nodeX[ai.crossA], nav.nodeZ[ai.crossA], nav.nodeX[ai.crossB], nav.nodeZ[ai.crossB], speed, 0.4) !== null;
         }
 
-        if (this._moveTo(ped, tx, tz, speed, dt, crossing ? 0.35 : 0.6)) {
+        if (this._moveTo(ped, tx, tz, speed, dt, crossing ? 0.35 : onward ? 1.1 : 0.6)) {
             if (crossing && node === ai.crossB) {
                 ped.state = 'walking';
                 ai.hurry = false;
@@ -2199,7 +2304,7 @@ export class PedestrianSystem {
                 this._turnTowards(ped, Math.atan2(w.mesh.position.x - ped.mesh.position.x, w.mesh.position.z - ped.mesh.position.z), dt, 5);
                 ai.look = 0;
             }
-        } else ai.look = Math.sin(this._time * 0.8 + ai.seed) * 0.7;
+        } else ai.look = 0;
         if (ai.timer <= 0) {
             ped.state = 'walking';
             ai.look = 0;
@@ -2427,7 +2532,7 @@ export class PedestrianSystem {
         } else {
             ai.safeTime += dt;
             // Look left, then right, before stepping off the curb
-            ai.look = Math.sin(ai.waitTime * 3.2) * 1.1;
+            ai.look = Math.sin(ai.waitTime * 3.2) > 0 ? 1.05 : -1.05;
             if (ai.safeTime >= PED_CONFIG.CROSS_SAFE_TIME + (ai.seed % 1) * 0.6) {
                 ped.state = 'crossing';
                 ai.look = 0;
@@ -2836,7 +2941,7 @@ export class PedestrianSystem {
                 const sp = g.speaker.mesh.position;
                 ai.look = Math.max(-1.1, Math.min(1.1, angleDiff(ai.yaw, Math.atan2(sp.x - p.x, sp.z - p.z))));
             } else {
-                ai.look = Math.sin(this._time * 0.9 + ai.seed) * 0.35;
+                ai.look = glanceAt(this._time, ai.seed, 1.7) * 0.6;
             }
         }
 
@@ -4225,12 +4330,16 @@ export class PedestrianSystem {
         const rig = ped.mesh.userData.rig;
         if (!rig) return;
         const ai = ped.ai;
-        // (a pose 30 m off can wait a frame or two; the same beat as the drawing's)
+        // (a pose 40 m off can wait a frame or two; the same beat as the drawing's)
         const C = this._lastCtx && this._lastCtx.center;
         if (C && !ped.isPoliceOfficer) {
             const ex = ped.mesh.position.x - C.x, ez = ped.mesh.position.z - C.z, e2 = ex * ex + ez * ez;
-            if (e2 > 900 && (((this._animBeat = (this._animBeat || 0) + 1) + (ped.index | 0) * 3) % (e2 > 4900 ? 6 : 3))) return;
+            ai.animDt = (ai.animDt || 0) + dt;
+            if (e2 > 1600 && ((Math.round(this._time * 60) + (ped.index | 0)) % (e2 > 8100 ? 4 : 2))) return;
+            dt = ai.animDt;          // (all of what's passed, or their legs fall behind their feet)
+            ai.animDt = 0;
         }
+        const B = ai.B || (ai.B = newBody(ai.seed));
         const t = this._time + ai.seed;
 
         // Changing what they're doing: blends from the pose they were in, rather than snapping
@@ -4271,8 +4380,10 @@ export class PedestrianSystem {
         rig.legR.rotation.set(0, 0, 0);
         rig.kneeL.rotation.set(0, 0, 0);
         rig.kneeR.rotation.set(0, 0, 0);
+        rig.ankleL.rotation.set(0, 0, 0);
+        rig.ankleR.rotation.set(0, 0, 0);
 
-        let headPitch = 0;
+        let headPitch = 0, level = null, quick = 0;
         const pose = ai.pose;
         // Scene poses (lying down, kneeling, dancing...) come from pedestrianScenes.js
         const brawl = pose === 'downed' || pose === 'held';
@@ -4282,33 +4393,18 @@ export class PedestrianSystem {
         if (custom !== null) {
             headPitch = custom;
         } else if ((pose === 'walk' || pose === 'run') && ai.moveSpeed > 0.05) {
-            const run = pose === 'run';
-            const stride = run ? 2.2 : 1.45;
-            ai.phase = (ai.phase || 0) + (ai.moveSpeed / stride) * Math.PI * dt * 2;
+            const v = ai.moveSpeed / (ped.mesh.scale.z || 1), G = ai.gait, run = v > 2.4;
+            ai.phase = (ai.phase || 0) + (v * dt / (cycleLength(v) * G.amp)) * TWO_PI;
             ped.walkPhase = ai.phase;
-            const s = Math.sin(ai.phase);
-            const c = Math.cos(ai.phase);
-            const G = ai.gait;
-            const amp = (run ? 0.85 : 0.5 * Math.min(1.2, ai.moveSpeed / 1.3)) * G.amp;
             const limp = ped.hp < 55 ? 1 - ped.hp / 110 : 0;
-            rig.legL.rotation.x = -s * amp;
-            rig.legR.rotation.x = s * amp * (1 - limp);
-            // Knees bend as each leg swings through
-            rig.kneeL.rotation.x = Math.max(0, c) * amp * 1.3 + 0.05;
-            rig.kneeR.rotation.x = Math.max(0, -c) * amp * 1.3 * (1 - limp * 0.7) + 0.05;
-            rig.shoulderL.rotation.x = s * amp * 0.75 * G.swing;
-            rig.shoulderR.rotation.x = -s * amp * 0.75 * G.swing;
-            const elbow = run ? -1.35 : -0.25 - 0.2 * Math.max(0, G.swing - 1);
-            rig.elbowL.rotation.x = elbow + c * 0.1 * G.swing;
-            rig.elbowR.rotation.x = elbow - c * 0.1 * G.swing;
-            rig.body.position.y = Math.abs(c) * (run ? 0.06 : 0.03) * G.bounce;
-            // Hips roll over the standing foot, the shoulders turn against them
-            rig.body.rotation.z = s * G.sway + (limp ? c * limp * 0.09 : 0);
-            rig.body.rotation.y = -s * (run ? 0.1 : 0.06);
-            rig.torso.rotation.x = (run ? 0.18 : 0.04) + G.hunch;
-            rig.torso.rotation.y = s * (run ? 0.24 : 0.13);
-            rig.torso.rotation.z = -s * G.sway * 0.6;
-            headPitch = c * 0.012 * G.bounce;
+            // (leaning into it as they speed up, back as they slow)
+            const push = dt > 0 ? Math.max(-3, Math.min(5, (v - (ai.wasV || 0)) / dt)) : 0;
+            ai.lean = (ai.lean || 0) + (push * 0.03 - (ai.lean || 0)) * Math.min(1, dt * 6);
+            ai.wasV = v;
+            if (ai.pocket === undefined) ai.pocket = Math.random() < 0.22 ? (Math.random() < 0.5 ? 'L' : 'R') : null;
+            level = gait(rig, ai.phase, v, { style: G, limp, lean: ai.lean, pocket: rig.props.L || rig.props.R || ai.drunk ? null : ai.pocket });
+            quick = run ? 26 : 19;
+            headPitch = level.pitch;
             // Lean into a turn
             const dy = angleDiff(ai.xfYaw === undefined ? ai.yaw : ai.xfYaw, ai.yaw);
             ai.xfYaw = ai.yaw;
@@ -4330,14 +4426,11 @@ export class PedestrianSystem {
                 rig.shoulderL.rotation.set(-0.35, 0, -0.25);
                 rig.elbowL.rotation.x = -1.9;
             }
-            if (ai.speaking && !run) {
-                rig.shoulderR.rotation.x = -0.5 + Math.sin(t * 3.3) * 0.2;
-                rig.elbowR.rotation.x = -1.1 + Math.sin(t * 4.7) * 0.25;
-            }
+            if (ai.speaking && !run && !rig.props.R) { arms(rig, B, t, dt, true, { seated: true }); quick = 12; }
             if (ai.phone && !run) {
                 rig.shoulderR.rotation.set(-0.55, 0, 0.1);
                 rig.elbowR.rotation.x = -1.35;
-                headPitch += 0.4;
+                headPitch += glanceAt(t, ai.seed, 1.9) > 0.45 ? 0 : 0.42;      // (up from it, now and then)
             }
         } else if (pose === 'fight') {
             // Boxing guard with a little bounce; one arm snaps out on a punch
@@ -4393,50 +4486,41 @@ export class PedestrianSystem {
                 rig.elbowR.rotation.set(-0.9 + Math.sin(t * 9) * 0.08, Math.sin(t * 5.3) * 0.15, 0);
                 headPitch = 0.55;
             } else if (ai.speaking) {
-                rig.shoulderR.rotation.x = -0.9 + Math.sin(t * 3.1) * 0.2;
-                rig.elbowR.rotation.x = -1.1 + Math.sin(t * 4.3) * 0.25;
-                headPitch = Math.sin(t * 2.2) * 0.06;
+                arms(rig, B, t, dt, true, { seated: true });
             } else if (ai.phone) {
                 rig.shoulderR.rotation.x = -0.6;
                 rig.elbowR.rotation.x = -1.4;
-                headPitch = 0.45;
+                headPitch = glanceAt(t, ai.seed, 2.3) > 0.5 ? 0 : 0.45;
             }
+            rig.torso.rotation.x += Math.sin(t * 1.5) * 0.012 + glanceAt(t, ai.seed + 3, 9) * 0.07;
+            rig.torso.rotation.z = glanceAt(t, ai.seed + 5, 11) * 0.05;
+            quick = 9;
         } else {
-            // Standing: breathing and weight shifts; gestures while talking
-            rig.body.rotation.z = Math.sin(t * 0.6) * 0.025;
-            rig.torso.rotation.z = -Math.sin(t * 0.6) * 0.02;
-            rig.shoulderL.rotation.x = Math.sin(t * 1.1) * 0.03;
-            rig.shoulderR.rotation.x = -Math.sin(t * 1.1) * 0.03;
-            // Weight going from foot to foot
-            const w = Math.sin(t * 0.33);
-            rig.body.position.y = -Math.abs(w) * 0.008;
-            rig.legL.rotation.x = 0.03 * w;
-            rig.kneeL.rotation.x = Math.max(0, w) * 0.09;
-            rig.legR.rotation.x = -0.03 * w;
-            rig.kneeR.rotation.x = Math.max(0, -w) * 0.09;
-            if ((pose === 'talk' || pose === 'stand') && ai.speaking) {
-                rig.shoulderR.rotation.x = -0.55 + Math.sin(t * 3.3) * 0.25;
-                rig.elbowR.rotation.x = -1.05 + Math.sin(t * 4.7) * 0.3;
-                rig.shoulderL.rotation.x = -0.25 + Math.sin(t * 2.1 + 1) * 0.15;
-                rig.elbowL.rotation.x = -0.7;
-                headPitch = Math.sin(t * 2.4) * 0.07;
-            } else if (pose === 'talk' && ai.crossArms) {
-                rig.shoulderL.rotation.set(-0.45, 0, -0.3);
-                rig.shoulderR.rotation.set(-0.45, 0, 0.3);
-                rig.elbowL.rotation.set(-1.55, 0, 0);
-                rig.elbowR.rotation.set(-1.55, 0, 0);
-            } else if (ai.phone && ped.state === 'idle') {
+            // Standing: weight on one leg, then the other; hands somewhere; gestures while talking (npcBody.js)
+            level = stand(rig, B, t, dt, ai.yaw);
+            headPitch = level.pitch;
+            const full = !!(rig.props.L || rig.props.R);
+            arms(rig, B, t, dt, ai.speaking && !(full && ai.bags), { folded: ai.crossArms && pose === 'talk', listen: pose === 'talk' || !!ai.talk, seated: full && !ai.speaking });
+            if (ai.phone && ped.state === 'idle') {
                 rig.shoulderR.rotation.set(-0.55, 0, 0.1);
                 rig.elbowR.rotation.x = -1.35;
-                headPitch = 0.4;
+                headPitch += glanceAt(t, ai.seed, 2.3) > 0.5 ? 0 : 0.4;
             }
-            if (pose === 'talk' && !ai.speaking) headPitch += Math.max(0, Math.sin(t * 1.3)) * 0.05;
+            quick = 10;
             // Nobody stands perfectly still for long
             if (!ai.emote && ped.state !== 'fleeing' && (ai.fidgetT -= dt) <= 0) {
-                ai.fidgetT = 7 + Math.random() * 16;
+                ai.fidgetT = 12 + Math.random() * 24;
                 this.emote(ped, FIDGETS[Math.floor(Math.random() * FIDGETS.length)], 1.4 + Math.random() * 1.8);
             }
         }
+        // Everything above follows through springs, so one thing runs into the next; and the chest turns some with the eyes
+        const about = quick && !ai.look && !ai.phone && !ai.speaking && ped.state !== 'fleeing' && !ai.react ? lookAbout(B, dt) : null;
+        const eyes = about ? about.glance : ai.look;
+        if (about) headPitch += about.glanceP;
+        if (quick) {
+            rig.torso.rotation.y += eyes * (pose === 'sit' ? 0.12 : 0.2);
+            settle(rig, B, dt, quick);
+        } else B.fresh = true;
         // Dog leashes, shopping bags, drinks, stoops, staggers, handcuffs...
         if (custom === null) headPitch += this.scenes.overlay(ped, rig, t);
 
@@ -4445,6 +4529,7 @@ export class PedestrianSystem {
         // Getting hit: the reaction depends on the blow. A slap whips the head round (further with weight behind
         // it), a shove throws them back from the chest; hooks whip it too (the way the fist went), uppercuts snap it
         // back, jabs just jolt it; the heavy ones buckle the knees and throw the arms out
+        const headFor = headPitch;
         let whip = ai.emoteYaw || 0;
         ai.emoteYaw = 0;
         if (ai.flinch > 0) {
@@ -4543,10 +4628,10 @@ export class PedestrianSystem {
         }
 
         // Head turns smoothly towards whatever the ped is looking at
-        const lookNow = rig.neck.rotation.y;
-        const lookBase = lookNow - (ai.lastWhip || 0);
-        rig.neck.rotation.set(headPitch, lookBase + (ai.look - lookBase) * Math.min(1, dt * 5) + whip, headRoll);
-        ai.lastWhip = whip;
+        // (the pitch of what they're doing eases in; a blow's doesn't)
+        const H = head(B, eyes * 0.85, headFor, headRoll ? 0 : (ai.speaking ? glanceAt(t, ai.seed + 9, 1.6) * 0.08 : 0), dt);
+        rig.neck.rotation.set(H[2] + headPitch - headFor, H[0] + (level ? level.yaw : 0) + whip, H[4] + headRoll + (level ? level.roll : 0));
+        if (ai.knock) ai.xf = 1;          // (a blow lands at once)
         if (ai.xf < 1) {
             ai.xf = Math.min(1, ai.xf + dt / XF_TIME);
             const k = ai.xf * ai.xf * (3 - 2 * ai.xf), snap = ai.xfSnap;
