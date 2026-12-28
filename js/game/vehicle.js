@@ -721,6 +721,8 @@ export class Vehicle {
                 if (item.userData && item.userData.knock) continue;   // a pole: poles.js collidePoles (it can go over)
                 // overhead: a room upstairs (the spawn house's bonus room over its garage), a soffit: the car passes under it
                 if (item.box.min && item.box.min.y > (this.position.y || 0) + (this.height || 1.5) + 0.15) continue;
+                // something you can drive up onto (testMap.js ramps): its box only stops what's below its top
+                if (item.userData && item.userData.standOn && (this.position.y || 0) + 0.15 > item.box.max.y) continue;
                 const minX = item.minX;
                 const maxX = item.maxX;
                 const minZ = item.minZ;

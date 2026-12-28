@@ -448,6 +448,7 @@
         #fps-counter { display: none; padding: 4px 10px; background: var(--ui-bg); color: var(--ui-fg); border-radius: var(--ui-radius); font: 13px var(--ui-font); font-variant-numeric: tabular-nums; }
         body.show-fps #fps-counter { display: block; }
         body.no-crosshair #crosshair, body.no-coords #coords,
+        body.at-computer .hud-stack:not(#hud-tc), body.at-computer #minimap, body.at-computer #minimap-street { display: none !important; }
         body.no-hud .hud-stack, body.no-hud #crosshair, body.no-hud #minimap, body.no-hud #minimap-street { display: none !important; }
         @media (max-width: 700px) {
             #dev-menu { width: 98vw; height: 94vh; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); }
@@ -1002,6 +1003,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 <dl class="set-keys"><dt>` or Esc</dt><dd>This menu</dd><dt>/</dt><dd>Console</dd><dt>T</dt><dd>Chat (multiplayer)</dd><dt>F12</dt><dd>Fly camera</dd></dl>
             </section>
             <section data-tab="world" data-name="World">
+                <div class="set-row"><span class="set-name">Map<small>Test is a flat plane marked in metres, with the computer lab. Reloads the game.</small></span><span class="set-ctl"><select id="set-map" aria-label="Map"><option value="">Ohio</option><option value="test">Test</option></select><button id="set-map-go" type="button">Load</button></span></div>
                 <div class="set-row"><span class="set-name">Weather<small>Picked by hand, it holds for 15 minutes.</small></span><span class="set-ctl"><select id="dev-weather" aria-label="Weather"><option value="auto">Auto (forecast)</option><option value="clear">Clear</option><option value="clouds">Clouds</option><option value="rain">Rain</option><option value="thunderstorm">Thunderstorm</option><option value="blizzard">Blizzard</option><option value="tornado">Tornado</option></select></span></div>
                 <label class="set-row"><span class="set-name">Weather strength</span><span class="set-ctl"><span class="set-val" id="dev-weather-k-val">100%</span><input type="range" id="dev-weather-k" min="0.1" max="1" step="0.05" value="1"></span></label>
                 <label class="set-row"><span class="set-name">Time of day</span><span class="set-ctl"><span class="set-val" id="dev-time-val"></span><input type="range" id="dev-time" min="0" max="23.75" step="0.25"></span></label>
@@ -1281,6 +1283,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { BandCrew, aimArm } from './js/game/bandCrew.js';
         import { GuitarRig, STRAT_ID, BASS, BASS_ID, FRETS as GTR_FRETS, HOLD_BEND as GTR_HOLD_BEND, PEDALS as GTR_PEDALS, AMP_PRESETS as GTR_AMP_PRESETS, CABS as GTR_CABS } from './js/game/guitar.js';
         import { AmpDesk } from './js/game/ampDesk.js';
+        import { TestMap, TEST_ORIGIN, blockMapFetches } from './js/game/testMap.js';
+        import { Computers } from './js/game/computers/computers.js';
         import { buildDrumKit, DrumRig, DRUM_PIECES, DRUM_BY_KEY, pickHand } from './js/game/drums.js';
         import { buildStrat, buildBass, buildStand, buildAmp, buildCable, buildPedalboard, GUITAR_NECK, BASS_NECK } from './js/game/guitarModels.js';
         import { GuitarUI, AmpUI } from './js/game/guitarUI.js';
@@ -1338,7 +1342,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, lowestSpec ? 0.4 : 0.25, 3000);   // (the sky dome and clouds are far out; the fog hides distance, not the far plane)
         
         // Player starting position at Kaj's house in /mapfinal
-        const playerStartPos = new THREE.Vector3(
+        // ?map=test: a flat grey plane marked in metres instead of Bowling Green and Ohio (testMap.js), none of whose data is fetched
+        const TEST_MAP = new URLSearchParams(location.search).get('map') === 'test';
+        if (TEST_MAP) blockMapFetches();
+        const testMap = TEST_MAP ? new TestMap({ lowSpec: lowestSpec, insert: (id, box) => spatialGrid.insertStatic(id, box, { worldBox: box, standOn: true }) }) : null;
+        if (testMap) { scene.add(testMap.root); window.__TESTMAP__ = testMap; }
+        let computers = null;    // the computer lab on it (COMPUTERS below)
+        const playerStartPos = testMap ? new THREE.Vector3(testMap.spawn.x, testMap.spawn.y, testMap.spawn.z) : new THREE.Vector3(
             ANOTHERMAPO_CONFIG.SPAWN.PLAYER_START.x,
             ANOTHERMAPO_CONFIG.SPAWN.PLAYER_START.y,
             ANOTHERMAPO_CONFIG.SPAWN.PLAYER_START.z
@@ -1585,7 +1595,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let mapEditor = null;
         // Toledo and the I-75 corridor (/mapohio), streamed in round the camera once Bowling Green has loaded
         // (mapStream.js; ?toledo=0 leaves it out)
-        const TOLEDO_ON = new URLSearchParams(location.search).get('toledo') !== '0';
+        const TOLEDO_ON = !TEST_MAP && new URLSearchParams(location.search).get('toledo') !== '0';
         let mapStream = null;
         // GPU-instanced grass on every lawn, park and field near the camera (built once the map has loaded)
         let grassSystem = null;
@@ -1654,7 +1664,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Super low (phones): the ground on a 32 / 128 m grid instead of 16 / 64, so the map's ground is cut half as
         // often: ~2.5M fewer triangles, a few hundred MB less memory (a phone's tab was killed loading the full one)
         const TERRAIN_PL = lowestSpec || _tp.get('terrainpl') === 'coarse' ? [32, 128] : null;
-        const terrainReady = _tp.get('terrain') === '0' ? Promise.resolve(Terrain.flat())
+        const terrainReady = testMap ? Promise.resolve(testMap.terrain()) : _tp.get('terrain') === '0' ? Promise.resolve(Terrain.flat())
             : loadTerrain(TERRAIN_URL, { exaggeration: Math.max(0, Math.min(5, parseFloat(_tp.get('terrainx')) || 1)), pl: TERRAIN_PL });
         let terrain = Terrain.flat();
         terrainReady.then((t) => {
@@ -1677,9 +1687,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         };
         const playerVehicle = new Vehicle(
             'player_vehicle',
-            ANOTHERMAPO_CONFIG.SPAWN.CIVIC_START.x,
-            ANOTHERMAPO_CONFIG.SPAWN.CIVIC_START.z,
-            ANOTHERMAPO_CONFIG.SPAWN.CIVIC_START.yaw,
+            testMap ? testMap.spawn.x + 7 : ANOTHERMAPO_CONFIG.SPAWN.CIVIC_START.x,
+            testMap ? testMap.spawn.z + 2 : ANOTHERMAPO_CONFIG.SPAWN.CIVIC_START.z,
+            testMap ? 0 : ANOTHERMAPO_CONFIG.SPAWN.CIVIC_START.yaw,
             0x111111,
             false
         );
@@ -1747,7 +1757,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             },
             onHonk: (v, pattern) => { if (_trafficAudio) _trafficAudio.honk(v, pattern); }
         });
-        if (new URLSearchParams(location.search).get('highways') !== '0') {
+        if (!TEST_MAP && new URLSearchParams(location.search).get('highways') !== '0') {
             highwayTraffic.loadBlocks('/mapohio/roads/').then((h) => {
                 if (h._blocks) bootLog(`Road traffic: ${h._blocks.have.size} blocks of Ohio's roads`, 'ok');
                 else h.load('/mapohio/highways.json').then((hh) => { if (hh.net) bootLog(`Highway traffic: ${hh.net.ways.length} motorway / trunk ways`, 'ok'); });
@@ -1760,7 +1770,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // yards, doors and parking added onto the city's nav as you come near (js/game/townNav.js). ?towns=0 leaves them out
         const towns = new Towns();
         let townNav = null, townsOn = false;
-        if (cityNav && new URLSearchParams(location.search).get('towns') !== '0') {
+        if (cityNav && !TEST_MAP && new URLSearchParams(location.search).get('towns') !== '0') {
             townsOn = true;
             towns.init().then((t) => {
                 setTownRegions((x, z) => t.regionAt(x, z));
@@ -6286,6 +6296,60 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             return { group, stand, strat, amp, cable, sp, board, jack: amp.group.localToWorld(amp.jack.clone()) };
         }
 
+        // ============ COMPUTERS (js/game/computers/) ============
+        // Desks with working computers on a network of their own: E sits you down, the monitor fills the view and the mouse and
+        // keyboard are the computer's until Esc or right click. So far on the test map only.
+        const _pcLook = new THREE.Vector3();
+        let pcLeftAt = -1e9;
+        if (testMap) {
+            computers = new Computers({
+                scene, x: TEST_ORIGIN.x, z: TEST_ORIGIN.z, lowSpec: lowSpecDevice,
+                insert: (id, box) => spatialGrid.insertStatic(id, box, { worldBox: box }),
+                audio: () => _carAudioCtx, quiet: () => menuPaused(), sense: () => settings.get('mouseSens'),
+                clock: () => { const c = dayNight.getClock(); return `${c.text} ${c.ampm}`; },
+                send: (m) => mpSend(m), online: () => netOnline(), isOwner: () => net.isOwner
+            });
+            window.__COMPUTERS__ = computers;   // debug: .lab, .sit('pc-01'), .stats
+            computers.sit = (id) => useComputer({ st: computers.station(id) });
+            // (before the game's own keys, all of which are letters to whoever's typing)
+            window.addEventListener('keydown', (e) => {
+                if (!computers.using || devMenuOpen || chatOpen || consoleOpen || mpNameOpen) return;
+                if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); leaveComputer(); return; }
+                if (computers.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+            }, true);
+            // Esc frees the mouse without the page hearing of the key: that's getting up too, not the settings menu
+            document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && computers.using && document.hasFocus()) leaveComputer(); });
+        }
+        function computerPrompt() {
+            if (!computers || !gameStarted || devMode || playerHealth <= 0 || playerAction.type || playerController.getState() !== 'ON_FOOT') return null;
+            camera.getWorldDirection(_pcLook);
+            return computers.prompt(myPosition, _pcLook);
+        }
+        function useComputer(p) {
+            if (p.taken) { showToast(`Someone else is using ${p.st.m.name}`, 1600); return; }
+            releaseHeldKeys();
+            setPhoneOpen(false);
+            const s = computers.seat(p.st);
+            myPosition.x = playerController.position.x = s.x;
+            myPosition.z = playerController.position.z = s.z;
+            fpCameraYaw = cameraController.fpYaw = p.st.yaw;
+            fpCameraPitch = cameraController.fpPitch = -0.35;
+            ensureCarAudioEngine();
+            computers.use(p.st);
+            document.body.classList.add('at-computer');
+            showToast('Right click or Esc: get up', 2600);
+        }
+        function leaveComputer() { if (!computers.using) return; computers.leave(); pcLeftAt = performance.now(); document.body.classList.remove('at-computer'); }
+        function updateComputers(dt) {
+            if (!computers) return;
+            const u = computers.using;
+            if (u) {
+                const s = computers.seat(u);
+                if (playerHealth <= 0 || playerAction.type || playerController.getState() !== 'ON_FOOT' || devMode || Math.hypot(s.x - myPosition.x, s.z - myPosition.z) > 1.2) leaveComputer();
+            }
+            computers.step(dt);
+        }
+
         const _gtrLook = new THREE.Vector3();
         /** The stand or the amp you're at and looking towards (on foot): { kind, text }, else null. */
         function guitarPrompt() {
@@ -10387,6 +10451,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         /** A message from one player to another about a fight. */
         function handleBrawlDirect(msg) {
+            if (msg.kind === 'pcCopy') { if (computers) computers.net(msg); return; }
             switch (msg.kind) {
                 case 'psyHead': case 'tkHold': case 'tkSlam': case 'tkThrow': case 'psyPush': onPsyDirect(msg); break;
                 case 'hold': onHeld(msg); break;
@@ -12324,7 +12389,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const rideSpot = nearRemoteCar();
             const gasSpot = !rideSpot ? gasPrompt() : null;
             const barSpot = !rideSpot && !gasSpot ? barPrompt() : null;
-            const gtrSpot = !rideSpot && !gasSpot && !barSpot ? (phoneSetPrompt() || counterPrompt() || walmartPrompt() || (autoShop ? autoShop.prompt() : null) || (garage && playerController.getState() === 'ON_FOOT' ? garage.prompt() : null) || guitarPrompt()) : null;   // (Walmart's shows the same way)
+            const gtrSpot = !rideSpot && !gasSpot && !barSpot ? (phoneSetPrompt() || computerPrompt() || counterPrompt() || walmartPrompt() || (autoShop ? autoShop.prompt() : null) || (garage && playerController.getState() === 'ON_FOOT' ? garage.prompt() : null) || guitarPrompt()) : null;   // (Walmart's shows the same way)
             const itemSpot = !rideSpot && !gasSpot && !barSpot && !gtrSpot ? itemPrompt() : null;
             const houseSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot ? housePrompt() : null;
             const trunkSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot && !houseSpot ? trunkPrompt() : null;
@@ -16045,6 +16110,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             setDevMenuOpen(false);
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F12' }));
         });
+        document.getElementById('set-map').value = TEST_MAP ? 'test' : '';
+        document.getElementById('set-map-go').addEventListener('click', () => {
+            const u = new URL(location.href), v = document.getElementById('set-map').value;
+            if (v) u.searchParams.set('map', v); else u.searchParams.delete('map');
+            u.searchParams.set('quality', quality);
+            location.href = u.toString();
+        });
         document.getElementById('dev-map-editor')?.addEventListener('click', () => {
             if (!MAP_EDIT) { // the map is only indexed for editing when loaded with ?mapedit=1
                 const u = new URL(location.href);
@@ -16152,6 +16224,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         /** The region the player is in: a district (and the same-type boxes touching it) or a square of the outskirts. */
         function computeNetRegion() {
+            if (TEST_MAP) return 'test';
             if (!districtStreamer.district) return null;
             if (!districtStreamer.outskirts) return 'd' + DISTRICTS.indexOf(districtStreamer.boxes[0]);
             const CELL = 1500, MARGIN = 100;
@@ -16527,6 +16600,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         /** The region's owner: what the others ask of the people and cars it simulates. */
         function handleNetCmd(msg) {
+            if (msg.kind === 'pcNeed') { if (computers) computers.net(msg); return; }
             if (!net.isOwner) return;
             switch (msg.kind) {
                 case 'kill': {
@@ -16580,6 +16654,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         /** Everyone else in the region: what happened to the owner's people. */
         function handleNetRel(msg) {
             switch (msg.kind) {
+                case 'pc': case 'pcSum': case 'pcSit': if (computers) computers.net(msg); break;
                 case 'brawlFx': handleBrawlFx(msg); break;
                 case 'brawlFree':
                     // The person I hold (someone else's) got away from me
@@ -16937,9 +17012,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     addChatLine('', 'Connected to multiplayer', 'system');
                     break;
                 case 'players': {
-                    remotePlayers.sync(msg.players, mp ? mp.id : null);
+                    // (whoever's on the other map isn't here)
+                    remotePlayers.sync(msg.players.filter((p) => (mp && p.id === mp.id) || (p.region === 'test') === TEST_MAP), mp ? mp.id : null);
                     // Whoever left takes their police with them
                     const ids = new Set(msg.players.map((p) => p.id));
+                    if (computers) computers.present(ids);
                     for (const id of _prevPlayerIds) if (!ids.has(id) && net.cops) net.cops.dropFrom(id);
                     _prevPlayerIds = ids;
                     // My own seat in someone's car, as the server sees it
@@ -17350,7 +17427,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     } else {
                         fall.vy = 0;
                         fall.air = 0;
-                        myPosition.y = myPosition.y < stand - 0.05 && myPosition.y > stand - 1.6 ? Math.min(stand, myPosition.y + dt * 3.4) : stand;
+                        myPosition.y = myPosition.y < stand - 0.05 && myPosition.y > stand - 1.6 ? Math.min(stand, myPosition.y + dt * Math.max(3.4, (stand - myPosition.y) * 14)) : stand;   // (running up something steep mustn't leave you behind in it)
                     }
                 }
             }
@@ -17422,6 +17499,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // picking a lock: leaning in to it on the door (lockpick.js PickScene)
             if (pickScene.active) pickScene.view(camera);
             if (ampDesk.blend > 0) ampDesk.view(camera);
+            if (computers && (computers.blend > 0 || computers._lens)) computers.view(camera);
 
             // Spray or automatic gun fire while holding mouse
             if (currentWeaponType() === 'spray') {
@@ -17434,7 +17512,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 _lastCoordsUpdate = now;
                 const coordsDiv = document.getElementById('coords');
                 if (coordsDiv) {
-                    coordsDiv.innerHTML = `X: ${myPosition.x.toFixed(2)}<br>Y: ${myPosition.y.toFixed(2)}<br>Z: ${myPosition.z.toFixed(2)}`;
+                    // (the test map's figures are from its middle, as written on its ground)
+                    coordsDiv.innerHTML = testMap ? `East: ${(myPosition.x - TEST_ORIGIN.x).toFixed(2)}<br>South: ${(myPosition.z - TEST_ORIGIN.z).toFixed(2)}<br>Up: ${myPosition.y.toFixed(2)}`
+                        : `X: ${myPosition.x.toFixed(2)}<br>Y: ${myPosition.y.toFixed(2)}<br>Z: ${myPosition.z.toFixed(2)}`;
                 }
             }
         }
@@ -18634,6 +18714,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Mouse look
         document.addEventListener('mousemove', (event) => {
             if (document.pointerLockElement !== renderer.domElement) return;
+            if (computers && computers.using) { computers.move(event.movementX, event.movementY); return; }
             if (shovelSwing.dragging) { shovelSwing.drag(event.movementX, event.movementY); return; }
             if (picking) { picking.game.move(event.movementX); return; }
             if (ampDesk.active) { ampDesk.mouse(event.movementX, event.movementY); return; }
@@ -20937,6 +21018,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // Mouse buttons - shoot gun, aim in vehicle, spray, or image paste
         renderer.domElement.addEventListener('mousedown', (e) => {
+            if (computers && computers.using && !devMenuOpen) { if (e.button === 2) leaveComputer(); else if (document.pointerLockElement) computers.press(e.button); return; }
             if (seatedAtDrums() && !chatOpen && !consoleOpen && !devMenuOpen) { if (!drumSeqUI.isOpen) hitDrumInView(); return; }
             if (phoneSet.aiming) { if (e.button === 0) placeSetPhone(); else cancelPhoneAim(); return; }   // (setting the phone down)
             if (phoneOpen && vlogRecording() && !casinoAppOpen) setPhoneOpen(false);     // (filming: the phone back in the right hand, and on with the click)
@@ -21079,6 +21161,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         });
 
         document.addEventListener('mouseup', (e) => {
+            if (computers) computers.release();
             if (garage) garage.mouseUp(e.button);
             if (e.button === 2) {
                 isRightMouseDown = false;
@@ -21125,6 +21208,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         renderer.domElement.addEventListener('wheel', (event) => {
             event.preventDefault();
             if (!gameStarted || dmtLocked) return;
+            if (computers && computers.using) { computers.wheel(event.deltaY); return; }
             if (weaponWheel && weaponWheel.isOpen) {
                 weaponWheel.scroll(event.deltaY > 0 ? 1 : -1);
                 return;
@@ -21376,6 +21460,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     return;
                 }
                 if (!event.repeat && phoneSetPrompt()) { pickUpSetPhone(); return; }   // your phone, set down filming
+                { const c = !event.repeat && computerPrompt(); if (c) { useComputer(c); return; } }   // a computer (COMPUTERS)
                 { const c = !event.repeat && counterPrompt(); if (c) { c.act(); return; } }   // a shop's till, a bar, a jukebox
                 if (walmartE()) return;   // a shelf, a cart, a scooter, a checkout
                 if (autoShop && !event.repeat && autoShop.e()) return;   // the auto shop's bay (in the car or beside it)
@@ -21720,6 +21805,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             roadNetwork,
             collisionMeshes
         });
+        if (testMap) { anothermapoLoader.partCount = anothermapoLoader.totalParts = 0; anothermapoLoader._buildTerrainFiller = () => null; }
         mapState.totalParts = anothermapoLoader.totalParts;
         bootLog(`Streaming /mapfinal: ${anothermapoLoader.totalParts} OBJ parts, ${6} parallel workers`);
         let lastBootStatus = '';
@@ -21973,7 +22059,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 console.error('[Water] Failed to set up water:', err);
             }
             try {
-                if (lowestSpec) throw new Error('grass is off in super low graphics');
+                if (lowestSpec || testMap) throw new Error('no grass in super low graphics, or on the test map');
                 bootLog('Growing instanced grass on lawns, parks and fields (all of Ohio)...');
                 gasStations.carve(anothermapoLoader.tiles);
                 barSystem.carve(anothermapoLoader.tiles);
@@ -21990,7 +22076,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 mapState.getGrassStats = () => grassSystem.getStats();
                 mapState.grass = grassSystem;   // debug handle (__GAME__.map.grass)
             } catch (err) {
-                if (!lowestSpec) console.error('[Grass] Failed to build grass:', err);
+                if (!lowestSpec && !testMap) console.error('[Grass] Failed to build grass:', err);
             }
             // Compile tree / grass shaders behind the loading screen, so the first time a far tree LOD or the
             // grass comes into view does not stall a frame. compile() skips hidden meshes, so show them briefly.
@@ -22134,7 +22220,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (speedBlur) renderer.compile(speedBlur.quadScene, speedBlur.camera);
             if (postFx) postFx.compile(renderer);   // (the scene's off-screen variants: drugPost's warm-up)
             buildSprayTargets();
-            impacts.setWorldMeshes((anothermapoLoader.tiles || sprayTargetMeshes), myPosition);
+            if (testMap) sprayTargetMeshes.push(...testMap.meshes);
+            impacts.setWorldMeshes(testMap ? testMap.meshes : (anothermapoLoader.tiles || sprayTargetMeshes), myPosition);
             // Road markings, sidewalks and the railway are built before Start shows, one at a time with a breather
             // between, and their shaders compiled: built after it (all in one go) they froze the first seconds of play
             const breathe = () => new Promise((r) => setTimeout(r, 0));
@@ -22848,6 +22935,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (document.pointerLockElement || !S.get('escMenu') || performance.now() - freedAt < 400) return;
                 setTimeout(() => {
                     if (document.pointerLockElement || !document.hasFocus() || !gameStarted || devMenuOpen || devMode || chatOpen || mpNameOpen || consoleOpen) return;
+                    if (performance.now() - pcLeftAt < 500) return;   // (Esc got you up from a computer)
                     if (ampDesk.active || picking || salviaWorld.active || mermaidWorld.active || dmtLocked) return;
                     setDevMenuOpen(true);
                 }, 80);
@@ -22981,6 +23069,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             updateExplosions(dt);
             updateCarInterior(dt);
             updateSeatbelt();
+            updateComputers(dt);
             mpTick(dt);
             updatePsychic(dt);
             const pilotedPlane = getActivePlane();
@@ -23312,6 +23401,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 dayNight.afterWeather(weather.cur ? weather.cur.overcast : 0);   // (the sky reflections, greyed with it)
             }
             chineseDragons.update(renderDt, camera.position);
+            if (computers && !menuPaused()) computers.render(renderDt, camera);
             updatePhoneSet();
             updateVlog(renderDt);
             if (chineseScenery.on) {
@@ -23525,7 +23615,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             // the auto shop's mod screen flies the camera round the car (autoShop.js / shopView.js)
             const modShopCam = !!(autoShop && autoShop.placeCamera(camera, renderDt));
             // Viewmodel (on foot OR in vehicle first-person aiming), lit like the world around it
-            const showViewmodel = !modShopCam && ((playerController.getState() === 'ON_FOOT' && !vehicleTransition && !net.riding && !(lsdTrip && lsdTrip.phase !== 'colors')) ||
+            const showViewmodel = !modShopCam && !(computers && computers.blend > 0.05) && ((playerController.getState() === 'ON_FOOT' && !vehicleTransition && !net.riding && !(lsdTrip && lsdTrip.phase !== 'colors')) ||
                 aircraftGunUp ||
                 (cameraController && cameraController.aimTransition > 0.4) ||
                 (drugUse && !vehicleTransition && !(lsdTrip && lsdTrip.phase !== 'colors')) ||
@@ -23549,7 +23639,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
             const crosshairEl = document.getElementById('crosshair');
             if (crosshairEl && gameStarted) {
-                const showCrosshair = (playerController.getState() === 'ON_FOOT' && phoneAmount < 0.3) ||
+                const showCrosshair = (playerController.getState() === 'ON_FOOT' && phoneAmount < 0.3 && !(computers && computers.using)) ||
                     (cameraController && cameraController.aimTransition > 0.15) ||
                     aircraftGunUp ||
                     cockpitPointerActive;
