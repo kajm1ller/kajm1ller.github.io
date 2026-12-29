@@ -414,11 +414,11 @@ export class Desk {
     }
     _icons() {
         Object.keys(APPS).forEach((id, i) => {
-            const x = 18, y = 16 + i * 84;
-            if (this.hit(x - 8, y - 6, 84, 80, { click: () => {}, dbl: () => this.open(id) })) this.rect(x - 8, y - 6, 84, 80, 'rgba(255,255,255,0.16)', 6);
-            this.icon(id, x + 12, y, 44);
-            this.text(APPS[id].title, x + 35, y + 59, { size: 12.5, col: 'rgba(0,0,0,0.6)', align: 'center' });
-            this.text(APPS[id].title, x + 34, y + 58, { size: 12.5, col: '#fff', align: 'center' });
+            const x = 18, y = 14 + i * 74;
+            if (this.hit(x - 8, y - 6, 84, 72, { click: () => {}, dbl: () => this.open(id) })) this.rect(x - 8, y - 6, 84, 72, 'rgba(255,255,255,0.16)', 6);
+            this.icon(id, x + 13, y, 42);
+            this.text(APPS[id].title, x + 35, y + 55, { size: 12.5, col: 'rgba(0,0,0,0.6)', align: 'center' });
+            this.text(APPS[id].title, x + 34, y + 54, { size: 12.5, col: '#fff', align: 'center' });
         });
     }
     _window(w) {

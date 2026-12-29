@@ -7,9 +7,9 @@
  */
 import { UI, Field } from './desktop.js';
 import { whereTo } from './web.js';
+import { labHost as isLab, openPage, showPage } from './pocket.js';
 
 const STRIP = 32, TOOLS = 42;
-const isLab = (d, host) => { const ip = d.lab.net.resolve(host); return !!(ip && d.lab.net.nameOf(ip)); };
 const cur = (w) => w.s.tabs[w.s.cur];
 const pageOf = (w) => { const t = cur(w); return t && t.kind === 'web' && t.page && t.page.gone === undefined ? t.page : null; };
 const size = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 1000)} kB`);
@@ -19,7 +19,7 @@ export const browser = {
     title: 'Browser', col: '#3a62a8', w: 1060, h: 680, at: [120, 34], minW: 480, minH: 300, many: true, raw: true,
     icon(c) { c.beginPath(); c.arc(0, 0, 12, 0, 7); c.moveTo(-12, 0); c.lineTo(12, 0); c.stroke(); c.beginPath(); c.ellipse(0, 0, 5.5, 12, 0, 0, 7); c.stroke(); },
     init(w, d, arg) { Object.assign(w.s, { tabs: [], cur: 0, url: new Field('', 4000), find: null, focus: 'bar', all: false, pick: -1 }); this._new(w, d, arg || 'start'); },
-    close(w, d) { for (const t of w.s.tabs) if (t.page) d.web.close(t.page); w.s.tabs = []; },
+    close(w, d) { for (const t of w.s.tabs) { if (t.page) d.web.close(t.page); if (t.doc) t.doc.close(); } w.s.tabs = []; },
 
     // ---- tabs ---------------------------------------------------------------------------------------------------------
     _new(w, d, to, page = null) {
@@ -35,6 +35,7 @@ export const browser = {
         const s = w.s, t = s.tabs[i];
         if (!t) return;
         if (t.page) d.web.close(t.page);
+        if (t.doc) t.doc.close();
         s.tabs.splice(i, 1);
         if (!s.tabs.length) { d.closeWindow(w); return; }
         this._tabTo(w, d, Math.min(s.tabs.length - 1, i < s.cur ? s.cur - 1 : s.cur));
@@ -60,20 +61,22 @@ export const browser = {
         } else {
             if (t.page) { d.web.close(t.page); t.page = null; }
             s.focus = 'bar';
-            if (to.kind === 'lab') this._lab(d, t, to.at); else t.title = 'New tab';
+            if (to.kind === 'lab') this._lab(w, d, t, to.at); else t.title = 'New tab';
         }
+        if (to.kind !== 'lab') { t.n = (t.n || 0) + 1; if (t.doc) { t.doc.close(); t.doc = null; } }
         t.kind = to.kind; t.at = to.at; t.off = 0;
         this._bar(w); d.dirty = true;
     },
-    _lab(d, t, at) {
-        const net = d.lab.net, [host, ...p] = at.split('/'), ip = net.resolve(host), n = t.n = (t.n || 0) + 1;
-        t.title = host; t.text = null;
-        net.request(d.m.id, ip, { port: 80, size: 300, data: { op: 'get', path: p.join('/') }, timeout: 4 }, (r) => {
-            if (t.n !== n) return;
-            t.text = r.error ? `# It does not answer\n${host}: ${r.error}.` : r.data.status === 200 ? r.data.text : `# 404\n${host} has no page by that name.\n\n[[${host}|Its front page]]`;
-            const h = /^# (.+)/.exec(t.text); if (h) t.title = h[1];
+    _lab(w, d, t, at) {
+        const n = t.n = (t.n || 0) + 1, tidy = (u) => u.replace(/^http:\/\//, '').replace(/^([^/]+)\/$/, '$1');
+        t.title = at.split('/')[0];
+        openPage(d, 'http://' + at, { go: (u) => { if (t.n === n && w.s.tabs.includes(t)) { if (cur(w) !== t) this._tabTo(w, d, w.s.tabs.indexOf(t)); this._go(w, d, tidy(u)); } } }).then((p) => {
+            if (t.n !== n || t.kind !== 'lab' || !w.s.tabs.includes(t)) { p.close(); return; }
+            if (t.doc) t.doc.close();
+            t.doc = p; t.title = p.title || t.title;
+            if (cur(w) === t) w.s.focus = 'page';
             d.dirty = true;
-        });
+        }, (e) => console.warn('[Browser]', e));
     },
     _back(w, d) {
         const t = cur(w), p = pageOf(w);
@@ -85,10 +88,11 @@ export const browser = {
 
     step(w, d) {
         const s = w.s;
+        if (!w.min && cur(w) && cur(w).doc) cur(w).doc.step(d.t);
         for (const t of s.tabs) if (t.kind === 'web' && t.page && t.page.url && t.page.gone === undefined) { t.title = t.page.title || t.page.url; if (t.at !== t.page.url) { t.at = t.page.url; if (t === cur(w)) { this._bar(w); d.dirty = true; } } }
     },
     /** What the pointer is over a page. */
-    cursor(w) { const p = pageOf(w); return p && !p.ask && !p.select && !p.choose ? p.cursor : 'default'; },
+    cursor(w) { const p = pageOf(w), t = cur(w); if (t && t.doc) return t.doc.cursor; return p && !p.ask && !p.select && !p.choose ? p.cursor : 'default'; },
     /** The page whose pictures this window wants. */
     page: pageOf,
 
@@ -279,31 +283,15 @@ export const browser = {
     },
     /** A page off a computer in the game. */
     _text(w, d, t, x, y, ww, hh) {
-        if (t.text === null) { d.text('Loading...', x + 40, y + 48, { size: 18, col: UI.soft }); return; }
-        const off = d.scroll(t, 'off', x, y, ww, hh, t.full || 0);
-        let ty = y + 36 - off;
-        for (const raw of t.text.split('\n').slice(0, 300)) {
-            if (raw.startsWith('# ')) { d.text(raw.slice(2), x + 40, ty + 4, { size: 30, bold: true, max: ww - 70 }); ty += 46; continue; }
-            // links: [[where|what it says]]
-            const parts = raw.split(/(\[\[[^\]]+\]\])/);
-            if (parts.length === 1) { for (const l of d.wrap(raw, ww - 80, { size: 16 })) { d.text(l, x + 40, ty, { size: 16 }); ty += 26; } continue; }
-            let tx = x + 40;
-            for (const p of parts) {
-                const k = /^\[\[([^|\]]+)\|?([^\]]*)\]\]$/.exec(p), s = k ? k[2] || k[1] : p;
-                const tw = d.text(s, tx, ty, { size: 16, col: k ? '#1a56b0' : UI.ink });
-                if (k) { if (d.hit(tx, ty - 12, tw, 24, { click: () => this._go(w, d, k[1]) })) d.rect(tx, ty + 9, tw, 1.5, '#1a56b0'); }
-                if (s) tx += tw + 4;
-            }
-            ty += 28;
-        }
-        t.full = ty + off - y - 20;
+        if (!t.doc) { d.text('Loading...', x + 40, y + 48, { size: 18, col: UI.soft }); return; }
+        showPage(d, t.doc, x, y, ww, hh, d.top === w && w.s.focus === 'page', () => { w.s.focus = 'page'; w.s.typed = false; this._bar(w); });
     },
 
     // ---- the keyboard ---------------------------------------------------------------------------------------------------
     _find(w, d, back = false) { const p = pageOf(w); if (p && w.s.find && w.s.find.v) d.web.tell(p, 'find', { s: w.s.find.v, back }); },
     key(w, d, e) {
-        const s = w.s, p = pageOf(w), k = e.key;
-        if (e.up) { if (p && s.focus === 'page' && !p.ask && !p.select && !p.choose) d.web.key(p, e); return; }
+        const s = w.s, p = pageOf(w), k = e.key, doc = cur(w).doc;
+        if (e.up) { if (doc && s.focus === 'page') { doc.key(e); return; } if (p && s.focus === 'page' && !p.ask && !p.select && !p.choose) d.web.key(p, e); return; }
         if (p && p.ask) { if (k === 'Enter') this._answer(d, p, true); else if (p.ask.f) p.ask.f.key(e); return; }
         if (p && p.select) {
             const q = p.select, step = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0;
@@ -322,6 +310,7 @@ export const browser = {
         if (e.ctrl && p && /^[-=+0]$/.test(k)) { d.web.zoom(p, k === '0' ? 1 : p.zoom * (k === '-' ? 1 / 1.1 : 1.1)); return; }
         if (e.ctrl && /^[1-9]$/.test(k)) { if (s.tabs[k - 1]) this._tabTo(w, d, k - 1); return; }
         if (s.focus === 'page' && p) { if (e.ctrl && k === 'c' || e.ctrl && k === 'x') d.web.tell(p, 'copy'); if (!(e.ctrl && k === 'c')) d.web.key(p, e); return; }
+        if (s.focus === 'page' && doc) { doc.key(e); return; }
         if (s.focus === 'find' && s.find) { if (k === 'Enter') this._find(w, d, e.shift); else s.find.key(e); return; }
         // the address
         const L = s.like || [];
@@ -336,6 +325,7 @@ export const browser = {
     paste(w, d, text) {
         const s = w.s, p = pageOf(w);
         if (p && s.focus === 'page' && !p.ask) { d.web.tell(p, 'text', { s: text }); return; }
+        if (cur(w).doc && s.focus === 'page') { cur(w).doc.paste(text); return; }
         const f = p && p.ask ? p.ask.f : s.focus === 'find' && s.find ? s.find : s.url;
         if (!f) return;
         if (f === s.url) { if (s.all) f.set(''); s.focus = 'bar'; s.all = false; s.typed = true; }

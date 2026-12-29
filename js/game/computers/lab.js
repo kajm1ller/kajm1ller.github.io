@@ -12,8 +12,7 @@
 import { Net } from './net.js';
 import { Machine } from './machine.js';
 import { Shell } from './shell.js';
-
-const page = (title, body) => `# ${title}\n${body}`;
+import { WWW, MOX, PIXEL, VERA, FILES } from './pages.js';
 
 /** The lab: machines (desk: [x, z, yaw] on the test map, m from its middle; rack: a slot in the rack), what they plug into. */
 export const LAB = {
@@ -31,19 +30,17 @@ export const LAB = {
         { id: 'pc-03', name: 'pc-03', ip: '10.0.1.13', on: 'sw-lab', desk: [1.4, 4, 0], map: [0.29, 0.86], password: 'letmein', holes: ['remote', 'chat'], wallpaper: 3, files: { '/home/poem.txt': 'the fan goes round\nthe fan goes round\nit is hot in here\n' } },
         { id: 'pc-04', name: 'pc-04', ip: '10.0.1.14', on: 'sw-lab', desk: [4.2, 4, 0], map: [0.4, 0.86], password: 'dragon', holes: [], firewall: true, wallpaper: 4 },
         { id: 'red-01', name: 'red-01', ip: '10.0.2.11', on: 'sw-red', desk: [2.8, -6, Math.PI], map: [0.6, 0.86], rival: { name: 'Mox', skill: 0.4 }, password: 'pizza', holes: ['files', 'chat'], services: ['remote', 'files', 'chat', 'web'], wallpaper: 2, files: {
-            '/home/diary.txt': 'The vault has our dog for a password: his name and the year we got him. No spaces.\nPixel has a photo of him.\n', '/www/index.html': page("Mox's page", 'Under construction.\n\nSee also [[red-03]].')
+            '/home/diary.txt': 'The vault has our dog for a password: his name and the year we got him. No spaces.\nPixel has a photo of him.\n', ...MOX
         } },
-        { id: 'red-02', name: 'red-02', ip: '10.0.2.12', on: 'sw-red', desk: [0, -6, Math.PI], map: [0.76, 0.86], rival: { name: 'Pixel', skill: 0.65 }, password: 'hunter2', holes: ['remote'], wallpaper: 2, files: { '/home/dog-photo.txt': '[ a photo of a brown dog ]\nOn the back: biscuit, 2019\n' } },
+        { id: 'red-02', name: 'red-02', ip: '10.0.2.12', on: 'sw-red', desk: [0, -6, Math.PI], map: [0.76, 0.86], rival: { name: 'Pixel', skill: 0.65 }, password: 'hunter2', holes: ['remote'], services: ['remote', 'files', 'chat', 'web'], wallpaper: 2, files: { '/home/dog-photo.txt': '[ a photo of a brown dog ]\nOn the back: biscuit, 2019\n', ...PIXEL } },
         { id: 'red-03', name: 'red-03', ip: '10.0.2.13', on: 'sw-red', desk: [-2.8, -6, Math.PI], map: [0.92, 0.86], rival: { name: 'Vera', skill: 0.95 }, password: 'Vz7!tulipTrain', holes: [], firewall: true, lockout: true, services: ['remote', 'files', 'chat', 'web'], wallpaper: 2, files: {
-            '/www/index.html': page('The red side', 'You will not get in here.\n\n[[www|The front page]]\n[[red-01|Mox]]')
+            ...VERA
         } },
         { id: 'www', name: 'www', ip: '10.0.0.80', on: 'sw-servers', kind: 'server', rack: 0, map: [0.3, 0.08], password: 'KajNet-2026!', holes: ['web'], services: ['web', 'remote'], files: {
-            '/www/index.html': page('KajNet', 'The front page of the lab.\n\n[[www/news.html|News]]\n[[www/computers.html|Who is on the network]]\n[[files|The file server]]\n[[red-03|The red side]]'),
-            '/www/news.html': page('News', 'The network is up.\nThe red side says last week was nothing to do with them.\nPlease stop using "password" as a password.\n\n[[www|Back]]'),
-            '/www/computers.html': page('Who is on the network', '10.0.0.x   the servers\n10.0.1.x   the lab, pc-01 to pc-04\n10.0.2.x   the red side, red-01 to red-03\n\n[[www|Back]]')
+            ...WWW
         } },
         { id: 'files', name: 'files', ip: '10.0.0.20', on: 'sw-servers', kind: 'server', rack: 1, map: [0.5, 0.08], password: 'football', holes: [], services: ['files', 'remote', 'web'], files: {
-            '/www/index.html': page('Files', 'Send something here from the Terminal:\n  send <file> files\n\n[[www|Back]]'), '/home/passwords-old.txt': 'pc-02   apple\npc-03   letmein\nred-02  hunter2\n'
+            ...FILES, '/home/passwords-old.txt': 'pc-02   apple\npc-03   letmein\nred-02  hunter2\n'
         } },
         { id: 'vault', name: 'vault', ip: '10.0.0.99', on: 'sw-servers', kind: 'server', rack: 2, map: [0.7, 0.08], password: 'biscuit2019', holes: [], firewall: true, lockout: true, services: ['remote'], files: {
             '/home/secret.txt': 'You found it.\n\nTell nobody. Especially not Vera.\n'
@@ -207,11 +204,17 @@ export class Lab {
 
     // ---- what's kept ---------------------------------------------------------------------------------------------------------
     get rev() { let n = 0; for (const m of this.machines) n += m.rev; return n; }
-    save() { return { v: 1, rivals: this.rivalsOn, machines: Object.fromEntries(this.machines.map((m) => [m.id, m.save()])) }; }
+    save() { return { v: 1, pages: 2, rivals: this.rivalsOn, machines: Object.fromEntries(this.machines.map((m) => [m.id, m.save()])) }; }
     load(s) {
         if (!s || s.v !== 1 || !s.machines) return false;
         this.rivalsOn = s.rivals !== false;
         for (const m of this.machines) if (Object.prototype.hasOwnProperty.call(s.machines, m.id)) m.load(s.machines[m.id]);
+        // (kept from before the pages were HTML: the old ones, untouched, give way to the new)
+        if (s.pages !== 2) {
+            for (const m of this.machines) for (const [p, text] of Object.entries(m.spec.files || {})) { const was = p.startsWith('/www/') ? m.read(p) : ''; if (was === null || (p.startsWith('/www/') && was.startsWith('# '))) m.write(p, text); }
+            const red = this.machine('red-02');
+            if (red) red.services.web.on = true;
+        }
         return true;
     }
     /** One number for what's kept: two games whose sums differ have drifted apart. */

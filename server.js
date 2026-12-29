@@ -272,6 +272,9 @@ app.use(async (req, res, next) => {
   } catch (e) { return next(); }
 });
 
+// Pages of the real web for Pocket, the small browser on the game's computers; this machine's player only
+require('./pageFetch').attachPageFetch(app);
+
 app.use(express.static(path.join(__dirname), staticOptions));
 
 app.get('/api/bedroom-voice', async (req, res) => {

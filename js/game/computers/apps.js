@@ -8,6 +8,7 @@
  */
 import { UI, Field } from './desktop.js';
 import { browser } from './browser.js';
+import { pocket } from './pocket.js';
 import { complete } from './shell.js';
 import { SERVICES, VIRUSES, strength } from './machine.js';
 
@@ -313,6 +314,8 @@ export const APPS = {
     },
 
     browser,
+
+    pocket,
 
     messages: {
         title: 'Messages', col: '#6d4a8f', w: 600, h: 420, at: [320, 120], live: 2, minW: 420,
