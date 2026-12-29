@@ -227,9 +227,26 @@ export class LabModel {
         this.cursor = new THREE.Mesh(new THREE.PlaneGeometry(0.0105, 0.01575).translate(0.0046, -0.0072, 0), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
         this.cursor.name = 'lab_cursor'; this.cursor.renderOrder = 5; this.cursor.visible = false;
         this.stations[0].screen.add(this.cursor);
+        // (a hand over a link, a bar over text: only seen in the browser)
+        const shape = (draw) => { const k = document.createElement('canvas'); k.width = 32; k.height = 48; const q = k.getContext('2d'); q.lineJoin = q.lineCap = 'round'; draw(q); const x = new THREE.CanvasTexture(k); x.colorSpace = THREE.SRGBColorSpace; return x; };
+        this.pointers = {
+            default: { map: t, x: 0, y: 0 },
+            pointer: { x: -0.0036, y: 0, map: shape((q) => {
+                q.beginPath(); q.roundRect(10, 2, 6, 26, 3); q.roundRect(15, 15, 6, 14, 3); q.roundRect(20, 17, 6, 13, 3); q.roundRect(25, 19, 5, 12, 2.5); q.roundRect(8, 22, 22, 18, 7); q.roundRect(2, 20, 8, 12, 4);
+                q.strokeStyle = '#111'; q.lineWidth = 3.4; q.stroke(); q.fillStyle = '#fff'; q.fill();
+            }) },
+            text: { x: -0.0045, y: 0.0072, map: shape((q) => { for (const [col, wd] of [['#fff', 5], ['#111', 2.2]]) { q.strokeStyle = col; q.lineWidth = wd; q.beginPath(); q.moveTo(10, 8); q.lineTo(22, 8); q.moveTo(16, 8); q.lineTo(16, 40); q.moveTo(10, 40); q.lineTo(22, 40); q.stroke(); } }) }
+        };
+        this.pointed = 'default';
         this.group.updateMatrixWorld(true);
     }
 
+    /** The pointer's shape (as a page's CSS names it); its place is set after. */
+    point(kind) {
+        const k = this.pointers[kind] ? kind : /^(grab|grabbing|zoom-in)$/.test(kind) ? 'pointer' : 'default', P = this.pointers[k];
+        if (k !== this.pointed) { this.pointed = k; this.cursor.material.map = P.map; }
+        return P;
+    }
     _key(i, down) {
         const k = this.keys[i];
         this.keyMesh.setMatrixAt(i, _m.makeScale(k.w, 1, 1).setPosition(k.x, k.y - down * 0.006, k.z).premultiply(k.M));

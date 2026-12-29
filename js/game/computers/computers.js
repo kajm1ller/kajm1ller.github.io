@@ -7,13 +7,15 @@
  *
  *   const pcs = new Computers({ scene, x, z, insert, audio, clock, lowSpec, send, isOwner, online })
  *   pcs.prompt(pos, look), pcs.use(station), pcs.leave(), pcs.using
- *   pcs.key(event) (true: taken), pcs.move / press / release / wheel; pcs.step(dt); pcs.render(dt, camera); pcs.view(camera)
+ *   pcs.key(event) (true: taken, 'paste': let the browser send its paste event, then pcs.paste(text)), pcs.move / press / release / wheel; pcs.step(dt); pcs.render(dt, camera); pcs.view(camera)
  *   pcs.net(msg): a message from another player (kinds pc, pcSum, pcSit, pcNeed, pcCopy)
  */
 import * as THREE from 'three';
 import { Lab } from './lab.js';
 import { Desk, W, H } from './desktop.js';
 import { LabModel, SCREEN } from './models.js';
+import { Web } from './web.js';
+import { APPS } from './apps.js';
 
 const SAVE = 'kajsim.computers', PART = 9000;
 const FOV = 40;
@@ -42,8 +44,13 @@ export class Computers {
         this.lab.net.onHop = (l, from, kind) => { this.model.hop(l, from, kind); this.lab.pulses = this.model.pulses; };
         this.lab.onAct = (a) => { if (this.o.online()) this.o.send({ type: 'rel', kind: 'pc', a }); };
         try { if (!this.o.fresh) { const s = localStorage.getItem(SAVE); if (s) this.lab.load(JSON.parse(s)); } } catch (e) { /* (nothing kept) */ }
+        this.web = new Web({
+            scale: this.o.lowSpec ? 1 : 1.5,
+            changed: () => { for (const st of this.model.stations) if (st === this.using || st === this._from) st.desk.dirty = true; },
+            notice: (title, text) => { const st = this.using || this._from; if (st) st.desk.notice(title, text); }
+        });
         for (const st of this.model.stations) {
-            st.desk = new Desk(this.lab, st.m, { sound: (n) => this._sound(n, st), clock: this.o.clock });
+            st.desk = new Desk(this.lab, st.m, { sound: (n) => this._sound(n, st), clock: this.o.clock, web: this.web });
             // each has a small picture of its own; the one you use gets the big shared one
             st.small = this._canvas(0.4, true);
             st.screen.material.map = st.small.tex;
@@ -105,6 +112,7 @@ export class Computers {
         const st = this.using;
         if (!st) return;
         st.desk.release();
+        st.desk.mods = 0;
         st.desk.used = false;
         this._draw(st, st.small);
         st.screen.material.map = st.small.tex;
@@ -116,19 +124,51 @@ export class Computers {
 
     // ---- the mouse and keyboard ----------------------------------------------------------------------------------------------
     move(dx, dy) { const k = 0.9 * (this.o.sense ? this.o.sense() : 1); this.using.desk.move(dx * k, dy * k); }
-    press(button) { if (button === 0) this.using.desk.press(); }
+    press(button) { if (button < 2) this.using.desk.press(button); }
     release() { if (this.using) this.using.desk.release(); }
     wheel(d) { this.using.desk.wheel(d); }
     /** A key pressed while you're at one: everything but the browser's own (F keys, Alt, Ctrl+R...) is typed there. */
     key(e) {
-        if (!this.using || e.altKey || e.metaKey || /^F\d+$/.test(e.key)) return false;
+        if (!this.using) return false;
+        // (the web browser takes those as well, bar the ones that are the real browser's: F11, F12)
+        const desk = this.using.desk, raw = desk.raw, gr = !!(e.getModifierState && e.getModifierState('AltGraph'));
+        if (e.metaKey || (raw ? /^F1\d$/.test(e.key) || (e.altKey && e.key === 'Tab') : (e.altKey && !gr) || /^F\d+$/.test(e.key))) return false;
         if (e.key === 'Escape') { this.leave(); return true; }
-        const ctrl = e.ctrlKey, k = ctrl ? e.key.toLowerCase() : e.key;
+        const ctrl = e.ctrlKey && !gr, k = ctrl ? e.key.toLowerCase() : e.key;
+        desk.mods = (e.altKey && !gr ? 1 : 0) | (ctrl ? 2 : 0) | (e.shiftKey ? 8 : 0);
+        if (ctrl && k === 'v') return 'paste';
+        if (raw) {
+            if (!/^(Control|Shift|Alt|AltGraph)$/.test(k)) this.model.press(this.using, k);
+            desk.key({ key: k, code: e.code, vk: e.keyCode, ctrl, alt: e.altKey && !gr, shift: e.shiftKey, repeat: e.repeat });
+            return true;
+        }
         if (ctrl && !/^[aceluls]$/.test(k)) return false;
         if (k.length > 1 && !/^(Enter|Tab|Backspace|Delete|Home|End|Arrow)/.test(k)) return true;
         this.model.press(this.using, k);
         this.using.desk.key({ key: k, ctrl });
         return true;
+    }
+
+    keyUp(e) {
+        if (!this.using) return;
+        const desk = this.using.desk;
+        desk.mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 8 : 0);
+        if (desk.raw) desk.key({ up: true, key: e.key, code: e.code, vk: e.keyCode, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
+    }
+    paste(text) { if (this.using && text) this.using.desk.paste(String(text)); }
+
+    /** The web page you can see: the browser window in front, on the computer you're at or have just got up from. */
+    _web(camera) {
+        const W = this.web, st = this.using || this._from;
+        W.flush();
+        if (!W.pages.size) return;
+        let p = null;
+        if (st && st.m.up) for (let i = st.desk.windows.length - 1; i >= 0 && !p; i--) { const w = st.desk.windows[i], A = APPS[w.app]; if (!w.min && A.page) p = A.page(w); }
+        // (left playing while you're about the room; out of earshot it waits for you)
+        const far = !this.using && (!st || !camera || Math.hypot(camera.position.x - this.o.x - st.x, camera.position.z - this.o.z - st.z) > 9);
+        W.slow = !this.using;
+        W.show(far ? null : p);
+        for (const q of W.pages.values()) if (!!q.quiet !== far) { q.quiet = far; W.tell(q, 'quiet', { on: far }); }
     }
 
     // ---- each step, each frame -------------------------------------------------------------------------------------------------
@@ -152,13 +192,15 @@ export class Computers {
     render(dt, camera) {
         this.model.update(dt);
         this.lab.pulses = this.model.pulses;
+        this._web(camera);
         this.blend = Math.max(0, Math.min(1, this.blend + (this.using ? dt : -dt) / 0.45));
         const u = this.using;
         if (u) {
             const M = u.desk.mouse, c = this.model.cursor;
             if (u.desk.wants()) this._draw(u, this.big);
             c.visible = u.m.up;
-            c.position.set((M.x / W - 0.5) * SCREEN.w, (0.5 - M.y / H) * SCREEN.h, 0.001);
+            const P = this.model.point(u.desk.pointer());
+            c.position.set((M.x / W - 0.5) * SCREEN.w + P.x, (0.5 - M.y / H) * SCREEN.h + P.y, 0.001);
             u.mouse.position.set(0.27 + (M.x / W - 0.5) * 0.09, u.mouse.position.y, 0.17 + (M.y / H - 0.5) * 0.06);
         }
         // the others: one a frame at the most, twice a second, only near enough to make anything out

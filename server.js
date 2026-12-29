@@ -812,6 +812,8 @@ function createServer() {
 
 const server = createServer();
 const wss = attachMultiplayer(server, { log: (...a) => console.log(...a), forecast: true });   // (forecast: the weather by itself, js/game/forecast.js)   // (late-bound: the admin console wraps console.log)
+// The real web on the game's computers, for whoever plays on this machine only (webBrowser.js); after the multiplayer server
+require('./webBrowser').attachWebBrowser(server, { log: (...a) => console.log(...a) });
 // Admin console on 127.0.0.1:ADMIN_PORT (ssh in, then npm run admin); ADMIN_PORT=0 turns it off
 if (process.env.ADMIN_PORT !== '0') require('./adminConsole').attachAdmin(wss);
 server.on('error', (e) => console.error('[server] error:', e.message));

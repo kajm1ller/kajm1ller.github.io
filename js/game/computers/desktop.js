@@ -6,7 +6,7 @@
  *
  * Drawing also lays out what can be clicked: `hit(x, y, w, h, { click, drag, dbl, wheel })` while drawing puts a region
  * under what was just drawn (clipped to the window it's in, the last one on top), and the mouse is matched against the
- * regions of the last picture. It's only drawn again when something changed (`wants(now)`).
+ * regions of the last picture. A region with `raw: { move, down, up }` gets the mouse itself (a page of the web). It's only drawn again when something changed (`wants(now)`).
  *
  * All sizes are in a 1280 x 800 desktop whatever the canvas is.
  */
@@ -59,8 +59,10 @@ export class Field {
 
 export class Desk {
     /** `lab` and the machine this is the screen of; `sound(name)` for clicks and dings. */
-    constructor(lab, m, { sound = () => {}, clock = () => '' } = {}) {
+    constructor(lab, m, { sound = () => {}, clock = () => '', web = null } = {}) {
         this.lab = lab; this.m = m;
+        this.web = web;                     // the real web (web.js), one for all of them
+        this.mods = 0;                      // Alt 1, Ctrl 2, Shift 8: held down
         this.sound = sound; this.clock = clock;
         this.windows = [];
         this.mouse = { x: W / 2, y: H / 2, down: false };
@@ -188,33 +190,60 @@ export class Desk {
     move(dx, dy) {
         const M = this.mouse;
         M.x = Math.max(0, Math.min(W - 1, M.x + dx)); M.y = Math.max(0, Math.min(H - 1, M.y + dy));
+        if (this.grab && this.grab.raw) { this.grab.raw.move(M.x, M.y, this.grab.b); return; }
         if (this.grab) { this.grab.drag(M.x - this.grab.x0, M.y - this.grab.y0, M.x, M.y); this.dirty = true; return; }
-        const h = this._at(M.x, M.y), key = h && (h.click || h.drag) ? `${h.x | 0},${h.y | 0},${h.w | 0}` : null;
+        const h = this._at(M.x, M.y);
+        if (h && h.raw) h.raw.move(M.x, M.y, -1);
+        const key = h && (h.click || h.drag) ? `${h.x | 0},${h.y | 0},${h.w | 0}` : null;
         if (key !== this.over) { this.over = key; this.dirty = true; }
     }
-    press() {
+    press(b = 0) {
         const M = this.mouse, h = this._at(M.x, M.y);
+        if (b && !(h && h.raw)) return;
         M.down = true;
         this.sound('click');
         this.dirty = true;
         if (this.menu && !(h && h.menu)) { this.menu = false; if (!h) return; }
         if (!h) return;
         if (h.win && this.windows.includes(h.win) && this.top !== h.win) this.raise(h.win);
+        if (h.raw) {
+            const L = this._raw, n = L && this.t - L.t < 0.45 && Math.hypot(L.x - M.x, L.y - M.y) < 6 ? L.n % 3 + 1 : 1;
+            this._raw = { t: this.t, x: M.x, y: M.y, n };
+            this.grab = { raw: h.raw, b, n };
+            h.raw.down(M.x, M.y, b, n);
+            return;
+        }
         const again = this._last && this.t - this._last.t < 0.4 && Math.hypot(this._last.x - M.x, this._last.y - M.y) < 6;
         this._last = again ? null : { t: this.t, x: M.x, y: M.y };
         if (h.drag) this.grab = { drag: h.drag(M.x, M.y) || (() => {}), x0: M.x, y0: M.y };
         if (again && h.dbl) h.dbl(M.x, M.y); else if (h.click) h.click(M.x, M.y);
     }
-    release() { this.mouse.down = false; if (this.grab) { this.grab = null; this.dirty = true; } }
+    release() { const g = this.grab; this.mouse.down = false; if (g && g.raw) g.raw.up(this.mouse.x, this.mouse.y, g.b, g.n); if (g) { this.grab = null; this.dirty = true; } }
     wheel(d) {
         const M = this.mouse;
         for (let i = this.hits.length - 1; i >= 0; i--) {
             const h = this.hits[i];
-            if (h.wheel && M.x >= h.x && M.y >= h.y && M.x < h.x + h.w && M.y < h.y + h.h) { h.wheel(Math.sign(d)); this.dirty = true; return; }
+            if (h.wheel && M.x >= h.x && M.y >= h.y && M.x < h.x + h.w && M.y < h.y + h.h) { h.wheel(Math.sign(d), d); this.dirty = true; return; }
         }
+    }
+    /** The program that every key goes to as it is, if one's in front. */
+    get raw() { const m = this.m, w = this.top; return m.up && !(m.virus && m.virus.kind === 'lock') && w && APPS[w.app].raw ? w : null; }
+    /** What the pointer should look like. */
+    pointer() { const w = this.raw, h = w && !(this.grab && !this.grab.raw) ? this._at(this.mouse.x, this.mouse.y) : null; return h && h.raw && APPS[h.win.app].cursor ? APPS[h.win.app].cursor(h.win) : 'default'; }
+    /** Text from the player's own clipboard. */
+    paste(text) {
+        const m = this.m, w = this.top;
+        if (!m.up) return;
+        this.dirty = true;
+        if (m.virus && m.virus.kind === 'lock') { this.code.put(text.trim()); return; }
+        if (!w) return;
+        const A = APPS[w.app];
+        if (A.paste) A.paste(w, this, text);
+        else if (A.key) for (const c of w.app === 'notepad' ? text.replace(/\r/g, '') : text.split(/[\r\n]/)[0]) A.key(w, this, { key: c === '\n' ? 'Enter' : c });
     }
     key(e) {
         const m = this.m;
+        if (e.up) { const w = this.raw; if (w) APPS[w.app].key(w, this, e); return; }
         this.dirty = true;
         this.sound('key');
         if (!m.up) return;

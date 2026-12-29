@@ -2,10 +2,12 @@
  * js/game/computers/apps.js
  *
  * The programs on a computer's desktop (desktop.js). Each: { title, col, icon(ctx), w, h, draw(win, desk, x, y, w, h,
- * focus), init, arg, key, step, close, live (s between pictures while it's open), many (more than one window) }. A window's
+ * focus), init, arg, key, step, close, live (s between pictures while it's open), many (more than one window), raw (it
+ * takes every key, their going up too), paste }. A window's
  * own things are in `win.s`. Whatever changes a computer goes through a command line (desk.inTerminal / quietly / lab.act).
  */
 import { UI, Field } from './desktop.js';
+import { browser } from './browser.js';
 import { complete } from './shell.js';
 import { SERVICES, VIRUSES, strength } from './machine.js';
 
@@ -310,53 +312,7 @@ export const APPS = {
         }
     },
 
-    browser: {
-        title: 'Browser', col: '#3a62a8', w: 720, h: 500, at: [260, 90], minW: 400,
-        icon(c) { c.beginPath(); c.arc(0, 0, 12, 0, 7); c.moveTo(-12, 0); c.lineTo(12, 0); c.stroke(); c.beginPath(); c.ellipse(0, 0, 5.5, 12, 0, 0, 7); c.stroke(); },
-        init(w, d) { w.s.back = []; w.s.url = new Field('www', 80); w.s.lines = []; this._go(w, d, 'www'); },
-        _go(w, d, to, back = false) {
-            const s = w.s, net = d.lab.net;
-            if (!back && s.at) s.back.push(s.at);
-            s.at = to; s.url.set(to); s.edit = false; s.off = 0;
-            const [host, ...p] = to.replace(/^https?:\/\//, '').split('/'), ip = net.resolve(host), n = s.n = (s.n || 0) + 1;
-            if (!ip) { s.text = `# No such place\nThere is no computer called ${host}.`; return; }
-            s.text = null; s.t0 = d.t;
-            net.request(d.m.id, ip, { port: 80, size: 300, data: { op: 'get', path: p.join('/') }, timeout: 4 }, (r) => {
-                if (s.n !== n) return;
-                s.text = r.error ? `# It does not answer\n${host}: ${r.error}.` : r.data.status === 200 ? r.data.text : `# 404\n${host} has no page by that name.\n\n[[${host}|Its front page]]`;
-                s.ms = r.ms; d.dirty = true;
-            });
-        },
-        draw(w, d, x, y, ww, hh, focus) {
-            const s = w.s;
-            d.rect(x, y, ww, 42, UI.panel);
-            d.btn('Back', x + 8, y + 7, 54, 28, () => this._go(w, d, s.back.pop(), true), { off: !s.back.length });
-            d.field(s.url, x + 70, y + 7, ww - 140, focus && s.edit, { mono: true, click: () => { s.edit = true; s.url.c = s.url.v.length; } });
-            d.btn('Go', x + ww - 62, y + 7, 54, 28, () => this._go(w, d, s.url.v.trim() || 'www'), { kind: 'main' });
-            d.rect(x, y + 42, ww, hh - 42, UI.white);
-            if (s.text === null) { d.text('Loading...', x + 40, y + 90, { size: 18, col: UI.soft }); return; }
-            d.clip(x, y + 42, ww, hh - 42, () => {
-                const off = d.scroll(s, 'off', x, y + 42, ww, hh - 42, s.full || 0);
-                let ty = y + 78 - off;
-                for (const raw of s.text.split('\n').slice(0, 300)) {
-                    if (raw.startsWith('# ')) { d.text(raw.slice(2), x + 40, ty + 4, { size: 30, bold: true, max: ww - 70 }); ty += 46; continue; }
-                    // links: [[where|what it says]]
-                    const parts = raw.split(/(\[\[[^\]]+\]\])/);
-                    if (parts.length === 1) { for (const l of d.wrap(raw, ww - 80, { size: 16 })) { d.text(l, x + 40, ty, { size: 16 }); ty += 26; } continue; }
-                    let tx = x + 40;
-                    for (const p of parts) {
-                        const k = /^\[\[([^|\]]+)\|?([^\]]*)\]\]$/.exec(p), t = k ? k[2] || k[1] : p;
-                        const tw = d.text(t, tx, ty, { size: 16, col: k ? '#1a56b0' : UI.ink });
-                        if (k) { if (d.hit(tx, ty - 12, tw, 24, { click: () => this._go(w, d, k[1]) })) d.rect(tx, ty + 9, tw, 1.5, '#1a56b0'); }
-                        if (t) tx += tw + 4;
-                    }
-                    ty += 28;
-                }
-                s.full = ty + off - y - 20;
-            });
-        },
-        key(w, d, e) { const s = w.s; if (e.key === 'Enter') this._go(w, d, s.url.v.trim() || 'www'); else { s.edit = true; s.url.key(e); } }
-    },
+    browser,
 
     messages: {
         title: 'Messages', col: '#6d4a8f', w: 600, h: 420, at: [320, 120], live: 2, minW: 420,

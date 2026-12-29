@@ -6315,7 +6315,14 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             window.addEventListener('keydown', (e) => {
                 if (!computers.using || devMenuOpen || chatOpen || consoleOpen || mpNameOpen) return;
                 if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); leaveComputer(); return; }
-                if (computers.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+                const k = computers.key(e);
+                if (k) { if (k !== 'paste') e.preventDefault(); e.stopImmediatePropagation(); }
+            }, true);
+            window.addEventListener('keyup', (e) => { if (computers.using) computers.keyUp(e); }, true);
+            window.addEventListener('paste', (e) => {
+                if (!computers.using || devMenuOpen || chatOpen || consoleOpen || mpNameOpen) return;
+                e.preventDefault(); e.stopImmediatePropagation();
+                computers.paste(e.clipboardData.getData('text/plain'));
             }, true);
             // Esc frees the mouse without the page hearing of the key: that's getting up too, not the settings menu
             document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && computers.using && document.hasFocus()) leaveComputer(); });
