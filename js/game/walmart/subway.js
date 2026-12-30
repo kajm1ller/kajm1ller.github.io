@@ -14,6 +14,7 @@
  * two behind the counter) asks each question out loud, reaches into the bins, carries the sandwich down the line, into the
  * oven if it's toasted, and wraps it at the register. Walk away and the order's off.
  */
+import { keysHtml } from '../ui.js';
 import * as THREE from 'three';
 import { mat, canvasTex } from '../barKit.js';
 import { SANDWICHES, SANDWICH, CATEGORIES, COLORS, sizePrice, newOrder, price, describe, orderItems, BREADS, CHEESES, VEGGIES, AMOUNTS, SAUCES, SEASONINGS, CHIPS, DRINKS, ADDONS, meatsOf, extraPrice, BURNT } from './subwayMenu.js';
@@ -724,20 +725,20 @@ export class SubwayLine {
         if (typeof document === 'undefined') return;
         if (!this.hud) {
             this.hud = document.createElement('div');
-            this.hud.style.cssText = 'position:fixed;left:16px;top:230px;width:330px;z-index:60;pointer-events:none;background:rgba(11,59,36,0.88);color:#fff;'
-                + 'border-radius:10px;padding:10px 12px;font:13px/1.4 "Segoe UI",Roboto,Arial,sans-serif;display:none';
-            document.body.appendChild(this.hud);
+            this.hud.className = 'ui-task';
+            this.hud.style.display = 'none';
+            (document.getElementById('hud-tr') || document.body).appendChild(this.hud);
         }
         const near = pl && this.at(pl.x, pl.z) && !this.closed;
         if (!this.stage && !(near && this.hovered)) { if (this.hud.style.display !== 'none') this.hud.style.display = 'none'; return; }
         const o = this.order, t = o ? price(o) : null;
-        const html = '<div style="font:italic 900 18px Arial,sans-serif"><span>SUB</span><span style="color:#ffc20e">WAY</span></div>'
-            + (this.stage && this.asked ? `<div style="margin-top:4px">“${this.asked}”</div>` : '')
-            + (this.stage && this.said ? `<div style="opacity:0.75">You: “${this.said}”</div>` : '')
-            + `<div style="margin-top:6px;color:#ffc20e">${DO[this.stage || 'start']}</div>`
-            + (this.hovered ? `<div style="margin-top:4px">▸ ${this._hint(this.hovered)}</div>` : '')
-            + (o ? `<div style="margin-top:6px;font-size:12px;opacity:0.85">${describe(o)}${o.combo ? `; ${o.chips}, ${o.drink}` : ''}</div><div style="margin-top:2px;font-weight:700">$${t.total.toFixed(2)}</div>` : '')
-            + '<div style="margin-top:6px;font-size:11px;opacity:0.6">Point + click · E: that\'s it · Backspace: take it off · walk away: cancel</div>';
+        const html = '<div class="ui-title">Subway</div>'
+            + (this.stage && this.asked ? `<div style="margin-top:4px">${this.asked}</div>` : '')
+            + (this.stage && this.said ? `<div class="ui-dim">You: ${this.said}</div>` : '')
+            + `<div class="ui-now">${DO[this.stage || 'start']}</div>`
+            + (this.hovered ? `<div>${this._hint(this.hovered)}</div>` : '')
+            + (o ? `<div class="ui-row ui-total"><span style="white-space:normal;font-weight:500">${describe(o)}${o.combo ? `; ${o.chips}, ${o.drink}` : ''}</span><span>$${t.total.toFixed(2)}</span></div>` : '')
+            + `<div class="ui-keys" style="justify-content:flex-start;margin-top:10px">${keysHtml([['Click', 'Choose'], ['E', 'Done'], ['Backspace', 'Take it off']])}</div>`;
         if (html !== this._hudHtml) { this.hud.innerHTML = html; this._hudHtml = html; }
         if (this.hud.style.display !== 'block') this.hud.style.display = 'block';
     }

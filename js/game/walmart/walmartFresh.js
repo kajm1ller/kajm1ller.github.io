@@ -328,11 +328,10 @@ export class Fresh {
         if (typeof document === 'undefined') return;
         if (!this.ui) {
             const el = document.createElement('div');
-            el.style.cssText = 'position:fixed;left:50%;bottom:110px;transform:translateX(-50%);width:420px;max-width:calc(100vw - 32px);z-index:70;background:rgba(255,248,236,0.97);'
-                + 'color:#3b2412;border:3px solid #8a4b1c;border-radius:12px;padding:12px 14px;font:14px/1.45 "Segoe UI",Roboto,Arial,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,0.35)';
-            el.innerHTML = '<div style="font:italic bold 18px Georgia,serif;color:#8a4b1c">Walmart Bakery: Custom Cake</div><div data-q style="margin:6px 0"></div><div data-o></div>'
-                + '<input data-i maxlength="48" placeholder="Type what it should say, then Enter" style="display:none;width:100%;box-sizing:border-box;margin-top:6px;padding:7px 9px;font:16px \'Segoe UI\',Arial;border:2px solid #8a4b1c;border-radius:8px;background:#fff;color:#222">'
-                + '<div data-s style="margin-top:8px;font-size:12px;opacity:0.75"></div><div style="margin-top:4px;font-size:11px;opacity:0.55">Esc: never mind · walk away: cancel</div>';
+            el.className = 'ui-dock';
+            el.innerHTML = '<div class="ui-label">Walmart Bakery, custom cakes</div><div data-q style="margin:2px 0 10px;font-size:17px"></div><div data-o></div>'
+                + '<input data-i class="ui-field" maxlength="48" placeholder="What it should say, then Enter" style="display:none;width:100%;margin-top:6px;font-size:16px">'
+                + '<div data-s class="ui-sub" style="margin-top:8px"></div><div class="ui-keys" style="justify-content:flex-start;margin-top:10px"><span><span class="ui-key">Esc</span>Never mind</span></div>';
             document.body.appendChild(el);
             this.ui = { el, q: el.querySelector('[data-q]'), o: el.querySelector('[data-o]'), i: el.querySelector('[data-i]'), s: el.querySelector('[data-s]') };
             this._onKey = (e) => {
@@ -358,7 +357,7 @@ export class Fresh {
         u.q.textContent = c.line ? `Baker: “${c.line}”` : 'Baker: ...';
         const opts = c.wait > 0 ? [] : c.step === 'size' ? CAKE_SIZES.map((q) => `${q[0]} ($${q[1].toFixed(2)})`) : c.step === 'flavor' ? CAKE_FLAVORS
             : c.step === 'icing' ? CAKE_ICINGS.map((q) => q[0]) : c.step === 'confirm' ? ['Yes, that\'s it', 'No, let me change it'] : [];
-        u.o.innerHTML = opts.map((o, i) => `<div style="padding:2px 0"><b style="display:inline-block;width:22px;color:#8a4b1c">${i + 1}.</b>${o}</div>`).join('');
+        u.o.innerHTML = opts.map((o, i) => `<div class="ui-opt"><span class="ui-key">${i + 1}</span>${o}</div>`).join('');
         const typing = (c.step === 'text' || c.step === 'again') && c.wait <= 0;
         u.i.style.display = typing ? 'block' : 'none';
         const d = c.data;

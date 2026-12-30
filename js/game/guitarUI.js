@@ -22,46 +22,46 @@ function noteMark(name, b, fx) {
 }
 
 const CSS = `
-.gtr-ui{position:fixed;left:0;right:0;bottom:0;z-index:60;font:13px/1.3 system-ui,Segoe UI,Arial,sans-serif;color:#eee;user-select:none;
- background:linear-gradient(#1b1714f0,#0e0c0bf6);border-top:2px solid #5a4632;padding:10px 14px 12px;display:none;box-shadow:0 -10px 30px #0008}
+.gtr-ui{position:fixed;left:0;right:0;bottom:0;z-index:160;font:500 13px/1.3 var(--ui-font);color:var(--ui-fg);user-select:none;
+ background:linear-gradient(#1b1714f0,#0e0c0bf6);border-top:2px solid #5a4632;padding:10px 14px 12px;display:none}
 .gtr-ui.open{display:block}
 .gtr-row{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;margin-top:8px}
-.gtr-box{background:#ffffff0d;border:1px solid #ffffff1c;border-radius:8px;padding:7px 9px}
-.gtr-box h4{margin:0 0 5px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#d9b47a}
-.gtr-ui button,.amp-ui button{background:#2c2622;color:#eee;border:1px solid #6b5843;border-radius:5px;padding:3px 8px;cursor:pointer;font:inherit}
-.gtr-ui button:hover,.amp-ui button:hover{background:#3d342d}
-.gtr-ui button.on,.amp-ui button.on{background:#b5462d;border-color:#e0704f}
-.gtr-ui select,.gtr-ui input[type=number],.amp-ui select{background:#221d19;color:#eee;border:1px solid #6b5843;border-radius:5px;padding:2px 4px;font:inherit}
+.gtr-box{background:none;border:1px solid var(--ui-line);border-radius:var(--ui-radius);padding:7px 9px}
+.gtr-box h4{margin:0 0 5px;font-size:13px;color:var(--ui-dim)}
+.gtr-ui button,.amp-ui button{min-height:28px;background:var(--ui-raised);color:var(--ui-fg);border:1px solid transparent;border-radius:var(--ui-radius);padding:3px 8px;cursor:pointer;font:inherit}
+.gtr-ui button:hover,.amp-ui button:hover{background:var(--ui-hover)}
+.gtr-ui button.on,.amp-ui button.on{background:var(--ui-fg);color:var(--ui-ink)}
+.gtr-ui select,.gtr-ui input[type=number],.gtr-ui input[type=text],.amp-ui select{min-height:28px;background:var(--ui-raised);color:var(--ui-fg);border:1px solid var(--ui-line);border-radius:var(--ui-radius);padding:2px 4px;font:inherit}
 .gtr-board{display:block;width:100%;cursor:pointer;border-radius:6px}
 .gtr-tune{display:grid;grid-template-columns:auto auto 44px auto;gap:2px 4px;align-items:center}
 .gtr-tune span{text-align:center;font-weight:600}
 .gtr-steps{display:flex;gap:4px;overflow-x:auto;max-width:min(760px,92vw);padding-bottom:4px;min-height:34px}
-.gtr-step{flex:0 0 auto;background:#2a2420;border:1px solid #5d4c3b;border-radius:5px;padding:2px 6px;font-size:11px;position:relative;cursor:pointer}
-.gtr-step.rest{color:#999;font-style:italic}.gtr-step.now{background:#b5462d;border-color:#ffb08f}
-.gtr-step b{color:#d9b47a;font-weight:600;margin-right:3px}
-.gtr-step.bar{border-left:3px solid #d9b47a}.gtr-step i.ts{font-style:normal;font-weight:700;color:#ffd38a;margin-right:4px}
-.gtr-len{margin-left:4px;font-size:10px;background:#1c1815;color:#d9b47a;border:1px solid #5d4c3b;border-radius:3px;padding:0}
+.gtr-step{flex:0 0 auto;background:var(--ui-raised);border:1px solid transparent;border-radius:var(--ui-radius);padding:2px 6px;font-size:13px;position:relative;cursor:pointer}
+.gtr-step.rest{color:#999;font-style:italic}.gtr-step.now{background:var(--ui-accent);color:var(--ui-ink)}
+.gtr-step b{color:var(--ui-dim);font-weight:600;margin-right:3px}
+.gtr-step.bar{border-left:3px solid var(--ui-dim)}.gtr-step i.ts{font-style:normal;font-weight:600;color:var(--ui-accent);margin-right:4px}
+.gtr-len{margin-left:4px;font-size:13px;background:none;color:inherit;border:0;border-radius:3px;padding:0}
 .gtr-close{position:absolute;right:12px;top:8px}
-.gtr-head{display:flex;gap:14px;align-items:center;flex-wrap:wrap;color:#cbb79d}
+.gtr-head{display:flex;gap:14px;align-items:center;flex-wrap:wrap;color:var(--ui-dim)}
 .gtr-head strong{color:#fff;font-size:15px}
-.gtr-ui input[type=range],.amp-ui input[type=range]{accent-color:#d9b47a;width:110px}
-.amp-ui{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:61;display:none;width:min(820px,96vw);
- background:linear-gradient(#202024,#141416);border:3px solid #3a3a40;border-radius:12px;padding:14px 18px;color:#eee;
- font:13px/1.3 system-ui,Segoe UI,Arial,sans-serif;box-shadow:0 20px 60px #000c;user-select:none}
+.gtr-ui input[type=range],.amp-ui input[type=range]{accent-color:var(--ui-dim);width:110px}
+.amp-ui{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:161;display:none;width:min(820px,96vw);
+ background:var(--ui-bg-strong);border:1px solid var(--ui-line);border-radius:var(--ui-radius);padding:14px 18px;color:var(--ui-fg);
+ font:500 13px/1.3 var(--ui-font);box-shadow:0 16px 48px rgba(0,0,0,.45);user-select:none}
 .amp-ui.open{display:block}
 .amp-ui{max-height:94vh;overflow:auto}
 .pedals{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
-.pedal{width:142px;border-radius:9px;padding:6px 6px 8px;color:#111;box-shadow:inset 0 -6px 0 rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.5);display:flex;flex-direction:column;align-items:center;gap:4px}
-.pedal h5{margin:0;font:bold 12px system-ui;letter-spacing:.5px;text-transform:uppercase}
-.pedal .pk{display:flex;gap:2px;justify-content:center}.pedal .amp-knob{width:44px;gap:1px}.pedal .amp-knob label{font-size:9px}.pedal .amp-knob small{display:none}
+.pedal{width:142px;border-radius:var(--ui-radius);padding:6px 6px 8px;color:#111;box-shadow:inset 0 -6px 0 rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.5);display:flex;flex-direction:column;align-items:center;gap:4px}
+.pedal h5{margin:0;font:600 13px/1.3 var(--ui-font)}
+.pedal .pk{display:flex;gap:2px;justify-content:center}.pedal .amp-knob{width:44px;gap:1px}.pedal .amp-knob label{color:inherit;font-size:13px}.pedal .amp-knob small{display:none}
 .pedal .led{width:9px;height:9px;border-radius:50%;background:#400;border:1px solid #000}.pedal .led.on{background:#ff2a1a;box-shadow:0 0 8px #ff3b2a}
 .pedal button.fs{background:radial-gradient(#e8eaee,#8b8f96);color:#222;border:1px solid #333;border-radius:50%;width:34px;height:34px;padding:0}
-.pedal .lp{font:11px system-ui;color:#222;text-align:center}.pedal .bar{width:100%;height:4px;background:rgba(0,0,0,.25);border-radius:2px}.pedal .bar i{display:block;height:100%;background:#c22;border-radius:2px}
-.amp-ui h3{margin:0 0 10px;font:italic bold 26px Georgia,serif;color:#e9e9ec}
+.pedal .lp{font:500 13px/1.3 var(--ui-font);color:#222;text-align:center}.pedal .bar{width:100%;height:4px;background:rgba(0,0,0,.25);border-radius:2px}.pedal .bar i{display:block;height:100%;background:#c22;border-radius:2px}
+.amp-ui h3{margin:0 0 10px;font:600 26px/1.3 var(--ui-font);color:#e9e9ec}
 .amp-knobs{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0}
 .amp-knob{display:flex;flex-direction:column;align-items:center;gap:4px;width:84px}
 .amp-knob canvas{cursor:ns-resize}
-.amp-knob label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#c9c9cf}
+.amp-knob label{font-size:13px;color:var(--ui-dim)}
 .amp-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}
 `;
 function injectCss() {
@@ -123,7 +123,7 @@ export class GuitarUI {
         this.root.append(el('div', { class: 'gtr-head' },
             el('strong', { text: R.inst.name }), this.status,
             el('span', { text: 'Click / drag across the strings to play · Shift (held) or a drag: one chord · Bend: the bend menu, or on a step · Space: play / stop · R: record · Esc: put it down' })),
-        el('button', { class: 'gtr-close', text: '✕', onclick: () => this.close() }));
+        el('button', { class: 'gtr-close', text: 'Close', onclick: () => this.close() }));
         // the board
         this.canvas = el('canvas', { class: 'gtr-board', height: '196' });
         this.root.append(el('div', { class: 'gtr-row' }, el('div', { style: 'flex:1 1 100%' }, this.canvas)));
@@ -590,7 +590,7 @@ export class AmpUI {
         const plugged = this.o.plugged && this.o.plugged(), can = this.o.canPlug && this.o.canPlug(), band = this.o.bandPlayer && this.o.bandPlayer();
         const sel = (opts, value, fn) => { const s = el('select', { onchange: (e) => { fn(e.target.value); this._render(); } }, ...opts.map((o) => el('option', { value: o, text: o }))); s.value = value; return s; };
         this.root.append(
-            el('button', { class: 'gtr-close', style: 'position:absolute;right:12px;top:10px', text: '✕', onclick: () => this.close() }),
+            el('button', { class: 'gtr-close', style: 'position:absolute;right:12px;top:10px', text: 'Close', onclick: () => this.close() }),
             el('h3', { text: 'Kaj Deluxe Reverb' }),
             el('div', { class: 'amp-row' },
                 el('button', { class: A.on ? 'on' : '', text: A.on ? '⏻ On' : '⏻ Off', onclick: () => { this._set({ on: !A.on }); this._render(); } }),

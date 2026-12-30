@@ -119,17 +119,17 @@ export class Checkout {
         if (typeof document === 'undefined') return;
         if (!this.hud) {
             this.hud = document.createElement('div');
-            this.hud.style.cssText = 'position:fixed;right:16px;top:150px;width:250px;z-index:60;pointer-events:none;background:rgba(255,255,255,0.94);color:#1a1a1a;'
-                + 'border-radius:8px;padding:10px 12px;font:12px/1.45 "Segoe UI",Roboto,Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,0.3);display:none';
-            document.body.appendChild(this.hud);
+            this.hud.className = 'ui-task';
+            this.hud.style.display = 'none';
+            (document.getElementById('hud-tr') || document.body).appendChild(this.hud);
         }
         if (!this.lane) { if (this.hud.style.display !== 'none') this.hud.style.display = 'none'; return; }
         const t = this.total();
-        const rows = this.scanned.slice(-9).map((q) => { const p = PRODUCT_BY_ID.get(q.id); return `<div style="display:flex;justify-content:space-between;gap:8px"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${p ? p.name : q.id}</span><span>$${p ? p.price.toFixed(2) : '0.00'}</span></div>`; }).join('');
-        const html = `<div style="font-weight:700;color:#0071ce;font-size:14px">${this.lane.self ? 'Self-Checkout' : `Lane ${this.lane.n}`}</div>`
-            + (this.scanned.length > 9 ? `<div style="opacity:0.6">... ${this.scanned.length - 9} more</div>` : '') + rows
-            + `<div style="border-top:1px solid #ccc;margin-top:4px;padding-top:4px">Tax $${t.tax.toFixed(2)}</div><div style="font-weight:700;font-size:14px">Total $${t.total.toFixed(2)}</div>`
-            + (this.items.length ? `<div style="opacity:0.7">${this.items.length} to scan</div>` : '');
+        const rows = this.scanned.slice(-9).map((q) => { const p = PRODUCT_BY_ID.get(q.id); return `<div class="ui-row"><span>${p ? p.name : q.id}</span><span>$${p ? p.price.toFixed(2) : '0.00'}</span></div>`; }).join('');
+        const html = `<div class="ui-title" style="margin-bottom:4px">${this.lane.self ? 'Self-checkout' : `Lane ${this.lane.n}`}</div>`
+            + (this.scanned.length > 9 ? `<div class="ui-dim">${this.scanned.length - 9} more above</div>` : '') + rows
+            + `<div class="ui-row ui-total ui-dim"><span>Tax</span><span>$${t.tax.toFixed(2)}</span></div><div class="ui-row ui-title"><span>Total</span><span>$${t.total.toFixed(2)}</span></div>`
+            + (this.items.length ? `<div class="ui-now">${this.items.length} to scan</div>` : '');
         if (html !== this._html) { this.hud.innerHTML = html; this._html = html; }
         if (this.hud.style.display !== 'block') this.hud.style.display = 'block';
     }

@@ -1562,8 +1562,7 @@ export class PoliceSystem {
         if (this._radioBox) return this._radioBox;
         const box = document.createElement('div');
         box.id = 'police-radio';
-        box.style.cssText = 'display:none;box-sizing:border-box;max-width:min(340px,42vw);padding:6px 10px;border-radius:var(--ui-radius,6px);' +
-            'background:var(--ui-bg,rgba(0,0,0,0.6));color:var(--ui-fg,#fff);font:12px/1.35 var(--ui-font,system-ui,sans-serif);pointer-events:none;text-align:left;';
+        box.style.display = 'none';
         const parent = document.getElementById('hud-tr');
         const anchor = document.getElementById('wanted-hud');
         if (parent && anchor && anchor.parentNode === parent) parent.insertBefore(box, anchor.nextSibling);
@@ -1624,7 +1623,6 @@ export class PoliceSystem {
             const row = document.createElement('div');
             const who = document.createElement('b');
             who.textContent = `${l.who}: `;
-            who.style.cssText = 'font-size:10px;letter-spacing:1px;opacity:0.7;';
             row.appendChild(who);
             row.appendChild(document.createTextNode(l.text));
             box.appendChild(row);
@@ -1652,13 +1650,14 @@ export class PoliceSystem {
             for (let s = 0; s < h.stars.length; s++) h.stars[s].classList.toggle('active', s + 1 <= stars);
         }
         if (h.title) {
-            const tier = POLICE_TIERS[zoneOnly ? this.heatZone.tier : this.tier];
+            const called = (t) => ({ police: 'Police', swat: 'SWAT', military: 'Military' }[t.id] || t.name);
+            const tier = called(POLICE_TIERS[zoneOnly ? this.heatZone.tier : this.tier]);
             let text;
-            if (zoneOnly) text = `WANTED ZONE · ${tier.name} · STAY OUT OF SIGHT`;
-            else if (this.phase === 'break') text = `PERIMETER · ${this._nextTierName()} STAGING`;
-            else if (this.isEvading) text = `${tier.name} SEARCHING · HIDE ${Math.ceil(this.wantedCooldown)}s`;
-            else if (!this.policeHaveArrived) text = `${tier.name} RESPONDING`;
-            else text = `${tier.name} · ${this._liveFoot()} ON SCENE`;
+            if (zoneOnly) text = 'They are searching here. Stay out of sight';
+            else if (this.phase === 'break') text = `Holding back, ${called(POLICE_TIERS[Math.min(POLICE_TIERS.length - 1, this.tier + 1)])} on the way`;
+            else if (this.isEvading) text = `${tier} searching, hide for ${Math.ceil(this.wantedCooldown)} s`;
+            else if (!this.policeHaveArrived) text = `${tier} on the way`;
+            else text = `${tier}, ${this._liveFoot()} on scene`;
             if (h.title.textContent !== text) h.title.textContent = text;
         }
     }

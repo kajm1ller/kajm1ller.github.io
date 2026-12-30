@@ -93,36 +93,27 @@ function buildOpenTrunk(v, modelId) {
 /** The panel: what you've got on one side, what's in the car on the other. */
 class TrunkPanel {
     constructor(onMove, onClose) {
-        const el = document.createElement('div');
-        el.style.cssText = 'position:fixed;inset:0;margin:auto;width:min(720px,94vw);height:min(460px,86vh);z-index:60;display:none;flex-direction:column;background:rgba(16,17,20,0.94);border:1px solid rgba(255,255,255,0.14);border-radius:14px;color:#eee;font:14px system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.6)';
-        const head = document.createElement('div');
-        head.style.cssText = 'display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,0.1);font-weight:700';
-        this.title = document.createElement('div');
-        this.title.style.flex = '1';
+        const make = (cls, text = '') => { const d = document.createElement('div'); d.className = cls; d.textContent = text; return d; };
+        const el = make('ui-window');
+        el.id = 'trunk-panel';
+        el.style.display = 'none';
+        const head = make('ui-head');
+        this.title = make('ui-title ui-grow');
         const close = document.createElement('button');
-        close.textContent = 'Close (E)';
-        close.style.cssText = 'background:#2c2e34;color:#eee;border:0;border-radius:8px;padding:6px 12px;cursor:pointer;font:600 13px system-ui';
+        close.className = 'ui-btn';
+        close.textContent = 'Close';
         close.onclick = () => onClose();
         head.append(this.title, close);
-        const body = document.createElement('div');
-        body.style.cssText = 'flex:1;display:flex;min-height:0';
+        const body = make('cols');
         const col = (name) => {
-            const c = document.createElement('div');
-            c.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid rgba(255,255,255,0.08)';
-            const h = document.createElement('div');
-            h.style.cssText = 'padding:8px 14px;font:700 12px system-ui;text-transform:uppercase;letter-spacing:.06em;opacity:.65';
-            h.textContent = name;
-            const list = document.createElement('div');
-            list.style.cssText = 'flex:1;overflow-y:auto;padding:0 8px 10px;scrollbar-color:#555 transparent';
+            const c = make('col'), h = make('ui-label', name), list = make('list');
             c.append(h, list);
             body.appendChild(c);
             return { list, h, name };
         };
         this.mine = col('On you');
         this.car = col('In the trunk');
-        const foot = document.createElement('div');
-        foot.style.cssText = 'padding:7px 16px;font-size:12px;opacity:.6;border-top:1px solid rgba(255,255,255,0.08)';
-        foot.textContent = 'Click a thing to move it across. Right click moves just one of a pile.';
+        const foot = make('ui-foot', 'Click a thing to move it across. Right click moves one of a pile.');
         el.append(head, body, foot);
         document.body.appendChild(el);
         this.el = el;
@@ -141,15 +132,11 @@ class TrunkPanel {
             if (!def || def.droppable === false) return;
             n++;
             const row = document.createElement('div');
-            row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding:6px 9px;margin-top:3px;border-radius:7px;background:rgba(255,255,255,0.05);cursor:pointer;user-select:none';
-            row.onmouseenter = () => { row.style.background = 'rgba(255,255,255,0.14)'; };
-            row.onmouseleave = () => { row.style.background = 'rgba(255,255,255,0.05)'; };
+            row.className = 'ui-opt ui-row';
             const name = document.createElement('span');
             name.textContent = def.name;
-            name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
             const count = document.createElement('span');
-            count.textContent = s.count > 1 ? `x${s.count}` : '';
-            count.style.opacity = '.7';
+            count.textContent = s.count > 1 ? s.count : '';
             row.append(name, count);
             row.onclick = () => this.onMove(from, i, Infinity);
             row.oncontextmenu = (e) => { e.preventDefault(); this.onMove(from, i, 1); };
@@ -157,7 +144,8 @@ class TrunkPanel {
         });
         if (!n) {
             const e = document.createElement('div');
-            e.style.cssText = 'padding:14px;opacity:.45;text-align:center';
+            e.className = 'ui-sub';
+            e.style.padding = '8px 10px';
             e.textContent = 'Empty';
             col.list.appendChild(e);
         }

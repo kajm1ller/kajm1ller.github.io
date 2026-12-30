@@ -6,13 +6,13 @@
  * takes every key, their going up too), paste }. A window's
  * own things are in `win.s`. Whatever changes a computer goes through a command line (desk.inTerminal / quietly / lab.act).
  */
-import { UI, Field } from './desktop.js';
+import { UI, Field, WALLS } from './desktop.js';
 import { browser } from './browser.js';
 import { pocket } from './pocket.js';
 import { complete } from './shell.js';
 import { SERVICES, VIRUSES, strength } from './machine.js';
 
-const TERM = ['#d6e2e0', '#7d9297', '#7fd68a', '#f2c14e', '#ff8272', '#6ec5e8', '#f0b97a'];
+const TERM = ['#e3e6e9', '#8d949d', '#6cc492', '#e8bd5c', '#f0786c', '#7fb4e6', '#f3f4f5'];
 const ago = (s) => (s < 60 ? `${Math.max(0, Math.floor(s))} s` : `${Math.floor(s / 60)} min`);
 /** Computers you could pick: every other one, by name. */
 const others = (d) => d.lab.machines.filter((m) => m !== d.m);
@@ -20,7 +20,7 @@ const canEnter = (d, m) => m.up && d.m.keys[m.ip] === m.epoch && !!d.lab.net.pat
 
 export const APPS = {
     terminal: {
-        title: 'Terminal', col: '#23343b', w: 700, h: 440, many: true, minW: 360,
+        title: 'Terminal', col: '#2b2f35', w: 700, h: 440, many: true, minW: 360,
         icon(c) { c.beginPath(); c.moveTo(-10, -8); c.lineTo(-2, 0); c.lineTo(-10, 8); c.moveTo(2, 9); c.lineTo(11, 9); c.stroke(); },
         init(w, d, arg) {
             w.s.tag = arg || `t-${d.lab.who}-${++d.termN}`;
@@ -34,7 +34,7 @@ export const APPS = {
         draw(w, d, x, y, ww, hh, focus) {
             const s = w.s.sh, L = 18, c = d.c;
             w.title = s.stack.length > 1 ? `Terminal: ${s.at.m.name}` : 'Terminal';
-            d.rect(x, y, ww, hh, s.stack.length > 1 ? '#241318' : '#0f1c21');
+            d.rect(x, y, ww, hh, s.stack.length > 1 ? '#231517' : UI.dark);
             c.font = `14px ${UI.mono}`;
             const cw = c.measureText('M').width, cols = Math.max(10, Math.floor((ww - 22) / cw)), rows = Math.floor((hh - 14) / L);
             const out = [];
@@ -79,17 +79,17 @@ export const APPS = {
     },
 
     network: {
-        title: 'Network', col: '#0f7c7a', w: 860, h: 560, at: [150, 60], live: 0.1, minW: 640, minH: 420,
+        title: 'Network', col: '#2f6f73', w: 860, h: 560, at: [150, 60], live: 0.1, minW: 640, minH: 420,
         icon(c) { c.beginPath(); c.moveTo(0, -8); c.lineTo(-9, 7); c.moveTo(0, -8); c.lineTo(9, 7); c.stroke(); for (const [x, y] of [[0, -9], [-10, 8], [10, 8]]) { c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill(); } },
         init(w) { w.s.pick = 'core'; },
         draw(w, d, x, y, ww, hh) {
             const net = d.lab.net, side = 236, mw = ww - side, c = d.c;
-            d.rect(x, y, mw, hh, '#14242a');
+            d.rect(x, y, mw, hh, UI.dark);
             const P = (n) => [x + 24 + n.map[0] * (mw - 48), y + 34 + n.map[1] * (hh - 80)];
             for (const l of net.links) {
                 const [ax, ay] = P(net.nodes.get(l.a)), [bx, by] = P(net.nodes.get(l.b)), u = Math.min(1, l.load / l.mbps);
                 c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by);
-                c.strokeStyle = !l.up ? '#3a2a2a' : u > 0.7 ? '#e2553f' : u > 0.1 ? '#f2c14e' : '#48626b'; c.lineWidth = 2 + u * 5; c.stroke();
+                c.strokeStyle = !l.up ? '#3d2a2a' : u > 0.7 ? '#ee5d50' : u > 0.1 ? '#e8bd5c' : '#4a515a'; c.lineWidth = 2 + u * 5; c.stroke();
             }
             for (const p of d.lab.pulses || []) {
                 const k = (net.t - p.t) / 0.45;
@@ -100,23 +100,23 @@ export const APPS = {
             for (const n of net.nodes.values()) {
                 const [nx, ny] = P(n), m = n.machine, r = n.kind === 'host' ? 17 : 13, down = m && !m.up;
                 const red = n.ip && n.ip.startsWith('10.0.2.'), pick = w.s.pick === n.id;
-                if (pick) { c.beginPath(); c.arc(nx, ny, r + 6, 0, 7); c.strokeStyle = '#f0b97a'; c.lineWidth = 2; c.stroke(); }
+                if (pick) { c.beginPath(); c.arc(nx, ny, r + 6, 0, 7); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke(); }
                 c.beginPath();
                 if (n.kind === 'host') c.roundRect(nx - r, ny - r * 0.75, r * 2, r * 1.5, 4); else c.arc(nx, ny, r, 0, 7);
-                c.fillStyle = down ? '#3b464a' : n === d.m.node ? UI.teal : red ? '#a33327' : n.kind === 'host' ? '#4d7180' : '#6b7f86';
+                c.fillStyle = down ? '#363b42' : n === d.m.node ? UI.main : red ? '#a33327' : n.kind === 'host' ? '#5b6672' : '#7b838d';
                 c.fill();
-                if (m && m.virus && (n === d.m.node || canEnter(d, m))) { c.beginPath(); c.arc(nx + r, ny - r * 0.7, 6, 0, 7); c.fillStyle = '#ff5a48'; c.fill(); }
-                else if (m && m !== d.m && canEnter(d, m)) { c.beginPath(); c.arc(nx + r, ny - r * 0.7, 6, 0, 7); c.fillStyle = '#7fd68a'; c.fill(); }
-                d.text(n.name, nx, ny + r + 11, { size: 12, col: down ? '#6f7d80' : '#d6e2e0', align: 'center', bold: n === d.m.node });
+                if (m && m.virus && (n === d.m.node || canEnter(d, m))) { c.beginPath(); c.arc(nx + r, ny - r * 0.7, 6, 0, 7); c.fillStyle = '#ee5d50'; c.fill(); }
+                else if (m && m !== d.m && canEnter(d, m)) { c.beginPath(); c.arc(nx + r, ny - r * 0.7, 6, 0, 7); c.fillStyle = '#6cc492'; c.fill(); }
+                d.text(n.name, nx, ny + r + 11, { size: 12, col: down ? '#6f767f' : '#e3e6e9', align: 'center', bold: n === d.m.node });
                 d.hit(nx - 24, ny - 22, 48, 58, { click: () => { w.s.pick = n.id; w.s.plant = false; } });
             }
-            d.text('Green dot: you can get in. Red dot: something is planted there.', x + 14, y + hh - 14, { size: 12, col: '#7d9297' });
+            d.text('Green dot: you can get in. Red dot: something is planted there.', x + 14, y + hh - 14, { size: 12, col: '#8d949d' });
             // the one that's picked, and what can be done to it
             const n = net.nodes.get(w.s.pick), m = n.machine, sx = x + mw + 14, sw = side - 28;
             d.rect(x + mw, y, side, hh, UI.paper);
             d.text(n.name, sx, y + 24, { size: 19, bold: true, max: sw });
             d.text(n.ip || 'passes things on', sx, y + 46, { mono: !!n.ip, size: 13, col: UI.soft });
-            if (n === d.m.node) { d.text('This computer', sx, y + 70, { col: UI.teal, bold: true }); return; }
+            if (n === d.m.node) { d.text('This computer', sx, y + 70, { col: UI.main, bold: true }); return; }
             if (!n.ip) return;
             const go = (line) => () => d.inTerminal(line), half = (sw - 8) / 2;
             let ty = y + 66;
@@ -132,7 +132,7 @@ export const APPS = {
             pair(['Flood', go(`flood ${n.name}`)], ['Plant...', () => { w.s.plant = !w.s.plant; }, { off: !inside, on: w.s.plant && inside }]);
             if (w.s.plant && inside) for (const [k, t] of Object.entries(VIRUSES)) {
                 const hot = d.hit(sx - 6, ty - 2, sw + 12, 38, { click: () => { w.s.plant = false; d.inTerminal(`plant ${n.name} ${k}`); } });
-                if (hot) d.rect(sx - 6, ty - 2, sw + 12, 38, UI.white, 4);
+                if (hot) d.rect(sx - 6, ty - 2, sw + 12, 38, UI.hover, 4);
                 d.text(k, sx, ty + 9, { bold: true, size: 13 }); d.text(t, sx, ty + 25, { size: 11.5, col: UI.soft, max: sw });
                 ty += 40;
             } else if (!inside) d.wrap('To plant something or see its files, get in first: break in through a hole, crack the password, or log in.', sw, { size: 12.5 }).forEach((l, i) => d.text(l, sx, ty + 10 + i * 17, { size: 12.5, col: UI.soft }));
@@ -189,7 +189,7 @@ export const APPS = {
     },
 
     files: {
-        title: 'Files', col: '#b98a2b', w: 560, h: 400, many: true, minW: 480,
+        title: 'Files', col: '#a37a24', w: 560, h: 400, many: true, minW: 480,
         icon(c) { c.beginPath(); c.moveTo(-12, 9); c.lineTo(-12, -8); c.lineTo(-4, -8); c.lineTo(-1, -5); c.lineTo(12, -5); c.lineTo(12, 9); c.closePath(); c.stroke(); },
         init(w, d, arg) { w.s.on = d.m.id; w.s.path = '/home'; w.s.sel = null; w.s.name = null; if (arg) this.arg(w, d, arg); },
         arg(w, d, arg) { w.s.on = arg; w.s.path = '/home'; w.s.sel = null; },
@@ -200,7 +200,7 @@ export const APPS = {
             d.rect(x, y, side, hh, UI.panel);
             [d.m, ...others(d).filter((o) => canEnter(d, o))].forEach((o, i) => {
                 const iy = y + 10 + i * 30, on = o === m;
-                if (d.hit(x + 6, iy, side - 12, 28, { click: () => this.arg(w, d, o.id) }) || on) d.rect(x + 6, iy, side - 12, 28, on ? UI.teal : UI.white, 4);
+                if (d.hit(x + 6, iy, side - 12, 28, { click: () => this.arg(w, d, o.id) }) || on) d.rect(x + 6, iy, side - 12, 28, on ? UI.main : UI.hover, 4);
                 d.text(o === d.m ? 'This computer' : o.name, x + 16, iy + 14.5, { size: 13, col: on ? '#fff' : UI.ink });
             });
             const lx = x + side, lw = ww - side;
@@ -214,8 +214,8 @@ export const APPS = {
                 const off = d.scroll(s, 'off', lx, top, lw, lh, list.length * 28);
                 list.forEach((e, i) => {
                     const iy = top + i * 28 - off, p = m.resolve(e.name, s.path), open = () => { if (e.dir) { s.path = p; s.sel = null; } else d.open('notepad', { on: m.id, path: p }); };
-                    if (d.hit(lx, iy, lw - 8, 28, { click: () => { s.sel = p; s.to = false; }, dbl: open }) || s.sel === p) d.rect(lx, iy, lw, 28, s.sel === p ? '#cfe4e1' : UI.paper);
-                    if (e.dir) d.rect(lx + 16, iy + 8, 17, 13, '#d9a93f', 2); else d.rect(lx + 18, iy + 6, 13, 17, '#fff', 1, '#8a8474');
+                    if (d.hit(lx, iy, lw - 8, 28, { click: () => { s.sel = p; s.to = false; }, dbl: open }) || s.sel === p) d.rect(lx, iy, lw, 28, s.sel === p ? UI.pale : UI.paper);
+                    if (e.dir) d.rect(lx + 16, iy + 8, 17, 13, '#d9a93f', 2); else d.rect(lx + 18, iy + 6, 13, 17, '#fff', 1, UI.faint);
                     d.text(e.name, lx + 44, iy + 14.5, { max: lw - 170 });
                     d.text(e.dir ? `${e.size} inside` : `${e.size} bytes`, lx + lw - 20, iy + 14.5, { size: 12, col: UI.soft, align: 'right' });
                 });
@@ -282,7 +282,7 @@ export const APPS = {
             d.clip(x, top, ww, h, () => {
                 const off = d.scroll(s, 'off', x, top, ww, h, rows.length * L + 12);
                 rows.forEach(([, t], i) => { const ly = top + 16 + i * L - off; if (ly > top - 20 && ly < top + h + 20) { c.font = `14px ${UI.mono}`; c.textAlign = 'left'; c.fillStyle = UI.ink; c.fillText(t, x + 12, ly); } });
-                if (focus && !s.name && !s.ro && d.t % 1.06 < 0.53) d.rect(x + 12 + (f.c - rows[cr][0]) * cw, top + 7 + cr * L - off, 1.5, 18, UI.teal);
+                if (focus && !s.name && !s.ro && d.t % 1.06 < 0.53) d.rect(x + 12 + (f.c - rows[cr][0]) * cw, top + 7 + cr * L - off, 1.5, 18, UI.main);
             });
         },
         _save(w, d) {
@@ -328,7 +328,7 @@ export const APPS = {
             d.rect(x, y, side, hh, UI.panel);
             others(d).filter((o) => o.services.chat.on || m.inbox.some((i) => i.from === o.ip)).forEach((o, i) => {
                 const iy = y + 8 + i * 32, on = s.to === o.ip;
-                if (d.hit(x + 6, iy, side - 12, 30, { click: () => { s.to = o.ip; } }) || on) d.rect(x + 6, iy, side - 12, 30, on ? UI.teal : UI.white, 4);
+                if (d.hit(x + 6, iy, side - 12, 30, { click: () => { s.to = o.ip; } }) || on) d.rect(x + 6, iy, side - 12, 30, on ? UI.main : UI.hover, 4);
                 d.text(o.name, x + 16, iy + 15.5, { col: on ? '#fff' : UI.ink });
                 const n = m.inbox.filter((q) => q.from === o.ip).length;
                 if (n) d.text(n, x + side - 18, iy + 15.5, { size: 12, align: 'right', col: on ? '#fff' : UI.soft });
@@ -344,7 +344,7 @@ export const APPS = {
                     d.c.font = `14px ${UI.sans}`;
                     const bw = Math.max(...ls.map((l) => d.c.measureText(l).width)) + 24, bx = q.me ? lx + lw - bw - 14 : lx + 14;
                     by -= bh;
-                    d.rect(bx, by, bw, bh, q.me ? UI.teal : UI.panel, 9);
+                    d.rect(bx, by, bw, bh, q.me ? UI.main : UI.panel, 9);
                     ls.forEach((l, i) => d.text(l, bx + 12, by + 17 + i * 19, { col: q.me ? '#fff' : UI.ink }));
                     if (q.fail) d.text('not delivered', bx - 8, by + bh / 2, { size: 12, col: UI.bad, align: 'right' });
                     by -= 8;
@@ -371,9 +371,9 @@ export const APPS = {
         draw(w, d, x, y, ww, hh) {
             const m = d.m, gw = (ww - 48) / 2;
             d.text('Processor', x + 16, y + 20, { bold: true }); d.text(`${Math.round(m.cpu)}%`, x + 16 + gw, y + 20, { align: 'right', bold: true, col: m.cpu > 85 ? UI.bad : UI.ink });
-            d.graph(m.hist.cpu, x + 16, y + 34, gw, 110, 100, m.cpu > 85 ? '#ff7a66' : '#7fd68a');
+            d.graph(m.hist.cpu, x + 16, y + 34, gw, 110, 100, m.cpu > 85 ? '#ee5d50' : '#6cc492');
             d.text('Network', x + 32 + gw, y + 20, { bold: true }); d.text(`${Math.round(m.floodIn + m.floodOut)} Mbit/s`, x + 32 + gw * 2, y + 20, { align: 'right', bold: true });
-            d.graph(m.hist.net, x + 32 + gw, y + 34, gw, 110, 110, '#6ec5e8');
+            d.graph(m.hist.net, x + 32 + gw, y + 34, gw, 110, 110, '#7fb4e6');
             d.text(`${Math.round(m.temp)} C`, x + 16, y + 164, { bold: true, col: m.temp > 80 ? UI.bad : UI.ink });
             d.text(m.hot > 1 ? 'More than it can take: it will fall over soon' : m.cpu > 85 ? 'Working flat out' : 'Running normally', x + 70, y + 164, { col: m.hot > 1 ? UI.bad : UI.soft });
             const top = y + 182;
@@ -396,9 +396,9 @@ export const APPS = {
         draw(w, d, x, y) {
             const m = d.m;
             d.text('Desktop', x + 20, y + 24, { bold: true });
-            ['#2a7f80', '#7a4a86', '#7d1a1f', '#5f9a4f', '#46566e'].forEach((col, i) => {
+            WALLS.forEach((col, i) => {
                 const bx = x + 20 + i * 90;
-                d.rect(bx, y + 42, 80, 50, col, 5, m.wallpaper === i ? '#f0b97a' : null);
+                d.rect(bx, y + 42, 80, 50, col, 3);
                 if (m.wallpaper === i) d.text('in use', bx + 40, y + 67, { col: '#fff', size: 12, align: 'center' });
                 d.hit(bx, y + 42, 80, 50, { click: () => d.quietly(`wallpaper ${i + 1}`) });
             });
@@ -412,4 +412,4 @@ export const APPS = {
     }
 };
 
-export const PULSE = { icmp: '#7fd68a', tcp: '#6ec5e8', flood: '#ff6b52', virus: '#d678ff', lost: '#6b5b5b' };
+export const PULSE = { icmp: '#6cc492', tcp: '#7fb4e6', flood: '#ee5d50', virus: '#d678ff', lost: '#6b5b5b' };

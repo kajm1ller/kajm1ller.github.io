@@ -9,453 +9,8 @@
             margin: 0; 
             overflow: hidden;
         }
-        #loading {
-            position: fixed;
-            inset: 0;
-            background: #000;
-            color: #fff;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 18px;
-            font-family: Arial, sans-serif;
-            z-index: 1000;
-        }
-        #loading-ring { position: relative; width: 300px; height: 300px; max-width: 80vw; max-height: 80vw; display: flex; align-items: center; justify-content: center; }
-        #loading-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-        #loading-title { position: relative; font-size: 32px; letter-spacing: 4px; text-align: center; line-height: 1.2; }
-        #loading-fill { transition: stroke-dasharray 0.2s; }
-        #loading-text { font-size: 16px; color: #aaa; min-height: 20px; }
-        /* Graphics choice, asked before anything heavy loads */
-        #gfx-picker { display: none; flex-direction: column; align-items: center; gap: 10px; z-index: 2; }
-        #loading.gfx-pending #gfx-picker { display: flex; }
-        #loading.gfx-pending #loading-terminal, #loading.gfx-pending #loading-video-panel { visibility: hidden; }
-        #gfx-picker-title { font-size: 14px; letter-spacing: 3px; text-transform: uppercase; color: #aaa; }
-        #gfx-options { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-        .gfx-option {
-            width: 150px; padding: 12px 10px; box-sizing: border-box; text-align: center; cursor: pointer;
-            background: #000; color: #fff; border: 1px solid #555; font: inherit; font-size: 13px;
-        }
-        .gfx-option b { display: block; font-size: 16px; letter-spacing: 1px; margin-bottom: 4px; }
-        .gfx-option span { color: #aaa; }
-        .gfx-option:hover, .gfx-option.selected { border-color: #fff; background: #1a1a1a; }
-        #gfx-confirm { padding: 10px 36px; margin-top: 4px; cursor: pointer; background: #fff; color: #000; border: 0; font: inherit; font-size: 16px; }
-        /* Boot terminal (left) and finished video (right) beside the loading ring */
-        /* Left side of the screen, from the edge up to the loading ring */
-        #loading-terminal {
-            position: absolute;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: calc(50% - 175px);
-            box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-            background: #000;
-            font-family: Consolas, 'Courier New', monospace;
-        }
-        #loading-terminal-log {
-            flex: 1;
-            overflow-y: auto;
-            padding: 16px 20px;
-            font-size: 13px;
-            line-height: 1.5;
-            color: #fff;
-            white-space: pre-wrap;
-            word-break: break-word;
-            scrollbar-color: #fff #000;
-        }
-        #loading-terminal-log .term-ok { font-weight: bold; }
-        #loading-terminal-log .term-warn { text-decoration: underline; }
-        #loading-terminal-log .term-error { background: #fff; color: #000; }
-        #loading-video-panel {
-            position: absolute;
-            top: 50%;
-            transform: translateY(-50%);
-            width: min(30vw, 440px);
-            height: min(70vh, 560px);
-            box-sizing: border-box;
-            right: 24px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        #loading-video {
-            display: none;
-            max-width: 100%;
-            max-height: 100%;
-            border-radius: 8px;
-            background: #000;
-        }
-        @media (max-width: 900px) {
-            #loading-terminal { width: 50%; top: auto; height: 40vh; }
-            #loading-terminal-log { font-size: 10px; padding: 8px; }
-            #loading-video-panel { right: 8px; width: 42vw; height: 40vh; top: auto; bottom: 8px; transform: none; }
-        }
-        canvas {
-            display: block;
-        }
-
-        /* ================================================================
-           HUD: one look everywhere - translucent black panels, white text.
-           Elements sit in stacks pinned to the screen edges, so whatever is
-           showing lines up instead of overlapping.
-           ================================================================ */
-        :root {
-            --ui-bg: rgba(0, 0, 0, 0.55);
-            --ui-bg-strong: rgba(0, 0, 0, 0.78);
-            --ui-fg: #ffffff;
-            --ui-dim: rgba(255, 255, 255, 0.62);
-            --ui-faint: rgba(255, 255, 255, 0.22);
-            --ui-radius: 6px;
-            --ui-gap: 8px;
-            --ui-edge: 12px;
-            --ui-font: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        }
-
-        .hud-stack {
-            position: absolute;
-            display: flex;
-            flex-direction: column;
-            gap: var(--ui-gap);
-            z-index: 100;
-            pointer-events: none;
-        }
-        .hud-stack > * { pointer-events: none; }
-        .hud-row { display: flex; gap: var(--ui-gap); align-items: center; white-space: nowrap; }
-        #hud-tl { top: var(--ui-edge); left: var(--ui-edge); align-items: flex-start; }
-        #hud-tc { top: var(--ui-edge); left: 50%; transform: translateX(-50%); align-items: center; max-width: 46vw; }
-        #hud-tr { top: var(--ui-edge); right: var(--ui-edge); align-items: flex-end; }
-        #hud-center { top: calc(50% + 36px); left: 50%; transform: translateX(-50%); align-items: center; }
-        #hud-bl { bottom: var(--ui-edge); left: var(--ui-edge); align-items: flex-start; width: min(320px, 28vw); }
-        #hud-bc { bottom: var(--ui-edge); left: 50%; transform: translateX(-50%); align-items: center; max-width: 40vw; }
-        #hud-br { bottom: var(--ui-edge); right: var(--ui-edge); align-items: flex-end; }
-
-        /* Every panel, prompt, button and field */
-        #coords, #wanted-hud, #car-indicator, #ped-talk-indicator, #action-prompt, #ped-dialog, #car-speed-hud,
-        #radio-ui, #player-health-hud, #spray-hud, #color-picker, #dev-hud, #image-upload-btn,
-        #mode-indicator, #dev-menu-btn, #dev-menu, #plane-hud, #mp-status, #mp-chat-btn, #chat-input,
-        #game-toast, #name-input, #busted-overlay {
-            box-sizing: border-box;
-            background: var(--ui-bg);
-            color: var(--ui-fg);
-            font-family: var(--ui-font);
-            font-size: 14px;
-            line-height: 1.35;
-            border: none;
-            border-radius: var(--ui-radius);
-            box-shadow: none;
-            text-shadow: none;
-            padding: 8px 12px;
-        }
-        .ui-dim, .key-hint { color: var(--ui-dim); }
-        .ui-label {
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-        }
-
-        /* Buttons: black, a little darker on hover, outlined while pressed */
-        #start-btn, #name-input button, #image-upload-btn, #dev-menu-btn, #mp-chat-btn,
-        #radio-controls button, #radio-tune-row button, #radio-btn-source {
-            background: var(--ui-bg);
-            color: var(--ui-fg);
-            font-family: var(--ui-font);
-            border: none;
-            border-radius: var(--ui-radius);
-            cursor: pointer;
-            transition: background 0.12s, box-shadow 0.12s;
-        }
-        #start-btn:hover, #name-input button:hover, #image-upload-btn:hover, #dev-menu-btn:hover,
-        #mp-chat-btn:hover, #radio-controls button:hover, #radio-tune-row button:hover, #radio-btn-source:hover {
-            background: var(--ui-bg-strong);
-        }
-        #radio-controls button:active, #radio-tune-row button:active, #radio-btn-source:active, #image-upload-btn.has-image {
-            background: var(--ui-bg-strong);
-            box-shadow: inset 0 0 0 1px var(--ui-fg);
-        }
-
-        #start-btn {
-            display: none;
-            padding: 12px 40px;
-            font-size: 20px;
-            box-shadow: inset 0 0 0 1px var(--ui-fg);
-        }
-        #start-btn:hover { background: var(--ui-fg); color: #000; }
-
-        /* ---- Top left: dev menu button, multiplayer status ---- */
-        #dev-menu-btn { display: none; pointer-events: auto; }
-        #mp-bar { display: none; align-items: center; gap: var(--ui-gap); pointer-events: auto; }
-        #mp-status { cursor: default; }
-        #mp-status.offline { cursor: pointer; color: var(--ui-dim); }
-
-        /* ---- Top centre: fly-cam help, notices ---- */
-        #dev-hud { display: none; white-space: pre; text-align: center; }
-        #game-toast { display: none; text-align: center; }
-
-        /* ---- Top right: position, wanted level ---- */
-        #coords { font-variant-numeric: tabular-nums; }
-        #wanted-hud { display: none; text-align: center; user-select: none; }
-        #wanted-stars { font-size: 24px; letter-spacing: 4px; line-height: 1; margin-bottom: 4px; }
-        .wanted-star { color: var(--ui-faint); transition: color 0.15s; }
-        .wanted-star.active { color: var(--ui-fg); }
-        #wanted-title { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
-
-        /* ---- Centre, under the crosshair: interaction prompts ---- */
-        #car-indicator, #ped-talk-indicator, #action-prompt { display: none; font-size: 15px; font-weight: 600; }
-        #minimap { display: none; position: fixed; top: 14px; left: 14px; width: 176px; height: 176px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.85); box-shadow: 0 2px 10px rgba(0,0,0,0.5); z-index: 40; pointer-events: none; }
-        #minimap-street { display: none; position: fixed; top: 196px; left: 14px; width: 176px; text-align: center; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; z-index: 40; pointer-events: none; }
-        #robbery-bar { display: none; width: 200px; height: 8px; margin: 6px auto 0; border: 1px solid var(--ui-fg); border-radius: 4px; overflow: hidden; }
-        #robbery-fill { width: 0; height: 100%; background: var(--ui-fg); }
-
-        /* ---- Top right: money ---- */
-        #money-hud { position: relative; text-align: right; user-select: none; }
-        #money-hud .money-value { font-family: var(--ui-font); font-weight: 800; font-size: 24px; letter-spacing: 0.5px; color: #8dffbe;
-            font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0,0,0,0.65), 0 0 10px rgba(0,0,0,0.45); }
-        #money-hud .money-pops { position: absolute; right: 0; top: 100%; display: flex; flex-direction: column; align-items: flex-end; }
-        .money-pop { font-family: var(--ui-font); font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums;
-            text-shadow: 0 2px 0 rgba(0,0,0,0.65); animation: moneyPop 1.8s ease-out forwards; }
-        .money-pop.up { color: #8dffbe; }
-        .money-pop.down { color: #ff7a8c; }
-        @keyframes moneyPop { 0% { opacity: 0; transform: translateY(-6px); } 10% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(8px); } }
-        #scope-overlay { position: fixed; inset: 0; z-index: 90; pointer-events: none; display: none;
-            background: radial-gradient(circle at 50% 50%, transparent 0, transparent 34vmin, rgba(0,0,0,0.92) 34.3vmin); }
-        #scope-overlay::before, #scope-overlay::after { content: ''; position: absolute; background: rgba(0,0,0,0.85); }
-        #scope-overlay::before { left: calc(50% - 34vmin); width: 68vmin; top: 50%; height: 1px; }
-        #scope-overlay::after { top: calc(50% - 34vmin); height: 68vmin; left: 50%; width: 1px; }
-
-        /* ---- Bottom left: chat, radio ---- */
-        #chat-log {
-            width: 100%;
-            font-family: var(--ui-font);
-            font-size: 14px;
-            color: var(--ui-fg);
-            text-shadow: 0 1px 2px #000, 0 0 4px #000;
-        }
-        #chat-log .line { margin-top: 2px; word-wrap: break-word; transition: opacity 1.5s; }
-        #chat-log .line.old { opacity: 0; }
-        #chat-log .line .who { font-weight: 700; }
-        #chat-log .line.system { color: var(--ui-dim); font-style: italic; }
-        #chat-input {
-            display: none;
-            width: 100%;
-            font-size: 15px;
-            outline: none;
-            pointer-events: auto;
-            box-shadow: inset 0 0 0 1px var(--ui-faint);
-        }
-        #chat-input::placeholder { color: var(--ui-dim); }
-        #radio-ui {
-            display: none;
-            width: 100%;
-            padding: 10px 12px;
-            pointer-events: auto;
-            user-select: none;
-        }
-        #radio-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-        #radio-badge { flex: none; }
-        #radio-track-title {
-            font-size: 14px;
-            font-weight: 600;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            min-width: 0;
-        }
-        #radio-controls { display: flex; gap: 6px; margin-bottom: 8px; }
-        #radio-controls button { flex: 1; padding: 6px 8px; font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, 0.4); }
-        #radio-volume-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-        #radio-volume-slider { flex: 1; min-width: 0; accent-color: var(--ui-fg); cursor: pointer; height: 5px; }
-        #radio-volume-val { color: var(--ui-dim); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-        /* the real-radio tuner (radioTuner.js) */
-        #radio-tuner { display: none; margin-bottom: 8px; }
-        #radio-ui.tuner #radio-tuner { display: block; }
-        #radio-ui.tuner #radio-track-title { display: none; }
-        #radio-dial-row { display: flex; align-items: baseline; gap: 8px; }
-        #radio-freq { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; line-height: 1; }
-        #radio-unit { font-size: 11px; color: var(--ui-dim); }
-        #radio-st { font-size: 10px; font-weight: 700; color: var(--ui-dim); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; visibility: hidden; }
-        #radio-bars { margin-left: auto; display: flex; align-items: flex-end; gap: 2px; height: 14px; }
-        #radio-bars i { width: 4px; background: rgba(255, 255, 255, 0.18); border-radius: 1px; }
-        #radio-bars i.on { background: var(--ui-fg); }
-        #radio-station { font-size: 13px; font-weight: 600; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; }
-        #radio-rds { font-size: 12px; color: var(--ui-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }
-        #radio-scale { position: relative; height: 10px; margin-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.25);
-            background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 1px, transparent 1px 10%); cursor: ew-resize; }
-        #radio-needle { position: absolute; top: -4px; width: 2px; height: 14px; background: #ff5a4a; transform: translateX(-1px); }
-        #radio-tune-row { display: none; gap: 6px; margin-bottom: 8px; }
-        #radio-ui.tuner #radio-tune-row { display: flex; }
-        #radio-tune-row button { flex: 1; padding: 5px 6px; font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, 0.4); }
-
-        /* ---- Bottom centre: speech, vehicle readouts, weapon bar ---- */
-        #ped-dialog { display: none; min-width: 260px; max-width: 100%; text-align: center; font-size: 15px; }
-        #ped-dialog-speaker { margin-bottom: 4px; color: var(--ui-dim); }
-        #plane-hud { display: none; text-align: center; font-variant-numeric: tabular-nums; }
-        #plane-hud-hint { margin-top: 4px; font-size: 11px; color: var(--ui-dim); }
-        #plane-hud-line.warn { font-weight: 700; text-decoration: underline; }
-        #car-speed-hud { display: none; font-size: 15px; font-variant-numeric: tabular-nums; }
-        #spray-hud { display: none; text-align: center; max-width: 100%; }
-        #spray-hud .weapon-bar { font-weight: 600; }
-        #spray-hud .weapon-bar .current { text-decoration: underline; text-underline-offset: 3px; }
-        #spray-hud .weapon-help { font-size: 12px; color: var(--ui-dim); margin-top: 2px; }
-        #color-picker {
-            display: none;
-            pointer-events: auto;
-            gap: 6px;
-            flex-wrap: wrap;
-            justify-content: center;
-            max-width: 280px;
-        }
-        .color-swatch {
-            width: 26px;
-            height: 26px;
-            border-radius: 50%;
-            box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
-            cursor: pointer;
-            transition: transform 0.1s;
-        }
-        .color-swatch:hover { transform: scale(1.15); }
-        .color-swatch.active { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px #000; transform: scale(1.2); }
-
-        /* ---- Bottom right: spray mode, image upload, health ---- */
-        #mode-indicator { display: none; }
-        #image-upload-btn { display: none; pointer-events: auto; }
-        #player-health-hud { display: flex; align-items: center; gap: 10px; user-select: none; }
-        #player-health-bar { width: 120px; height: 8px; background: var(--ui-faint); border-radius: 4px; overflow: hidden; }
-        #player-health-fill { width: 100%; height: 100%; background: var(--ui-fg); transition: width 0.15s ease; }
-        #player-health-val { font-size: 12px; font-weight: 600; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
-
-        /* ---- Centre screen ---- */
-        #crosshair {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            z-index: 100;
-            pointer-events: none;
-            display: none;
-        }
-        #crosshair .h, #crosshair .v { position: absolute; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 2px rgba(0, 0, 0, 0.8); }
-        #crosshair .h { width: 20px; height: 2px; left: -10px; top: -1px; }
-        #crosshair .v { width: 2px; height: 20px; left: -1px; top: -10px; }
-        #busted-overlay {
-            display: none;
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            padding: 16px 40px;
-            font-size: 64px;
-            font-weight: 800;
-            letter-spacing: 10px;
-            z-index: 250;
-            pointer-events: none;
-        }
-        #damage-flash {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: radial-gradient(ellipse at center, rgba(220, 38, 38, 0) 30%, rgba(220, 38, 38, 0.45) 100%);
-            pointer-events: none;
-            z-index: 999;
-        }
-        #death-fade {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: #000;
-            opacity: 0;
-            transition: opacity 1.2s ease;
-            pointer-events: none;
-            z-index: 240;
-        }
-
-        /* ---- Dialogs ---- */
-        #name-input, #dev-menu {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: var(--ui-bg-strong);
-            padding: 18px 22px;
-        }
-        #name-input { display: none; z-index: 200; text-align: center; font-size: 16px; padding: 24px 36px; }
-        #name-input input {
-            box-sizing: border-box;
-            width: 220px;
-            padding: 9px 10px;
-            font-family: var(--ui-font);
-            font-size: 16px;
-            text-align: center;
-            color: var(--ui-fg);
-            background: var(--ui-bg);
-            border: none;
-            border-radius: var(--ui-radius);
-            box-shadow: inset 0 0 0 1px var(--ui-faint);
-            outline: none;
-        }
-        #name-input input:focus { box-shadow: inset 0 0 0 1px var(--ui-fg); }
-        #name-input button { padding: 10px 28px; font-size: 16px; }
-        /* The settings menu (` or Esc): tabs down the left, the open one's rows on the right */
-        #dev-menu {
-            display: none; z-index: 300; user-select: none; padding: 0; overflow: hidden; color-scheme: dark;
-            width: min(860px, 94vw); height: min(620px, 88vh); background: rgba(12, 14, 18, 0.94);
-            grid-template: auto minmax(0, 1fr) auto / 178px minmax(0, 1fr);
-        }
-        #dev-menu.open { display: grid; }
-        #dev-menu-title {
-            grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center;
-            padding: 14px 16px 14px 22px; border-bottom: 1px solid var(--ui-faint); font-size: 18px; font-weight: 600;
-        }
-        #dev-menu-title span { font-size: 12px; font-weight: 400; color: var(--ui-dim); margin-left: auto; margin-right: 14px; }
-        #dev-menu button { font: inherit; color: var(--ui-fg); border: 0; border-radius: var(--ui-radius); background: rgba(255, 255, 255, 0.1); cursor: pointer; }
-        #dev-menu button:hover { background: rgba(255, 255, 255, 0.2); }
-        #dev-menu button:disabled { opacity: 0.4; cursor: default; }
-        #dev-menu :focus-visible { outline: 2px solid var(--ui-fg); outline-offset: 1px; }
-        #dev-menu #set-close { padding: 6px 14px; font-size: 14px; }
-        #set-tabs { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-right: 1px solid var(--ui-faint); overflow: auto; }
-        #dev-menu #set-tabs button { text-align: left; padding: 9px 12px; background: none; color: var(--ui-dim); }
-        #dev-menu #set-tabs button:hover { color: var(--ui-fg); background: rgba(255, 255, 255, 0.07); }
-        #dev-menu #set-tabs button[aria-selected="true"] { color: #000; background: var(--ui-fg); font-weight: 600; }
-        #set-panels { overflow-y: auto; padding: 8px 22px 20px; }
-        #set-panels section { display: none; }
-        #set-panels section.on { display: block; }
-        #set-panels h3 { margin: 20px 0 4px; font-size: 14px; font-weight: 600; }
-        .set-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 44px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.09); }
-        label.set-row { cursor: pointer; }
-        .set-name small { display: block; margin-top: 1px; font-size: 12px; color: var(--ui-dim); }
-        .set-ctl { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; flex: none; max-width: 66%; }
-        .set-ctl output, .set-ctl .set-val { min-width: 52px; text-align: right; font-size: 13px; color: var(--ui-dim); font-variant-numeric: tabular-nums; }
-        #dev-menu input[type="range"] { width: 190px; accent-color: var(--ui-fg); cursor: pointer; }
-        #dev-menu select, #dev-menu input[type="number"] { font: inherit; padding: 6px 8px; color: var(--ui-fg); background: #23262c; border: 1px solid var(--ui-faint); border-radius: var(--ui-radius); }
-        #dev-menu input[type="number"] { width: 62px; }
-        #dev-menu .set-ctl button { padding: 7px 14px; }
-        #dev-menu .set-ctl button[aria-pressed="true"] { background: var(--ui-fg); color: #000; }
-        #dev-menu .set-switch { appearance: none; -webkit-appearance: none; position: relative; width: 42px; height: 24px; margin: 0; flex: none; border-radius: 12px; background: rgba(255, 255, 255, 0.2); cursor: pointer; transition: background 0.12s; }
-        #dev-menu .set-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 0.12s; }
-        #dev-menu .set-switch:checked { background: #35a35c; }
-        #dev-menu .set-switch:checked::after { transform: translateX(18px); }
-        #set-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 16px 10px 22px; border-top: 1px solid var(--ui-faint); }
-        #dev-menu-status { flex: 1; min-height: 16px; font-size: 13px; color: var(--ui-dim); }
-        #dev-menu #set-foot button { padding: 7px 14px; font-size: 13px; }
-        .set-keys { display: grid; grid-template-columns: 130px 1fr; gap: 6px 18px; margin: 6px 0 0; font-size: 13px; }
-        .set-keys dt { font-weight: 600; white-space: nowrap; }
-        .set-keys dd { margin: 0; color: var(--ui-dim); }
-        #set-console-out { margin: 8px 0 0; padding: 8px 10px; height: 170px; overflow-y: auto; white-space: pre-wrap; user-select: text; font: 12px/1.45 ui-monospace, Consolas, monospace; background: rgba(0, 0, 0, 0.45); border-radius: var(--ui-radius) var(--ui-radius) 0 0; }
-        #set-console-in { box-sizing: border-box; width: 100%; padding: 8px 10px; font: 12px/1.45 ui-monospace, Consolas, monospace; color: #fff; background: rgba(0, 0, 0, 0.6); border: 0; border-top: 1px solid var(--ui-faint); border-radius: 0 0 var(--ui-radius) var(--ui-radius); }
-        #fps-counter { display: none; padding: 4px 10px; background: var(--ui-bg); color: var(--ui-fg); border-radius: var(--ui-radius); font: 13px var(--ui-font); font-variant-numeric: tabular-nums; }
-        body.show-fps #fps-counter { display: block; }
-        body.no-crosshair #crosshair, body.no-coords #coords,
-        body.at-computer .hud-stack:not(#hud-tc), body.at-computer #minimap, body.at-computer #minimap-street { display: none !important; }
-        body.no-hud .hud-stack, body.no-hud #crosshair, body.no-hud #minimap, body.no-hud #minimap-street { display: none !important; }
-        @media (max-width: 700px) {
-            #dev-menu { width: 98vw; height: 94vh; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); }
-            #set-tabs { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--ui-faint); padding: 6px; }
-            #dev-menu #set-tabs button { white-space: nowrap; }
-            #dev-menu input[type="range"] { width: 130px; }
-        }
+        canvas { display: block; }
+        /* Everything on the screen looks as styles/game-ui.css says: its tokens and parts, the HUD, the settings menu, loading */
 
         /* ---- Phone: a 3D object in the viewmodel. The casino app is an iframe pinned onto its screen; on touch screens
            the nav buttons stand in for the arrow keys ---- */
@@ -513,7 +68,7 @@
             --sa-t: env(safe-area-inset-top, 0px);
             --m-glass: rgba(16, 18, 24, 0.42);
             --m-edge: rgba(255, 255, 255, 0.3);
-            --m-hot: #ffd54f;
+            --m-hot: var(--ui-accent);
         }
         #m-move-zone { position: absolute; left: 0; bottom: 0; width: 45%; height: 80%; pointer-events: auto; touch-action: none; }
         #m-look-zone { position: absolute; right: 0; top: 0; width: 55%; height: 100%; pointer-events: auto; touch-action: none; }
@@ -561,8 +116,7 @@
             -webkit-user-select: none;
             -webkit-tap-highlight-color: transparent;
             transition: transform 0.08s, background 0.08s, box-shadow 0.2s;
-            font: 700 11px/1 system-ui, -apple-system, sans-serif;
-            letter-spacing: 0.06em;
+            font: 600 13px/1 var(--ui-font);
         }
         .mb svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
         .mb.held { transform: scale(0.9); background: rgba(255, 255, 255, 0.3); }
@@ -570,7 +124,7 @@
         .mb.big svg { width: 38px; height: 38px; }
         .mb.small { width: 48px; height: 48px; }
         .mb.small svg { width: 22px; height: 22px; }
-        .mb.ready { color: var(--m-hot); box-shadow: inset 0 0 0 2.5px var(--m-hot), 0 0 18px rgba(255, 213, 79, 0.5); }
+        .mb.ready { color: var(--m-hot); box-shadow: inset 0 0 0 2.5px var(--m-hot); }
         .mb.on { color: var(--m-hot); }
         .mb.pedal { border-radius: 18px; width: 76px; height: 116px; }
         .mb.pedal.short { height: 88px; }
@@ -626,7 +180,7 @@
             -webkit-backdrop-filter: blur(6px);
             backdrop-filter: blur(6px);
             box-shadow: inset 0 0 0 1.5px var(--m-edge);
-            font: 700 13px/1 system-ui, -apple-system, sans-serif;
+            font: 600 15px/1 var(--ui-font);
             pointer-events: auto;
             touch-action: none;
             -webkit-tap-highlight-color: transparent;
@@ -650,9 +204,8 @@
         #m-menu.open { display: flex; }
         #m-menu-sheet {
             padding: 16px;
-            border-radius: 22px;
-            background: rgba(22, 24, 30, 0.94);
-            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+            border-radius: var(--ui-radius);
+            background: var(--ui-bg-strong);
             max-height: calc(100% - 24px);
             overflow-y: auto;
         }
@@ -665,18 +218,17 @@
             gap: 7px;
             height: 72px;
             border: 0;
-            border-radius: 14px;
+            border-radius: var(--ui-radius);
             color: #fff;
-            background: rgba(255, 255, 255, 0.07);
-            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-            font: 600 11px/1.1 system-ui, -apple-system, sans-serif;
+            background: var(--ui-raised);
+            font: 600 13px/1.1 var(--ui-font);
             text-align: center;
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
         }
         .mtile svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
         .mtile:active { background: rgba(255, 255, 255, 0.22); }
-        #m-sens-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: #fff; font: 600 13px system-ui, sans-serif; }
+        #m-sens-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: #fff; font: 600 15px var(--ui-font); }
         #m-sens-row input { flex: 1; }
         /* Held upright: ask for the phone sideways */
         #m-rotate {
@@ -690,17 +242,11 @@
             gap: 18px;
             background: #0b0c10;
             color: #fff;
-            font: 600 18px system-ui, -apple-system, sans-serif;
+            font: 600 20px var(--ui-font);
         }
         #m-rotate-icon { width: 46px; height: 76px; border: 3px solid #fff; border-radius: 9px; animation: m-turn 1.8s ease-in-out infinite; }
         @keyframes m-turn { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
         @media (orientation: portrait) { body.is-mobile #m-rotate { display: flex; } }
-
-        /* Narrow windows: slimmer bottom row so the three bottom stacks keep clear of each other */
-        @media (max-width: 1000px) {
-            #hud-bc { max-width: 34vw; }
-            #player-health-bar { width: 72px; }
-        }
 
         /* Touch devices: keep the page still; the bottom corners belong to the thumbs, so the corner
            stacks move up; desktop-only bits (key hints, coordinates, the dev and chat buttons, the
@@ -715,13 +261,14 @@
         body.is-mobile #hud-bc { max-width: 40vw; }
         body.is-mobile #radio-ui { padding: 8px 10px; }
         body.is-mobile #chat-log { font-size: 13px; }
-        body.is-mobile #plane-hud-hint, body.is-mobile .weapon-help, body.is-mobile .key-hint { display: none; }
+        body.is-mobile #weapon-help, body.is-mobile .key-hint { display: none; }
         body.is-mobile #mode-indicator, body.is-mobile #coords, body.is-mobile #image-upload-btn,
         body.is-mobile #hud-tl .hud-row, body.is-mobile #ww-hud, body.is-mobile #ww-reload { display: none !important; }
         body.is-mobile.mobile-vehicle #spray-hud { display: none !important; }
         body.is-mobile #dev-menu { height: 94vh; }
+        body.is-mobile #minimap-street { display: none !important; }
         body.is-mobile #minimap { width: 112px; height: 112px; top: calc(env(safe-area-inset-top, 0px) + 10px); left: calc(env(safe-area-inset-left, 0px) + 10px); }
-        body.is-mobile #hud-tl { top: calc(env(safe-area-inset-top, 0px) + 128px); }
+        body.is-mobile #hud-tl, body.is-mobile.has-minimap #hud-tl { top: calc(env(safe-area-inset-top, 0px) + 128px); }
         body.is-mobile #hud-tc { top: calc(env(safe-area-inset-top, 0px) + 58px); }
         body.is-mobile #hud-center { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 170px); }
         body.is-mobile #crosshair { opacity: 0.8; }
@@ -730,21 +277,21 @@
         /* DMT hyperspace: nothing of the game's interface, only what you see */
         /* the auto shop's mod screen (autoShop.js): its own menu over the car, the HUD away */
         body.mod-shop #hud-tl, body.mod-shop #hud-tc, body.mod-shop #hud-tr, body.mod-shop #hud-center, body.mod-shop #hud-bl,
-        body.mod-shop #hud-bc, body.mod-shop #hud-br, body.mod-shop #crosshair, body.mod-shop #minimap, body.mod-shop #minimap-street,
+        body.mod-shop #hud-bc, body.mod-shop #hud-br, body.mod-shop #hud-l, body.mod-shop #crosshair, body.mod-shop #minimap, body.mod-shop #minimap-street,
         body.mod-shop #coords, body.mod-shop #car-speed-hud, body.mod-shop #mode-indicator { display: none !important; }
         body.dmt-hyperspace > *:not(.game-view):not(#death-fade):not(#damage-flash):not(#busted-overlay) {
             opacity: 0 !important;
             transition: opacity 1.2s ease;
         }
     </style>
+    <link rel="preload" href="/media/fonts/Barlow-500.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="styles/game-ui.css">
 </head>
 <body>
     <div id="name-input">
-        <div style="margin-bottom:15px;">MULTIPLAYER: YOUR NAME</div>
-        <input type="text" id="player-name" maxlength="20" placeholder="Your Name">
-        <br><br>
-        <button id="join-btn">Join</button>
-        <button id="join-cancel">Cancel</button>
+        <label for="player-name">Join multiplayer</label>
+        <input type="text" id="player-name" maxlength="20" placeholder="Your name" autocomplete="off">
+        <div class="acts"><button id="join-cancel">Cancel</button><button id="join-btn">Join</button></div>
     </div>
     <div id="loading" class="gfx-pending">
         <div id="loading-ring">
@@ -767,15 +314,15 @@
                 <circle id="loading-fill" cx="150" cy="150" r="140" fill="none" stroke="url(#loading-grad)" stroke-width="10"
                         stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 150 150)"/>
             </svg>
-            <div id="loading-title">KAJ<br>SIMULATOR</div>
+            <div id="loading-title">Kaj<br>Simulator</div>
         </div>
         <div id="gfx-picker">
             <div id="gfx-picker-title">Choose your graphics</div>
             <div id="gfx-options">
-                <button type="button" class="gfx-option" data-quality="lowest"><b>Super low</b><span>Phones and weak laptops. Very Ugly</span></button>
-                <button type="button" class="gfx-option" data-quality="low"><b>Low</b><span>Balanced. For Mid range computers</span></button>
-                <button type="button" class="gfx-option" data-quality="high"><b>High</b><span>Play the Way Kaj intended you to play. Meant for Desktops</span></button>
-                <button type="button" class="gfx-option" data-quality="photo"><b>Photorealistic</b><span>Ray traced light, shadows and reflections. Needs a strong graphics card</span></button>
+                <button type="button" class="gfx-option" data-quality="lowest"><b>Super low</b><span>For phones and weak laptops. It looks rough.</span></button>
+                <button type="button" class="gfx-option" data-quality="low"><b>Low</b><span>For mid-range computers.</span></button>
+                <button type="button" class="gfx-option" data-quality="high"><b>High</b><span>The way Kaj meant it to be played. For desktops.</span></button>
+                <button type="button" class="gfx-option" data-quality="photo"><b>Photorealistic</b><span>Ray traced light, shadows and reflections. Needs a strong graphics card.</span></button>
             </div>
             <button type="button" id="gfx-confirm">Load game</button>
         </div>
@@ -792,6 +339,10 @@
         // Boot terminal on the loading screen: everything the game does while loading is echoed here.
         // A plain script so it exists before the game module runs (and catches its early errors).
         (function () {
+            // everything on the screen is drawn for 1080p and grows with a bigger window (styles/game-ui.css --ui-fit)
+            const fitUi = () => document.documentElement.style.setProperty('--ui-fit', Math.max(1, Math.min(2.2, innerHeight / 1080, innerWidth / 1700)).toFixed(3));
+            fitUi();
+            addEventListener('resize', fitUi);
             const logEl = document.getElementById('loading-terminal-log');
             const t0 = performance.now();
             const MAX_LINES = 400;
@@ -864,14 +415,15 @@
     <!-- HUD: stacks pinned to the screen edges (see .hud-stack) -->
     <div id="hud-tl" class="hud-stack">
         <div class="hud-row">
-            <button id="dev-menu-btn" type="button" title="Settings (` or Esc)">Settings (`)</button>
-            <div id="mp-bar"><span id="mp-status" class="offline">Single player</span><button id="mp-chat-btn" type="button" title="Chat (T)">Chat (T)</button></div>
+            <button id="dev-menu-btn" type="button" title="Settings (` or Esc)">Settings<span class="ui-key">Esc</span></button>
+            <div id="mp-bar"><span id="mp-status" class="offline">Single player</span><button id="mp-chat-btn" type="button" title="Chat (T)">Chat<span class="ui-key">T</span></button></div>
         </div>
     </div>
     <div id="hud-tc" class="hud-stack">
-        <div id="dev-hud">DEV FLY MODE
-WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
+        <div id="dev-hud">Fly camera
+WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leave</div>
         <div id="game-toast"></div>
+        <div id="witness-hud"></div>
     </div>
     <div id="hud-tr" class="hud-stack">
         <div id="money-hud"><div class="money-value">$0</div><div class="money-pops"></div></div>
@@ -879,32 +431,33 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         <div id="coords">X: 0.00<br>Y: 0.00<br>Z: 0.00</div>
         <div id="wanted-hud">
             <div id="wanted-stars">
-                <span class="wanted-star" data-star="1">★</span>
-                <span class="wanted-star" data-star="2">★</span>
-                <span class="wanted-star" data-star="3">★</span>
-                <span class="wanted-star" data-star="4">★</span>
-                <span class="wanted-star" data-star="5">★</span>
+                <span class="wanted-star" data-star="1"></span>
+                <span class="wanted-star" data-star="2"></span>
+                <span class="wanted-star" data-star="3"></span>
+                <span class="wanted-star" data-star="4"></span>
+                <span class="wanted-star" data-star="5"></span>
             </div>
-            <div id="wanted-title">POLICE PURSUIT</div>
+            <div id="wanted-title"></div>
         </div>
     </div>
     <div id="hud-center" class="hud-stack">
-        <div id="car-indicator"><span class="key-hint">(E) </span>Enter Car</div>
-        <div id="ped-talk-indicator"><span class="key-hint">(E) </span><span id="ped-talk-text">Talk</span></div>
-        <div id="action-prompt"><span class="key-hint">(E) </span><span id="action-prompt-text"></span></div>
+        <div id="car-indicator"><span class="key-hint ui-key">E</span>Get in</div>
+        <div id="ped-talk-indicator"><span class="key-hint ui-key">E</span><span id="ped-talk-text">Talk</span></div>
+        <div id="action-prompt"><span class="key-hint ui-key">E</span><span id="action-prompt-text"></span></div>
         <div id="robbery-bar"><div id="robbery-fill"></div></div>
     </div>
+    <div id="hud-l" class="hud-stack"></div>
     <div id="hud-bl" class="hud-stack">
         <div id="chat-log"></div>
         <input id="chat-input" type="text" maxlength="120" placeholder="Say something... (Enter to send, Esc to cancel)" autocomplete="off">
     <!-- The local console (/): LOCAL CONSOLE in the script, commands in js/game/localConsole.js -->
-    <div id="local-console" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;max-width:760px;z-index:2000;background:rgba(10,12,16,0.88);border:1px solid rgba(255,255,255,0.15);border-radius:8px;font:13px/1.4 ui-monospace,Consolas,monospace;color:#d8e2ec">
-        <pre id="local-console-out" style="margin:0;padding:8px 10px;max-height:40vh;overflow-y:auto;white-space:pre-wrap"></pre>
-        <input id="local-console-in" type="text" autocomplete="off" spellcheck="false" placeholder="help lists the commands · Esc closes" style="box-sizing:border-box;width:100%;padding:8px 10px;border:0;border-top:1px solid rgba(255,255,255,0.12);background:transparent;color:#fff;font:inherit;outline:none">
+    <div id="local-console" style="display:none">
+        <pre id="local-console-out"></pre>
+        <input id="local-console-in" type="text" autocomplete="off" spellcheck="false" placeholder="help lists the commands · Esc closes">
     </div>
         <div id="radio-ui">
             <div id="radio-header">
-                <span id="radio-badge" class="ui-label">RADIO</span>
+                <span id="radio-badge" class="ui-label">Radio</span>
                 <span id="radio-track-title">Hot In Herre</span>
             </div>
             <div id="radio-tuner" title="Scroll here to tune">
@@ -917,9 +470,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 <div id="radio-scale"><div id="radio-needle"></div></div>
             </div>
             <div id="radio-tune-row">
-                <button id="radio-btn-down" type="button" title="Tune down ([, hold to sweep)">&#9664; Tune</button>
+                <button id="radio-btn-down" type="button" title="Tune down ([, hold to sweep)">Tune down</button>
                 <button id="radio-btn-band" type="button" title="FM / AM (Shift+\)">AM</button>
-                <button id="radio-btn-up" type="button" title="Tune up (], hold to sweep)">Tune &#9654;</button>
+                <button id="radio-btn-up" type="button" title="Tune up (], hold to sweep)">Tune up</button>
             </div>
             <div id="radio-controls">
                 <button id="radio-btn-restart" type="button" title="Restart track">Restart</button>
@@ -927,28 +480,29 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 <button id="radio-btn-skip" type="button" title="Skip to next track (N)">Skip</button>
             </div>
             <div id="radio-volume-row">
-                <span id="radio-vol-icon" class="ui-label">VOL</span>
+                <span id="radio-vol-icon" class="ui-label">Volume</span>
                 <input type="range" id="radio-volume-slider" min="0" max="1" step="0.01" value="0.5">
                 <span id="radio-volume-val">50%</span>
-                <button id="radio-btn-source" type="button" title="Radio / your music (;)" style="padding:3px 8px;font-size:11px;font-weight:600;background:rgba(0,0,0,0.4)">Music</button>
+                <button id="radio-btn-source" type="button" title="Radio / your music (;)">Music</button>
             </div>
         </div>
     </div>
     <div id="hud-bc" class="hud-stack">
         <div id="ped-dialog"><div id="ped-dialog-speaker" class="ui-label">Pedestrian</div><div id="ped-dialog-text"></div></div>
         <div id="plane-hud">
-            <div id="plane-hud-line"></div>
-            <div id="plane-hud-hint">W/S throttle · A/D bank · ↓/↑ pitch up/down · Space brake · R/N radio · E exit (on ground)</div>
+            <div id="plane-hud-line"></div><div id="plane-hud-more"></div>
         </div>
         <div id="color-picker"></div>
-        <div id="car-speed-hud">Speed: <span id="car-speed-val">0</span> mph</div>
-        <div id="spray-hud"></div>
+        <div id="weapon-help" class="ui-keys"></div>
     </div>
     <div id="hud-br" class="hud-stack">
-        <div id="mode-indicator">Mode: Spray</div>
-        <button id="image-upload-btn">Upload Image</button>
+        <div id="mode-indicator"></div>
+        <button id="image-upload-btn">Choose a picture</button>
+        <div id="boost-hud"></div>
+        <div id="car-speed-hud"><span id="car-speed-val">0</span>mph</div>
+        <div id="spray-hud"></div>
         <div id="player-health-hud">
-            <div id="player-health-label" class="ui-label">HEALTH</div>
+            <div id="player-health-label" class="ui-label">Health</div>
             <div id="player-health-bar"><div id="player-health-fill"></div></div>
             <div id="player-health-val">100%</div>
         </div>
@@ -956,19 +510,19 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
     <!-- Phone (Up arrow) -->
     <div id="phone-nav">
-        <button type="button" data-k="Backspace">⌫</button>
+        <button type="button" data-k="Backspace" aria-label="Back">Back</button>
         <button type="button" data-k="ArrowLeft">◀</button>
         <button type="button" data-k="ArrowUp">▲</button>
         <button type="button" data-k="ArrowDown">▼</button>
         <button type="button" data-k="ArrowRight">▶</button>
         <button type="button" data-k="Enter">OK</button>
-        <button type="button" data-k="t">📍</button>
+        <button type="button" data-k="t" aria-label="Set a destination">Pin</button>
     </div>
     <iframe id="phone-app-frame" title="Kaj Casino" allow="autoplay"></iframe>
 
     <!-- Screen overlays and dialogs -->
     <div id="crosshair"><div class="h"></div><div class="v"></div></div>
-    <div id="busted-overlay">BUSTED</div>
+    <div id="busted-overlay">Busted</div>
     <div id="damage-flash"></div>
     <div id="death-fade"></div>
     <canvas id="minimap" width="352" height="352"></canvas>
@@ -1269,7 +823,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         import { RoadSigns } from './js/game/roadSigns.js';
         import { loadStreetSigns } from './js/game/streetSigns.js';
         import { Inventory, createItem, getItemDef, findItemDefByName } from './js/game/items.js';
-        import { GUNS, GUN_IDS, AMMO, allWeaponDefs, buildGunModel, GunAudio, explosionLoudness } from './js/game/guns.js';
+        import { setKeyed, keysHtml, plain } from './js/game/ui.js';
+        import { GUNS, GUN_IDS, AMMO, allWeaponDefs, buildGunModel, GunAudio, explosionLoudness, shotPitch, pitchElement, warmGunIcons } from './js/game/guns.js';
         import { effectiveGun, fitKey } from './js/game/gunMods.js';
         import { GunFx } from './js/game/gunFx.js';
         import { buildArm, buildFist, buildHoldingHand, attachGunHands, HAND_POSES, FINGERS, lerpPose, orient } from './js/game/vmArms.js';
@@ -2233,6 +1788,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (healthValEl) {
                 healthValEl.textContent = `${Math.max(0, Math.round(playerHealth))}%`;
             }
+            document.getElementById('player-health-hud').classList.toggle('low', playerHealth <= 25);
         }
 
         function damagePlayer(amount = 15, force = false) {
@@ -2311,12 +1867,13 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const vol = Math.max(0, 1 - dist / 160) * (sound === 'cannon' ? 0.8 : 0.42);
                 if (vol < 0.03) return;
                 const src = OFFICER_GUN_CLIPS[sound] || OFFICER_GUN_CLIPS.smg;
-                if (playClip(src, { volume: vol * vol, rate: 0.92 + Math.random() * 0.16, group: 'copGun', max: 10 })) return;
+                const rate = shotPitch('cops');
+                if (playClip(src, { volume: vol * vol, rate, group: 'copGun', max: 10 })) return;
                 if (officerGunVoices > 10) return;
                 if (!officerGunAudio[src]) officerGunAudio[src] = new Audio(src);
                 const clone = officerGunAudio[src].cloneNode();
                 clone.volume = vol * vol;
-                clone.playbackRate = 0.92 + Math.random() * 0.16;
+                pitchElement(clone, rate);
                 officerGunVoices++;
                 let done = false;
                 const release = () => { if (!done) { done = true; officerGunVoices = Math.max(0, officerGunVoices - 1); } };
@@ -2436,7 +1993,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         });
         
         function updateModeIndicator() {
-            modeIndicator.textContent = imageMode ? 'Mode: Image Paste (V)' : 'Mode: Spray (V)';
+            modeIndicator.textContent = imageMode ? 'Pasting your picture' : 'Spraying';
         }
         
         function toggleMode() {
@@ -3071,8 +2628,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 radioUI.classList.toggle('tuner', tuner);
             }
             const restartBtn = document.getElementById('radio-btn-restart'), skipBtn = document.getElementById('radio-btn-skip');
-            if (restartBtn) { restartBtn.textContent = tuner ? '\u25C0\u25C0 Seek' : 'Restart'; restartBtn.title = tuner ? 'Seek down (Shift+[)' : 'Restart track'; }
-            if (skipBtn) { skipBtn.textContent = tuner ? 'Seek \u25B6\u25B6' : 'Skip'; skipBtn.title = tuner ? 'Seek up (Shift+])' : 'Skip to next track (N)'; }
+            if (restartBtn) { restartBtn.textContent = tuner ? 'Seek down' : 'Restart'; restartBtn.title = tuner ? 'Seek down (Shift+[)' : 'Restart track'; }
+            if (skipBtn) { skipBtn.textContent = tuner ? 'Seek up' : 'Skip'; skipBtn.title = tuner ? 'Seek up (Shift+])' : 'Skip to next track (N)'; }
             const srcBtn = document.getElementById('radio-btn-source');
             if (srcBtn) srcBtn.textContent = radioState.source === 'radio' ? 'Music' : 'Radio';
             if (tuner) {
@@ -3499,6 +3056,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (soundObj) {
                     const clone = soundObj.cloneNode();
                     clone.volume = soundObj.volume;
+                    pitchElement(clone, shotPitch('own'));
                     clone.play().catch(() => {});
                 }
             } catch (e) {}
@@ -3813,9 +3371,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         const drugHud = document.createElement('div');
         drugHud.id = 'drug-hud';
-        drugHud.style.cssText = 'position:fixed;left:16px;top:38%;z-index:120;pointer-events:none;font-family:var(--ui-font, Arial, sans-serif);' +
-            'color:var(--ui-fg, #fff);font-size:12px;text-shadow:0 1px 2px rgba(0,0,0,0.8);display:none;min-width:190px';
-        document.body.appendChild(drugHud);
+        document.getElementById('hud-l').appendChild(drugHud);
 
         /** On foot, or in a car seen from the driver's seat (the hands come up in front of the dash). */
         function canUseDrugsHere() {
@@ -4198,11 +3754,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
             drugHud.innerHTML = rows.map((r) => {
                 const od = r.id === 'od';
-                return `<div style="margin-bottom:5px${od ? ';color:#ff5252;font-weight:700' : ''}">` +
-                    `<div><b>${r.name}</b> <span style="opacity:0.75">${r.phase}</span>${od ? '' : ` <span style="opacity:0.6">${fmt(r.left)}</span>`}</div>` +
-                    `<div style="height:3px;background:rgba(255,255,255,0.15);border-radius:2px;margin-top:2px">` +
-                    `<div style="height:100%;width:${Math.round(Math.min(1, r.level) * 100)}%;background:${od ? '#ff5252' : '#ffc04d'};border-radius:2px"></div></div></div>`;
-            }).join('') + (Math.abs(drugEffects.state.musicRate - 1) > 0.02 ? `<div style="opacity:0.6">Sound speed ${Math.round(drugEffects.state.musicRate * 100)}%</div>` : '');
+                return `<div${od ? ' class="bad"' : ''}><div class="ui-row"><span><b>${r.name}</b> ${r.phase}</span><span>${od ? '' : fmt(r.left)}</span></div>` +
+                    `<div class="ui-meter now${od ? ' hurt' : ''}"><i style="width:${Math.round(Math.min(1, r.level) * 100)}%"></i></div></div>`;
+            }).join('') + (Math.abs(drugEffects.state.musicRate - 1) > 0.02 ? `<div>Sound speed ${Math.round(drugEffects.state.musicRate * 100)}%</div>` : '');
         }
 
         /** Render-rate part: the picture through the drugs, with the camera rolling and twitching. */
@@ -4290,15 +3844,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function updateBoostHud(v, dt) {
             const g = v ? v.mech.gauges() : null;
             const bits = [];
-            if (g && g.nos !== null) bits.push(`<span style="color:${v.mech.out.nos ? '#7fd0ff' : '#cde'}">N₂O ${Math.round(g.nos * 100)}%</span>`);
-            if (g && g.rocket !== null) bits.push(`<span style="color:${v.mech.rocketOn ? '#ffb070' : '#fdc'}">🚀 ${Math.round(g.rocket * 100)}%</span>`);
-            if (g && g.flight !== null) bits.push(`<span style="color:#b9f">✈ ${Math.round(g.flight * 100)}%${v.flight && v.flight.on && v.flight.g > 0.5 ? ' · gliding' : ''}</span>`);
-            if (bits.length && !boostHud) {
-                boostHud = document.createElement('div');
-                boostHud.id = 'boost-hud';
-                boostHud.style.cssText = 'position:fixed;right:16px;bottom:120px;background:rgba(10,12,16,.7);color:#fff;font:bold 13px system-ui,Arial,sans-serif;padding:6px 10px;border-radius:8px;z-index:50;display:flex;gap:12px;pointer-events:none';
-                document.body.appendChild(boostHud);
-            }
+            if (g && g.nos !== null) bits.push(`<span${v.mech.out.nos ? ' class="warn"' : ''}>Nitrous <b>${Math.round(g.nos * 100)}%</b></span>`);
+            if (g && g.rocket !== null) bits.push(`<span${v.mech.rocketOn ? ' class="warn"' : ''}>Rockets <b>${Math.round(g.rocket * 100)}%</b></span>`);
+            if (g && g.flight !== null) bits.push(`<span>Flight <b>${Math.round(g.flight * 100)}%</b>${v.flight && v.flight.on && v.flight.g > 0.5 ? ' · gliding' : ''}</span>`);
+            if (!boostHud) boostHud = document.getElementById('boost-hud');
             if (boostHud) { boostHud.style.display = bits.length ? 'flex' : 'none'; if (bits.length) boostHud.innerHTML = bits.join(''); }
             // the roar: noise through a low-pass, while they burn
             const lit = !!(v && v.mech.rocketOn);
@@ -5273,20 +4822,21 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function updateWeaponHUD() {
             if (!weaponWheel) return;
             const w = currentWeapon();
+            const wheel = ['Tab', 'Weapons'];
             let help;
-            if (w.type === 'spray') help = 'C colors · V spray / image · Hold Tab weapon wheel';
-            else if (w.type === 'lockpick') help = 'Look at a locked door and click to pick its lock · Hold Tab weapon wheel';
-            else if (w.type === 'rod') help = 'Hold click: cast · Click when it bites · Hold click: reel, A/D: steer the rod · R bait · J fish log';
-            else if (w.type === 'guitar') help = 'Click: the fretboard (play, tune, record a sequence) · E at the amp: plug in, tone · E at the stand: put it back';
-            else if (w.type === 'hands') help = 'Click slap, then shove · keep clicking to punch (flick the mouse with a slap or hook to put weight in) · K or middle click kicks (doors too) · Right cover up · G grab/drag · F pin to wall · Tab weapon wheel';
-            else if (w.type === 'drug') help = 'Click to use · Hold Tab weapon wheel';
-            else if (w.type === 'thing') help = 'Click: toss it · Hold click / Q: wind up a throw · Tap Q: put it down · Hold Tab weapon wheel';
-            else if (w.type === 'psychic') help = (w.power === 'head' ? 'Hold click and stare at someone'
-                : w.power === 'tk' ? 'Hold click to lift someone · swing them into walls · scroll nearer / further · let go to throw'
-                : w.power === 'push' ? 'Hold click to gather · let go to blast everything in front of you away'
-                : w.power === 'fire' ? 'Hold click and stare at someone to set them on fire'
-                : 'Click to call lightning where you point') + ' · Hold Tab weapon wheel';
-            else help = `Click shoot · ${w.mode === 'pump' ? 'Scroll down / up to pump · ' : ''}Right click aim · R reload${fireModesOf(w).length > 1 ? ' · X fire mode' : ''} · Hold Tab weapon wheel`;
+            if (w.type === 'spray') help = [['Click', 'Spray'], ['C', 'Colours'], ['V', 'Paint or picture'], wheel];
+            else if (w.type === 'lockpick') help = [['Click', 'Pick the lock you’re looking at'], wheel];
+            else if (w.type === 'rod') help = [['Hold click', 'Cast, then reel'], ['A D', 'Steer the rod'], ['R', 'Bait'], ['J', 'Tackle box']];
+            else if (w.type === 'guitar') help = [['Click', 'Play'], ['E', 'At the amp: plug in'], ['E', 'At the stand: put it back']];
+            else if (w.type === 'hands') help = [['Click', 'Punch'], ['Right click', 'Cover up'], ['K', 'Kick'], ['G', 'Grab'], ['F', 'Pin to a wall'], wheel];
+            else if (w.type === 'drug') help = [['Click', 'Use'], wheel];
+            else if (w.type === 'thing') help = [['Click', 'Toss'], ['Hold click', 'Throw'], ['Q', 'Put down'], wheel];
+            else if (w.type === 'psychic') help = [...(w.power === 'head' ? [['Hold click', 'Stare at someone']]
+                : w.power === 'tk' ? [['Hold click', 'Lift someone, let go to throw'], ['Scroll', 'Nearer or further']]
+                : w.power === 'push' ? [['Hold click', 'Gather, let go to blast']]
+                : w.power === 'fire' ? [['Hold click', 'Stare to set on fire']]
+                : [['Click', 'Call lightning']]), wheel];
+            else help = [['Click', 'Shoot'], ['Right click', 'Aim'], ['R', 'Reload'], ...(w.mode === 'pump' ? [['Scroll', 'Pump']] : []), ...(fireModesOf(w).length > 1 ? [['X', 'Fire mode']] : []), wheel];
             // the spray can's own controls only while it's out (not over the hands' or a gun's HUD)
             if (gameStarted && !isMobile) { const sp = w.type === 'spray' ? 'block' : 'none'; imageUploadBtn.style.display = sp; modeIndicator.style.display = sp; }
             weaponWheel.setHelp(help);
@@ -5369,6 +4919,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         weaponWheel = new WeaponWheel({
             inventory,
             hud: document.getElementById('spray-hud'),
+            helpEl: document.getElementById('weapon-help'),
             reserveFor: (gun) => gunReserve(gun),
             onOpenChange: (open) => {
                 if (open) {
@@ -5518,11 +5069,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         }
         // Words floating up off something in the world (+100), drawn as HTML over the view
         const floatTexts = [], _floatV = new THREE.Vector3();
-        function floatText(text, pos, color = '#ffd23f', size = 40, dy = 0) {
+        function floatText(text, pos, color = 'var(--ui-accent)', size = 40, dy = 0) {
             const el = document.createElement('div');
             el.textContent = text;
-            el.style.cssText = `position:fixed;left:0;top:0;z-index:70;pointer-events:none;font:900 ${size}px var(--ui-font, Arial, sans-serif);` +
-                `color:${color};text-shadow:0 3px 0 #7a1d00,0 0 8px rgba(0,0,0,0.7);transform:translate(-50%,-50%);white-space:nowrap`;
+            el.className = 'float-text';
+            el.style.fontSize = `${size}px`; el.style.color = color;
             document.body.appendChild(el);
             floatTexts.push({ el, x: pos.x, y: pos.y + 1.8 - dy, z: pos.z, t: 0 });
         }
@@ -6018,7 +5569,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             let b = speechBubbles.find((x) => x.ped === ped) || (speechBubbles.length >= 8 ? speechBubbles.reduce((o, x) => (x.t < o.t ? x : o)) : null);
             if (!b) {
                 const el = document.createElement('div');
-                el.style.cssText = 'position:fixed;z-index:25;pointer-events:none;transform:translate(-50%,-100%);background:rgba(255,255,255,0.93);color:#111;font:600 13px system-ui,sans-serif;padding:4px 9px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35);display:none';
+                el.className = 'speech-bubble';
                 document.body.appendChild(el);
                 b = { el, ped: null, t: 0 };
                 speechBubbles.push(b);
@@ -6062,8 +5613,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Talking back in a bar fight (bars.js playerSays): Z tries to talk them down, X winds them up. What you say
         // goes in the speech panel at the bottom middle; a hint shows while someone's squared up to you or fighting you.
         const talkHint = document.createElement('div');
-        talkHint.style.cssText = 'position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:30;pointer-events:none;display:none;font:600 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,0.55);padding:6px 12px;border-radius:9px;text-shadow:0 1px 2px #000;white-space:nowrap';
-        talkHint.innerHTML = '<b style="color:#7fe08a">Z</b> Defuse &nbsp;&nbsp; <b style="color:#ff7b6b">X</b> Aggravate';
+        talkHint.id = 'talk-hint';
+        talkHint.className = 'ui-panel ui-keys';
+        talkHint.innerHTML = keysHtml([['Z', 'Defuse'], ['X', 'Aggravate']]);
         document.body.appendChild(talkHint);
         function showPlayerLine(text) {
             activeDialog = { pedestrianId: null, speaker: 'You', text };
@@ -6089,7 +5641,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (c && Math.hypot(c.ped.position.x - myPosition.x, c.ped.position.z - myPosition.z) < 6) show = true;
                 else if (barSystem.brawl) for (const f of barSystem.brawl.fighters) if (f.ped.state === 'fighting' && Math.hypot(f.ped.position.x - myPosition.x, f.ped.position.z - myPosition.z) < 4) { show = true; break; }
             }
-            talkHint.style.display = show ? 'block' : 'none';
+            talkHint.style.display = show ? 'flex' : 'none';
         }
         let barShove = null;   // a shove back from someone you kept barging into: { x, z, t }
         // The drinks menu at a bar counter (E): 1-3 buys one (it goes in your hotbar, in your hand), Esc closes
@@ -6098,17 +5650,16 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let barMenuOpen = false;
         const barMenuEl = document.createElement('div');
         barMenuEl.id = 'bar-menu';
-        barMenuEl.style.cssText = 'position:fixed;left:50%;top:55%;transform:translate(-50%,0);z-index:160;display:none;min-width:250px;' +
-            'background:rgba(12,10,8,0.88);border:1px solid rgba(255,210,140,0.35);border-radius:10px;padding:12px 16px;' +
-            'font:14px var(--ui-font, Arial, sans-serif);color:#f2e6c8;box-shadow:0 8px 30px rgba(0,0,0,0.6)';
+        barMenuEl.className = 'ui-dock';
+        barMenuEl.style.display = 'none';
         document.body.appendChild(barMenuEl);
+        barMenuEl.addEventListener('pointerdown', (e) => { const o = e.target.closest('[data-i]'); if (o) { e.preventDefault(); e.stopPropagation(); buyDrink(+o.dataset.i); } });
         function openBarMenu(bar) {
             barMenuOpen = true;
             barMenu = bar.menu || BAR_DRINKS;
-            barMenuEl.innerHTML = `<div style="font-weight:700;font-size:15px;margin-bottom:8px;color:#ffd38a">${bar.name}</div>` +
-                barMenu.map((d, i) => `<div style="display:flex;justify-content:space-between;gap:18px;padding:3px 0"><span><b style="color:#ffd38a">${i + 1}</b>&nbsp; ${DRUGS[d.id].name}</span>` +
-                    `<span style="opacity:0.8">${formatMoney(d.price)}</span></div>`).join('') +
-                '<div style="margin-top:8px;font-size:11px;opacity:0.6">1-' + barMenu.length + ' order (it goes in your hand, click to ' + (bar.menu ? 'have it' : 'drink') + ') · Esc close</div>';
+            barMenuEl.innerHTML = `<div class="ui-title">${bar.name}</div><div class="ui-sub">It goes in your hand. Click to ${bar.menu ? 'have it' : 'drink'}.</div><div style="margin:10px 0">` +
+                barMenu.map((d, i) => `<div class="ui-opt" data-i="${i}"><span class="ui-key">${i + 1}</span><span class="ui-grow">${DRUGS[d.id].name}</span><span>${formatMoney(d.price)}</span></div>`).join('') +
+                `</div><div class="ui-keys" style="justify-content:flex-start">${keysHtml([['Esc', 'Close']])}</div>`;
             barMenuEl.style.display = 'block';
         }
         function closeBarMenu() {
@@ -6884,8 +6435,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 if (viewmodelRoot) viewmodelRoot.visible = !seated;
                 if (!drums.keysEl) {
                     const e = document.createElement('div');
-                    e.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:none;gap:6px;z-index:40;margin-bottom:34px;pointer-events:none;white-space:nowrap;font:600 11px system-ui;color:#fff';
-                    e.innerHTML = [...DRUM_PIECES, { letter: 'B', name: 'Sequencer' }].map((P) => `<span style="background:rgba(0,0,0,.6);border-radius:6px;padding:4px 8px"><b style="color:#ffb96b">${P.letter}</b> ${P.name}</span>`).join('');
+                    e.id = 'drum-keys';
+                    e.className = 'ui-keys';
+                    e.innerHTML = keysHtml([...DRUM_PIECES, { letter: 'B', name: 'Sequencer' }].map((P) => [P.letter, P.name]));
                     document.body.appendChild(e);
                     drums.keysEl = e;
                 }
@@ -7042,27 +6594,27 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // ---- What someone says at the door, and what you can say back (number keys, or tap)
         const doorTalkEl = document.createElement('div');
-        const DOOR_TALK_CSS = 'position:fixed;left:50%;bottom:112px;transform:translateX(-50%);z-index:32;width:min(620px,92vw);background:rgba(10,10,12,0.86);border:1px solid rgba(255,255,255,0.16);border-radius:12px;padding:12px 16px;color:#eee;font:15px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.5);';
-        doorTalkEl.style.cssText = DOOR_TALK_CSS + 'display:none';
+        doorTalkEl.className = 'ui-dock';
+        doorTalkEl.style.display = 'none';
         document.body.appendChild(doorTalkEl);
         let doorTalkOpts = [];
         function showDoorTalk(node) {
             doorTalkEl.textContent = '';
             doorTalkOpts = node ? node.options : [];
             if (!node) { doorTalkEl.style.display = 'none'; return; }
-            doorTalkEl.style.cssText = DOOR_TALK_CSS + 'display:block';
             const who = document.createElement('div');
-            who.style.cssText = 'font:700 12px system-ui;opacity:.65;margin-bottom:3px;text-transform:uppercase;letter-spacing:.05em';
+            who.className = 'ui-label';
             who.textContent = node.speaker;
             const say = document.createElement('div');
-            say.textContent = `"${node.text}"`;
+            say.style.cssText = 'font-size:17px;margin:2px 0 10px';
+            say.textContent = node.text;
             doorTalkEl.append(who, say);
             node.options.forEach((o, i) => {
                 const row = document.createElement('div');
-                row.style.cssText = 'margin-top:6px;padding:5px 9px;background:rgba(255,255,255,0.07);border-radius:7px;cursor:pointer;font-size:14px';
-                const key = document.createElement('b');
-                key.style.color = '#ffd76a';
-                key.textContent = `${i + 1}  `;
+                row.className = 'ui-opt';
+                const key = document.createElement('span');
+                key.className = 'ui-key';
+                key.textContent = i + 1;
                 row.append(key, o.label);
                 row.addEventListener('pointerdown', (e) => { e.preventDefault(); interiors.choose(i); });
                 doorTalkEl.appendChild(row);
@@ -7359,16 +6911,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         policeSystem.onCrimeReported = null;
 
         // the call on screen: who's speaking and what, the caller marked where they stand
-        const witnessHudEl = document.createElement('div');
-        witnessHudEl.id = 'witness-call';
-        witnessHudEl.style.cssText = 'position:fixed;left:50%;top:84px;transform:translateX(-50%);max-width:min(620px,92vw);z-index:45;pointer-events:none;display:none;' +
-            'background:rgba(10,10,14,.78);border-left:4px solid #e53935;border-radius:6px;padding:8px 14px;color:#fff;font:14px/1.35 system-ui,Segoe UI,Arial,sans-serif;text-shadow:0 1px 2px #000';
-        document.body.appendChild(witnessHudEl);
+        const witnessHudEl = document.getElementById('witness-hud');
         const witnessMarkEl = document.createElement('div');
-        witnessMarkEl.style.cssText = 'position:fixed;z-index:44;pointer-events:none;display:none;transform:translate(-50%,-100%);text-align:center;font:700 11px system-ui,Arial,sans-serif;color:#fff;text-shadow:0 1px 3px #000';
-        witnessMarkEl.innerHTML = '<div style="font-size:22px;animation:wcall 0.9s infinite">📞</div><div>CALLING 911</div>';
+        witnessMarkEl.id = 'witness-mark';
+        witnessMarkEl.textContent = 'Calling 911';
         document.body.appendChild(witnessMarkEl);
-        { const st = document.createElement('style'); st.textContent = '@keyframes wcall{0%,100%{transform:scale(1)}50%{transform:scale(1.25)}}'; document.head.appendChild(st); }
         function witnessHud(s) {
             const call = s && !s.waiting ? s : null;
             phoneEq.show(call);
@@ -7378,11 +6925,11 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             else if (!call) phoneLine.stop();
             if (!s || call) { witnessHudEl.style.display = 'none'; return; }
             witnessHudEl.style.display = 'block';
-            if (s.waiting) { witnessHudEl.innerHTML = `<b style="color:#ff8a80">👁 ${s.witnesses} witness${s.witnesses === 1 ? '' : 'es'}</b> <span style="opacity:.8">saw that: someone may call it in</span>`; return; }
-            const head = s.ringing ? '📞 Calling 911… <span style="opacity:.7">(ringing)</span>' : s.cut ? '📞 911 call: <span style="color:#ffcc80">cut off</span>' : '📞 911 call in progress';
-            const who = s.who === 'op' ? '<span style="color:#90caf9">Operator:</span> ' : s.who ? '<span style="color:#ff8a80">Witness:</span> ' : '';
-            witnessHudEl.innerHTML = `<div style="font-weight:800;letter-spacing:.3px">${head}</div>${s.line && !s.ringing ? `<div style="margin-top:3px">${who}${escapeHtmlText(s.line)}</div>` : ''}` +
-                `<div style="margin-top:4px;font-size:12px;color:#ffab91">Stop the caller before they finish: ${s.witnesses > 1 ? `${s.witnesses - 1} more witness${s.witnesses > 2 ? 'es' : ''} could call` : 'no other witnesses'}</div>`;
+            if (s.waiting) { witnessHudEl.innerHTML = `<b>${s.witnesses} witness${s.witnesses === 1 ? '' : 'es'}</b> <span class="ui-dim">saw that. Someone may call it in.</span>`; return; }
+            const head = s.ringing ? 'Calling 911, ringing' : s.cut ? '911 call cut off' : '911 call in progress';
+            const who = s.who === 'op' ? '<span class="ui-dim">Operator:</span> ' : s.who ? '<span class="ui-dim">Witness:</span> ' : '';
+            witnessHudEl.innerHTML = `<b>${head}</b>${s.line && !s.ringing ? `<div style="margin-top:2px">${who}${escapeHtmlText(s.line)}</div>` : ''}` +
+                `<div class="warn" style="margin-top:4px">Stop the caller before they finish. ${s.witnesses > 1 ? `${s.witnesses - 1} more witness${s.witnesses > 2 ? 'es' : ''} could call.` : 'No other witnesses.'}</div>`;
         }
         function escapeHtmlText(t) { return String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]); }
         const _wMark = new THREE.Vector3();
@@ -7718,7 +7265,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const isDriver = (t) => !!(t && t.car);
         const inCarNow = () => playerController.getState() === 'IN_VEHICLE' && !getActivePlane();
         const talkFocusEl = document.createElement('div');
-        talkFocusEl.style.cssText = 'position:fixed;z-index:31;pointer-events:none;display:none;transform:translate(-50%,-100%);font:600 13px system-ui,sans-serif;color:#fff;text-align:center;text-shadow:0 1px 3px #000;white-space:nowrap;line-height:1.5';
+        talkFocusEl.id = 'talk-focus';
         document.body.appendChild(talkFocusEl);
         const _talkHead = new THREE.Vector3();
         const BUSY_STATES = new Set(['fighting', 'fleeing', 'ragdoll', 'dying', 'downed', 'held', 'carjacked', 'cower']);
@@ -7925,8 +7472,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             else _talkHead.set(ped.mesh.position.x, ped.mesh.position.y + 2.05 * (ped.mesh.scale.y || 1), ped.mesh.position.z).project(camera);
             if (_talkHead.z > 1) { talkFocusEl.style.display = 'none'; return; }
             const waiting = streetConv && streetConv.ped === ped && streetConv.reply;
-            const html = `<div style="font-size:12px;opacity:.8">${pedName(ped)}${isDriver(ped) ? ' (driver)' : ped.wmPerson && ped.wmPerson.staff ? ' (Walmart)' : ''}</div>` +
-                `<span style="opacity:${waiting ? 0.4 : 1}"><b style="color:#7fe08a">E</b> Greet &nbsp;&nbsp; <b style="color:#ff7b6b">F</b> ${inCarNow() ? 'Flip off' : 'Anger'}</span>`;
+            const html = `<div>${pedName(ped)}${isDriver(ped) ? ' (driver)' : ped.wmPerson && ped.wmPerson.staff ? ' (Walmart)' : ''}</div>` +
+                `<div class="ui-keys" style="opacity:${waiting ? 0.4 : 1}">${keysHtml([['E', 'Greet'], ['F', inCarNow() ? 'Flip off' : 'Anger']])}</div>`;
             if (talkFocusEl._html !== html) talkFocusEl.innerHTML = talkFocusEl._html = html;
             talkFocusEl.style.left = `${(_talkHead.x * 0.5 + 0.5) * innerWidth}px`;
             talkFocusEl.style.top = `${(-_talkHead.y * 0.5 + 0.5) * innerHeight}px`;
@@ -8323,10 +7870,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // ---- Where you are: the region and town come up for a moment as you cross into them (towns.js; BG's districts too)
         const placeEl = document.createElement('div');
         placeEl.id = 'place-name';
-        placeEl.style.cssText = 'position:fixed;right:28px;bottom:112px;z-index:110;text-align:right;pointer-events:none;opacity:0;transition:opacity 0.7s;' +
-            'font-family:var(--ui-font, Arial, sans-serif);color:#fff;text-shadow:0 2px 8px rgba(0,0,0,0.85)';
-        placeEl.innerHTML = '<div style="font-size:26px;font-weight:700;letter-spacing:0.3px"></div><div style="font-size:15px;opacity:0.85;margin-top:2px"></div>';
-        document.body.appendChild(placeEl);
+        placeEl.id = 'place-name';
+        placeEl.innerHTML = '<div></div><div></div>';
+        document.getElementById('hud-br').prepend(placeEl);
         let _placeNow = null, _placeNext = null, _placeT = 0, _placeShown = 0, _townsT = 0;
         /** { region, town, known } at (x, z): the words for it. */
         function placeAt(x, z) {
@@ -8540,9 +8086,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         const THROW_FULL = 1200;        // ms of holding for the hardest throw
         let throwChargeAt = 0;          // when Q went down (0 = not held)
         const throwBar = document.createElement('div');
-        throwBar.style.cssText = 'position:fixed;left:50%;top:58%;width:120px;height:6px;margin-left:-60px;z-index:120;pointer-events:none;' +
-            'background:rgba(0,0,0,0.45);border-radius:3px;display:none';
-        throwBar.innerHTML = '<div style="height:100%;width:0;background:#ffd54f;border-radius:3px"></div>';
+        throwBar.id = 'throw-bar';
+        throwBar.innerHTML = '<div></div>';
         document.body.appendChild(throwBar);
 
         function throwPower(now = performance.now()) {
@@ -9557,7 +9102,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const speakerEl = document.getElementById('ped-dialog-speaker');
             const textEl = document.getElementById('ped-dialog-text');
             if (speakerEl) speakerEl.textContent = 'Imogen ❤️';
-            if (textEl) textEl.textContent = '🗨️ ...';
+            if (textEl) textEl.textContent = '…';
             if (dialogEl) dialogEl.style.display = 'block';
             const mine = activeDialog;
             imogen.talk().then((secs) => {
@@ -12392,7 +11937,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const talkIndicatorEl = document.getElementById('ped-talk-indicator');
             const dialogEl = document.getElementById('ped-dialog');
             document.getElementById('action-prompt').style.display = 'none';
-            document.getElementById('action-prompt').firstChild.textContent = '(E) ';
+            document.getElementById('action-prompt').firstElementChild.textContent = 'E';
             const rideSpot = nearRemoteCar();
             const gasSpot = !rideSpot ? gasPrompt() : null;
             const barSpot = !rideSpot && !gasSpot ? barPrompt() : null;
@@ -12402,54 +11947,54 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const trunkSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot && !houseSpot ? trunkPrompt() : null;
             const carDoorSpot = !rideSpot && !gasSpot && !barSpot && !itemSpot && !gtrSpot && !houseSpot && !trunkSpot ? carDoorPrompt() : null;
             if (gtrSpot) {
-                document.getElementById('action-prompt-text').textContent = gtrSpot.text;
-                document.getElementById('action-prompt').style.display = 'block';
+                setKeyed(document.getElementById('action-prompt-text'), gtrSpot.text);
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (houseSpot) {
-                document.getElementById('action-prompt').firstChild.textContent = houseSpot.interior ? '' : houseSpot.side === 'in' || houseSpot.side === 'out' ? '(Click / E) ' : '(E) ';
-                document.getElementById('action-prompt-text').textContent = houseSpot.text;
-                document.getElementById('action-prompt').style.display = 'block';
+                document.getElementById('action-prompt').firstElementChild.textContent = houseSpot.interior ? '' : houseSpot.side === 'in' || houseSpot.side === 'out' ? 'Click / E' : 'E';
+                setKeyed(document.getElementById('action-prompt-text'), houseSpot.text);
+                document.getElementById('action-prompt').style.display = 'flex';
             }
             { const ci = document.getElementById('car-indicator'); if (ci) ci.style.visibility = trunks.isOpen || trunkSpot || carDoorSpot || streetConv || interiors && interiors.talk || garage && (garage.hover || garage.held) ? 'hidden' : ''; }
             if (gtrSpot || houseSpot) {
                 // (above)
             } else if (carDoorSpot) {
-                document.getElementById('action-prompt').firstChild.textContent = '';
-                document.getElementById('action-prompt-text').textContent = '(Click) Take the door   (E) Get in';
-                document.getElementById('action-prompt').style.display = 'block';
+                document.getElementById('action-prompt').firstElementChild.textContent = '';
+                setKeyed(document.getElementById('action-prompt-text'), '(Click) Take the door   (E) Get in');
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (trunkSpot) {
-                document.getElementById('action-prompt-text').textContent = trunkSpot.mesh.getObjectByName('car_trunk') ? 'Trunk' : 'Open the trunk';
-                document.getElementById('action-prompt').style.display = 'block';
+                setKeyed(document.getElementById('action-prompt-text'), trunkSpot.mesh.getObjectByName('car_trunk') ? 'Trunk' : 'Open the trunk');
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (itemSpot) {
-                document.getElementById('action-prompt-text').textContent = itemPromptText(itemSpot);
-                document.getElementById('action-prompt').style.display = 'block';
+                setKeyed(document.getElementById('action-prompt-text'), itemPromptText(itemSpot));
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (barSpot) {
-                document.getElementById('action-prompt-text').textContent = barSpot.text;
-                document.getElementById('action-prompt').style.display = 'block';
+                setKeyed(document.getElementById('action-prompt-text'), barSpot.text);
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (gasSpot) {
-                document.getElementById('action-prompt-text').textContent = gasSpot.text;
-                document.getElementById('action-prompt').style.display = 'block';
+                setKeyed(document.getElementById('action-prompt-text'), gasSpot.text);
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (rideSpot) {
-                document.getElementById('action-prompt-text').textContent = `Ride with ${rideSpot.name}`;
-                document.getElementById('action-prompt').style.display = 'block';
+                setKeyed(document.getElementById('action-prompt-text'), `Ride with ${rideSpot.name}`);
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (net.riding) {
-                document.getElementById('action-prompt-text').textContent = 'Get out';
-                document.getElementById('action-prompt').style.display = 'block';
+                setKeyed(document.getElementById('action-prompt-text'), 'Get out');
+                document.getElementById('action-prompt').style.display = 'flex';
             } else if (playerController.getState() === 'IN_VEHICLE' && !playerController.getVehicle().isPlane) {
                 const cv = playerController.getVehicle();
                 if (net.npcRiders.length && Math.abs(cv.speed || 0) < 2) {
-                    document.getElementById('action-prompt').firstChild.textContent = '(G) ';
-                    document.getElementById('action-prompt-text').textContent = 'Let a passenger out';
-                    document.getElementById('action-prompt').style.display = 'block';
+                    document.getElementById('action-prompt').firstElementChild.textContent = 'G';
+                    setKeyed(document.getElementById('action-prompt-text'), 'Let a passenger out');
+                    document.getElementById('action-prompt').style.display = 'flex';
                 }
             }
-            if (!(playerController.getState() === 'IN_VEHICLE') && !houseSpot && !carDoorSpot) document.getElementById('action-prompt').firstChild.textContent = '(E) ';
+            if (!(playerController.getState() === 'IN_VEHICLE') && !houseSpot && !carDoorSpot) document.getElementById('action-prompt').firstElementChild.textContent = 'E';
             if (playerController && playerController.getState() === 'ON_FOOT') {
                 const nearPed = grab || currentWeaponType() !== 'hands' ? null : getNearbyPedestrian(4.0);   // (no chatting to someone you're holding)
                 const nearImogen = !grab && imogen && imogen.talkDistance(myPosition.x, myPosition.z) < Infinity;
                 if (talkIndicatorEl) {
                     const talkable = !nearImogen && canTalkTo(nearPed);
-                    talkIndicatorEl.style.display = (talkable || nearImogen) && !talkFocus && !streetConv && !rideSpot && !gasSpot && !barSpot && !itemSpot && !houseSpot && !(gtrSpot && gtrSpot.act) ? 'block' : 'none';
-                    talkIndicatorEl.firstChild.textContent = nearImogen ? '(E) ' : '(Hold right click) ';
+                    talkIndicatorEl.style.display = (talkable || nearImogen) && !talkFocus && !streetConv && !rideSpot && !gasSpot && !barSpot && !itemSpot && !houseSpot && !(gtrSpot && gtrSpot.act) ? 'flex' : 'none';
+                    talkIndicatorEl.firstElementChild.textContent = nearImogen ? 'E' : 'Hold right click';
                 }
             } else if (talkIndicatorEl) {
                 talkIndicatorEl.style.display = 'none';
@@ -15432,7 +14977,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let gameToastTimer = null;
         function showToast(text, ms = 2200) {
             if (!gameToastEl) return;
-            gameToastEl.textContent = text;
+            gameToastEl.textContent = plain(text);
             gameToastEl.style.display = 'block';
             clearTimeout(gameToastTimer);
             gameToastTimer = setTimeout(() => { gameToastEl.style.display = 'none'; }, ms);
@@ -15446,35 +14991,33 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         // Flight HUD: altitude, airspeed, throttle (DOM is only touched when the text changes)
         const planeHudEl = document.getElementById('plane-hud');
         const planeHudLineEl = document.getElementById('plane-hud-line');
-        const planeHudHintEl = document.getElementById('plane-hud-hint');
         let _planeHudHeli = '';
         let _planeHudText = '';
         function updatePlaneHUD(plane) {
             if (!planeHudEl) return;
             if (!plane) {
-                if (planeHudEl.style.display !== 'none') planeHudEl.style.display = 'none';
+                if (planeHudEl.style.display !== 'none') { planeHudEl.style.display = 'none'; _planeHudHeli = ''; updateWeaponHUD(); }
                 _planeHudText = '';
                 return;
             }
             const stalling = !plane.isHelicopter && !plane.onGround && plane.speed < plane.cfg.STALL_SPEED;
-            const text = `ALT ${Math.round(plane.position.y * 3.281)} ft   SPD ${Math.round(plane.speed * 2.237)} mph   ` +
-                `THR ${Math.round(plane.throttle * 100)}%` +
-                (plane.isHelicopter && plane.rotorRpm < 0.92 ? `   ROTOR ${Math.round(plane.rotorRpm * 100)}%` : '') +
-                (plane.onGround ? '   [ON GROUND]' : '') + (stalling ? '   ⚠ STALL' : '') +
-                `   HARNESS ${plane.harness ? 'ON' : 'OFF'}` + (plane.canopyBroken && !plane.open ? '   ⚠ CABIN PRESSURE' : '') + airHudText(plane);
+            const read = (name, n, unit) => `<div class="ui-read"><small>${name}</small>${n}<u>${unit}</u></div>`;
+            const notes = [plane.onGround && 'On the ground', stalling && '<b class="bad">Stall</b>', plane.isHelicopter && plane.rotorRpm < 0.92 && `Rotor ${Math.round(plane.rotorRpm * 100)}%`,
+                `Harness ${plane.harness ? 'on' : 'off'}`, plane.canopyBroken && !plane.open && '<b class="bad">Cabin pressure</b>', airHudText(plane).trim()].filter(Boolean).join(' · ');
+            const text = read('Altitude', Math.round(plane.position.y * 3.281).toLocaleString('en-US'), 'ft') + read('Speed', Math.round(plane.speed * 2.237), 'mph') + read('Throttle', Math.round(plane.throttle * 100), '%');
             const hudKind = (plane.isHelicopter ? 'h' : 'p') + (airLoadout(plane.aircraftType) ? 'a' : '');
-            if (hudKind !== _planeHudHeli && planeHudHintEl) {
+            if (hudKind !== _planeHudHeli) {
                 _planeHudHeli = hudKind;
-                const fire = hudKind.endsWith('a') ? 'LMB fire · Q weapon · RMB next target' : 'LMB fire';
-                planeHudHintEl.textContent = plane.isHelicopter
-                    ? `W/S climb/descend · A/D turn · ↑/↓ forward/back · ←/→ slide · V view · ${fire} · E exit (jump out in the air)`
-                    : `W/S throttle · A/D roll · ↓/↑ pitch up/down · ←/→ rudder · Space brake/airbrake · V view · ${fire} · E exit (jump out in the air)`;
+                const fire = hudKind.endsWith('a') ? [['Click', 'Fire'], ['Q', 'Weapon'], ['Right click', 'Next target']] : [];
+                weaponWheel.setHelp(plane.isHelicopter
+                    ? [['W S', 'Up and down'], ['A D', 'Turn'], ['↑ ↓', 'Forward and back'], ['← →', 'Slide'], ['V', 'View'], ...fire, ['E', 'Get out']]
+                    : [['W S', 'Throttle'], ['A D', 'Roll'], ['↑ ↓', 'Pitch'], ['← →', 'Rudder'], ['Space', 'Brake'], ['V', 'View'], ...fire, ['E', 'Get out']]);
             }
             if (planeHudEl.style.display !== 'block') planeHudEl.style.display = 'block';
-            if (text !== _planeHudText) {
-                _planeHudText = text;
-                planeHudLineEl.textContent = text;
-                planeHudLineEl.classList.toggle('warn', stalling);
+            if (text + notes !== _planeHudText) {
+                _planeHudText = text + notes;
+                planeHudLineEl.innerHTML = text;
+                document.getElementById('plane-hud-more').innerHTML = notes;
             }
         }
 
@@ -15779,6 +15322,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function drawMinimap(force = false, dt = 0) {
             const visible = miniOn && gameStarted && !devMode && cityMap;
             miniCanvas.style.display = visible ? 'block' : 'none';
+            document.body.classList.toggle('has-minimap', !!visible);
             const label = document.getElementById('minimap-street');
             label.style.display = visible ? 'block' : 'none';
             if (!visible) return;
@@ -16788,9 +16332,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             if (!mpStatusEl) return;
             mpStatusEl.className = status === 'online' ? 'online' : (status === 'connecting' ? 'connecting' : 'offline');
             if (status === 'online') {
-                mpStatusEl.textContent = `🟢 ${Math.max(1, mpOnlineCount)} online`;
+                mpStatusEl.textContent = `${Math.max(1, mpOnlineCount)} online`;
             } else if (status === 'connecting') {
-                mpStatusEl.textContent = '🟡 Connecting...';
+                mpStatusEl.textContent = 'Connecting…';
             } else {
                 mpStatusEl.textContent = 'Offline (tap to retry)';
                 remotePlayers.dispose();
@@ -17007,6 +16551,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 const base = fallbackGunAudio(w);
                 const a = base.cloneNode();
                 a.volume = Math.max(0, 0.7 * (1 - d / 220));
+                pitchElement(a, shotPitch('others'));
                 a.play().catch(() => {});
             } catch (e) {}
         }
@@ -17030,7 +16575,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     const me = msg.players.find((p) => mp && p.id === mp.id);
                     if (net.riding && me && !me.ride) stopRiding(false);
                     mpOnlineCount = msg.players.length;
-                    if (mp && mp.status === 'online' && mpStatusEl) mpStatusEl.textContent = `🟢 ${mpOnlineCount} online`;
+                    if (mp && mp.status === 'online' && mpStatusEl) mpStatusEl.textContent = `${mpOnlineCount} online`;
                     break;
                 }
                 case 'chat':
@@ -17173,8 +16718,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         window.__SWIM__ = { swim, swimmer, arms: swimArms };
         const swimHud = document.createElement('div');
         swimHud.id = 'breath-meter';
-        swimHud.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);width:180px;height:8px;border-radius:4px;background:rgba(0,0,0,0.45);display:none;z-index:30;overflow:hidden';
-        swimHud.innerHTML = '<div style="height:100%;width:100%;background:linear-gradient(90deg,#7fd6ff,#d8f4ff);border-radius:4px"></div>';
+        swimHud.id = 'swim-hud';
+        swimHud.innerHTML = '<div></div>';
         document.body.appendChild(swimHud);
         const underwaterEl = document.createElement('div');
         underwaterEl.id = 'underwater';
@@ -17286,7 +16831,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             swimHud.style.display = swim.breath < 0.999 && alive ? 'block' : 'none';
             if (swimHud.firstChild) {
                 swimHud.firstChild.style.width = (swim.breath * 100).toFixed(1) + '%';
-                swimHud.firstChild.style.background = swim.breath < 0.25 ? '#ff6b5e' : 'linear-gradient(90deg,#7fd6ff,#d8f4ff)';
+                swimHud.firstChild.style.background = swim.breath < 0.25 ? 'var(--ui-bad)' : '';
             }
         }
 
@@ -18191,10 +17736,10 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         function airHudText(v) {
             if (!airLoadout(v.aircraftType)) return '';
             const s = airWeapons.stateOf(v), w = airWeapons.selected(v);
-            if (!w) return '   [Q] YOUR GUN';
+            if (!w) return 'Your own gun';
             const L = airWeapons.lock;
-            const lock = w.kind === 'missile' ? (L.locked ? '  ◆ LOCKED' : L.target ? '  ◇ SEEKING' : '  NO TARGET') : '';
-            return `   [Q] ${w.name} ${s.ammo[w.id]}${lock}`;
+            const lock = w.kind === 'missile' ? (L.locked ? ', locked' : L.target ? ', seeking' : ', no target') : '';
+            return `${w.name} ${s.ammo[w.id]}${lock}`;
         }
 
         window.__AIRWEAPONS__ = {
@@ -18666,6 +18211,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             modeIndicator.style.display = 'block';
             updateModeIndicator();
             updateWeaponHUD();
+            warmGunIcons();
             buildColorPicker();
             updateSprayCanColor();
             
@@ -18746,16 +18292,17 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
         let phoneDirty = true;
         let phoneNextDraw = 0;
         const phoneNav = { screen: 'home', sel: 0 };
+        // `icon`: lines on a 24 x 24 grid
         const PHONE_APPS = [
-            { id: 'casino', name: 'Casino', icon: '🎰', a: '#7b2ff7', b: '#f107a3' },
-            { id: 'maps', name: 'Maps', icon: '🗺️', a: '#2fb86a', b: '#1b7a8f' },
-            { id: 'wallet', name: 'Wallet', icon: '💵', a: '#2e9e5b', b: '#0b3d22' },
-            { id: 'clock', name: 'Clock', icon: '🕒', a: '#5a6577', b: '#1a202c' },
-            { id: 'contacts', name: 'Contacts', icon: '📞', a: '#ff8a5c', b: '#d6336c' },
-            { id: 'snag', name: 'Snag', icon: '🛵', a: '#ef3b36', b: '#8e0d0a' },
-            { id: 'dash', name: 'DoorDash', icon: '🥡', a: '#ff3008', b: '#b31f00' },
-            { id: 'camera', name: 'Camera', icon: '📷', a: '#4a4a4f', b: '#141416' },
-            { id: 'weather', name: 'Weather', icon: '⛅', a: '#4fa3f7', b: '#1d4f9c' }
+            { id: 'casino', name: 'Casino', col: '#8c2f3f', icon: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01' },
+            { id: 'maps', name: 'Maps', col: '#2c6e49', icon: 'M12 21c4-5 6-8 6-11a6 6 0 0 0-12 0c0 3 2 6 6 11zM12 12.200a2.200 2.200 0 1 0 0-4.400 2.200 2.200 0 0 0 0 4.400z' },
+            { id: 'wallet', name: 'Wallet', col: '#4a5560', icon: 'M4 7.500h16v11H4zM4 7.500L16 4v3.500M15 13h5' },
+            { id: 'clock', name: 'Clock', col: '#2b2f35', icon: 'M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17zM12 7.500V12l3 2.500' },
+            { id: 'contacts', name: 'Contacts', col: '#1f5fa8', icon: 'M12 11.500a3.800 3.800 0 1 0 0-7.600 3.800 3.800 0 0 0 0 7.600zM4.500 20c.6-4 3.500-6 7.500-6s6.900 2 7.500 6' },
+            { id: 'snag', name: 'Snag', col: '#c0342a', icon: 'M5 8h14l-1 12H6zM8.500 8V7a3.500 3.500 0 0 1 7 0v1' },
+            { id: 'dash', name: 'DoorDash', col: '#d9480f', icon: 'M3 8.500h11.500a4 4 0 0 1 0 8H11l-3-3h6.500M3 8.500l3 3h8' },
+            { id: 'camera', name: 'Camera', col: '#565d66', icon: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400z' },
+            { id: 'weather', name: 'Weather', col: '#3178a8', icon: 'M7 18.500a4 4 0 0 1 .3-8A5.200 5.200 0 0 1 17.300 11.600a3.500 3.500 0 0 1-.3 6.900zM16 5.500l1-1.500M19.500 8l1.700-.7' }
         ];
         /** Home screen columns: three once there are more apps than four rows of two fit. */
         const phoneCols = () => (PHONE_APPS.length > 8 ? 3 : 2);
@@ -19012,8 +18559,9 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
 
         // ---- Sending her home: look at her, B (or tap the prompt) ----
         const goodbyeHint = document.createElement('div');
-        goodbyeHint.style.cssText = 'position:fixed;left:50%;top:calc(50% + 74px);transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:rgba(0,0,0,0.55);color:#fff;font:600 15px "Segoe UI",Roboto,Arial,sans-serif;z-index:30;display:none;cursor:pointer;pointer-events:auto;user-select:none';
-        goodbyeHint.innerHTML = '<span style="opacity:0.75">(B) </span>Say goodbye to Imogen 👋';
+        goodbyeHint.id = 'goodbye-hint';
+        goodbyeHint.style.display = 'none';
+        goodbyeHint.innerHTML = '<span class="key-hint ui-key">B</span>Say goodbye to Imogen';
         goodbyeHint.addEventListener('click', (e) => { e.stopPropagation(); imogenGoodbye(); });
         document.body.appendChild(goodbyeHint);
         const _byeDir = new THREE.Vector3();
@@ -19563,7 +19111,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             c.fillStyle = '#fff';
             font(11, 400);
             c.globalAlpha = 0.7;
-            c.fillText(`← → hours${weatherHeldUntil > Date.now() ? '  ·  (set by hand)' : ''}  ·  ⌫ back`, PHONE_W / 2, PHONE_H - 20);
+            c.fillText(`← → hours${weatherHeldUntil > Date.now() ? '  ·  (set by hand)' : ''}  ·  Backspace: back`, PHONE_W / 2, PHONE_H - 20);
             c.globalAlpha = 1;
         }
 
@@ -19582,7 +19130,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             c.fillStyle = '#fff';
             c.textAlign = 'center';
             c.textBaseline = 'alphabetic';
-            const font = (size, weight = 400) => { c.font = `${weight} ${size}px "Segoe UI", Roboto, Helvetica, Arial, sans-serif`; };
+            const font = (size, weight = 400) => { c.font = `${weight} ${size}px Barlow, "Segoe UI", Roboto, Arial, sans-serif`; };
 
             // Status bar
             font(15, 600);
@@ -19614,29 +19162,29 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 PHONE_APPS.forEach((app, i) => {
                     const x = x0 + (i % C) * (size + gap), y = y0 + Math.floor(i / C) * rowH;
                     const sel = i === phoneNav.sel;
-                    const grad = c.createLinearGradient(x, y, x + size, y + size);
-                    grad.addColorStop(0, app.a);
-                    grad.addColorStop(1, app.b);
-                    c.fillStyle = grad;
-                    phoneRoundRect(c, x, y, size, size, 22);
+                    c.fillStyle = app.col;
+                    phoneRoundRect(c, x, y, size, size, 15);
                     c.fill();
                     if (sel) {
                         c.strokeStyle = '#fff';
-                        c.lineWidth = 5;
-                        phoneRoundRect(c, x - 5, y - 5, size + 10, size + 10, 27);
+                        c.lineWidth = 4;
+                        phoneRoundRect(c, x - 5, y - 5, size + 10, size + 10, 19);
                         c.stroke();
                     }
                     c.fillStyle = '#fff';
-                    c.textBaseline = 'middle';
-                    font(many ? 36 : 44);
-                    c.fillText(app.icon, x + size / 2, y + size / 2 + 3);
-                    c.textBaseline = 'alphabetic';
+                    c.save();
+                    c.translate(x + size * 0.24, y + size * 0.24);
+                    c.scale(size * 0.52 / 24, size * 0.52 / 24);
+                    c.strokeStyle = '#fff'; c.lineWidth = 2; c.lineCap = c.lineJoin = 'round';
+                    if (!app.path) app.path = new Path2D(app.icon);
+                    c.stroke(app.path);
+                    c.restore();
                     font(many ? 14 : 15, sel ? 700 : 500);
                     c.fillText(app.name, x + size / 2, y + size + (many ? 19 : 22));
                 });
                 font(12, 400);
                 c.globalAlpha = 0.7;
-                c.fillText('Arrows move  ·  Enter open  ·  ⌫ put away', PHONE_W / 2, PHONE_H - 22);
+                c.fillText('Arrows move  ·  Enter opens  ·  Backspace puts away', PHONE_W / 2, PHONE_H - 22);
                 c.globalAlpha = 1;
             } else if (phoneNav.screen === 'maps') {
                 if (phoneMap.follow) { phoneMap.x = myPosition.x; phoneMap.z = myPosition.z; }
@@ -19673,7 +19221,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 font(11, 400);
                 c.fillStyle = '#fff';
                 c.globalAlpha = 0.75;
-                c.fillText(phoneMap.follow ? 'Arrows pan  ·  Enter zoom  ·  ⌫ back' : 'Arrows pan  ·  Enter zoom  ·  T go there  ·  ⌫', PHONE_W / 2, PHONE_H - 20);
+                c.fillText(phoneMap.follow ? 'Arrows pan  ·  Enter zoom  ·  Backspace: back' : 'Arrows pan  ·  Enter zoom  ·  T go there  ·  ⌫', PHONE_W / 2, PHONE_H - 20);
                 c.globalAlpha = 1;
             } else if (phoneNav.screen === 'weather') {
                 drawWeatherApp(c, font, district);
@@ -19778,7 +19326,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 }
                 if (phoneNav.dashMsg) { c.textAlign = 'center'; c.fillStyle = '#ffb199'; font(12, 700); c.fillText(phoneNav.dashMsg, PHONE_W / 2, PHONE_H - 104); }
                 c.textAlign = 'center'; font(11, 400); c.fillStyle = '#fff'; c.globalAlpha = 0.7;
-                c.fillText('Enter: the red button  ·  ⌫ back', PHONE_W / 2, PHONE_H - 18);
+                c.fillText('Enter: the red button  ·  Backspace: back', PHONE_W / 2, PHONE_H - 18);
                 c.globalAlpha = 1;
             } else if (phoneNav.screen === 'snag' || phoneNav.screen === 'snagCart' || phoneNav.screen === 'snagTrack') {
                 // ---- Snag: the menu, your bag, and following your driver
@@ -19834,7 +19382,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                         if (inBag) { c.fillStyle = '#e53935'; c.beginPath(); c.arc(PHONE_W - 92, y + 21, 10, 0, 7); c.fill(); c.fillStyle = '#fff'; font(11, 800); c.textAlign = 'center'; c.fillText(String(inBag), PHONE_W - 92, y + 25); }
                         c.textAlign = 'left';
                     });
-                    foot('↑↓ choose  ·  Enter add (or check out)  ·  ⌫ back');
+                    foot('↑↓ choose  ·  Enter add (or check out)  ·  Backspace: back');
                 } else if (phoneNav.screen === 'snagCart') {
                     font(18, 800);
                     c.fillStyle = '#fff';
@@ -19877,7 +19425,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     c.textAlign = 'center';
                     c.fillText(`Place order · ${money(tot.total)}`, PHONE_W / 2, PHONE_H - 50);
                     c.textAlign = 'left';
-                    foot('Enter order  ·  ← take one out  ·  ⌫ back');
+                    foot('Enter order  ·  ← take one out  ·  Backspace: back');
                 } else {
                     // following the driver: the map between them and your door, where they are, how long
                     const tr = snag.tracking();
@@ -19927,7 +19475,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                         c.fillText(`Paid $${tr.total.toFixed(2)}`, 18, 544);
                         c.globalAlpha = 1;
                     }
-                    foot(snag.order ? '⌫ back (it keeps coming)' : 'Enter menu  ·  ⌫ back');
+                    foot(snag.order ? 'Backspace: back (it keeps coming)' : 'Enter menu  ·  Backspace: back');
                 }
                 c.textAlign = 'center';
             } else if (phoneNav.screen === 'contacts') {
@@ -19955,7 +19503,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 });
                 font(12, 400);
                 c.globalAlpha = 0.7;
-                c.fillText('Enter call  ·  ⌫ back', PHONE_W / 2, PHONE_H - 22);
+                c.fillText('Enter call  ·  Backspace: back', PHONE_W / 2, PHONE_H - 22);
                 c.globalAlpha = 1;
             } else if (phoneNav.screen === 'calling' && phoneCall.who) {
                 const ct = phoneCall.who, t = (performance.now() - phoneCall.t0) / 1000;
@@ -19991,7 +19539,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 c.textBaseline = 'alphabetic';
                 font(12, 400);
                 c.globalAlpha = 0.7;
-                c.fillText('⌫ hang up', PHONE_W / 2, PHONE_H - 22);
+                c.fillText('Backspace: hang up', PHONE_W / 2, PHONE_H - 22);
                 c.globalAlpha = 1;
             } else {
                 font(18, 700);
@@ -20001,7 +19549,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                     c.globalAlpha = 0.8;
                     c.fillText('Balance', PHONE_W / 2, 150);
                     c.globalAlpha = 1;
-                    c.fillStyle = '#8dffbe';
+                    c.fillStyle = '#6cc492';
                     font(46, 700);
                     c.fillText(formatMoney(wallet.balance), PHONE_W / 2, 200);
                     c.fillStyle = '#fff';
@@ -20034,7 +19582,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 }
                 font(12, 400);
                 c.globalAlpha = 0.7;
-                c.fillText('⌫ back', PHONE_W / 2, PHONE_H - 22);
+                c.fillText('Backspace: back', PHONE_W / 2, PHONE_H - 22);
                 c.globalAlpha = 1;
             }
             // Imogen coming through it (imogenIntros.js 'phone'): torn static, her name flashing; cracked after
@@ -20890,7 +20438,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const c = camUiCanvas.getContext('2d');
             c.setTransform(1.5, 0, 0, 1.5, 0, 0);
             c.clearRect(0, 0, PHONE_W, PHONE_H);
-            const font = (size, weight = 400) => { c.font = `${weight} ${size}px "Segoe UI", Roboto, Helvetica, Arial, sans-serif`; };
+            const font = (size, weight = 400) => { c.font = `${weight} ${size}px Barlow, "Segoe UI", Roboto, Arial, sans-serif`; };
             c.fillStyle = 'rgba(0,0,0,0.45)';
             c.fillRect(0, 0, PHONE_W, 74);
             c.fillRect(0, PHONE_H - 132, PHONE_W, 132);
@@ -20946,7 +20494,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             c.textBaseline = 'alphabetic';
             font(11, 400);
             c.globalAlpha = 0.8;
-            c.fillText(vlogRecording() ? 'Enter stop  ·  ←→ flip  ·  ⌫ hold' : 'Enter shoot · ↑ photo/video · ↓ play · ←→ flip', PHONE_W / 2, PHONE_H - 18);
+            c.fillText(vlogRecording() ? 'Enter stop  ·  ←→ flip  ·  Bksp: hold' : 'Enter shoot · ↑ photo/video · ↓ play · ←→ flip', PHONE_W / 2, PHONE_H - 18);
             c.globalAlpha = 1;
             camUiTex.needsUpdate = true;
         }
@@ -21537,7 +21085,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 // in a bar without a gun out, X winds someone up (bars.js playerSays); otherwise the fire mode
                 // (with a gun out too, if someone's squared up to you or fighting you)
                 const inBar = playerController.getState() === 'ON_FOOT' && barSystem.storefrontAt(myPosition.x, myPosition.z);
-                if (inBar && (currentWeaponType() !== 'gun' || talkHint.style.display === 'block') && barTalk('aggravate')) return;
+                if (inBar && (currentWeaponType() !== 'gun' || talkHint.style.display === 'flex') && barTalk('aggravate')) return;
                 cycleFireMode();
                 return;
             }
@@ -22317,6 +21865,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
                 document.getElementById('radio-ui')
             );
             document.getElementById('hud-tr').append(document.getElementById('player-health-hud'));
+            for (const id of ['boost-hud', 'car-speed-hud']) document.getElementById('hud-tr').append(document.getElementById(id));
             // Short screens: keep the prompts in the same stack as the speech panel below them
             document.getElementById('hud-bc').prepend(
                 document.getElementById('car-indicator'),
@@ -22804,6 +22353,8 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             S.on('hud', (on) => body.toggle('no-hud', !on));
             S.on('crosshair', (on) => body.toggle('no-crosshair', !on));
             S.on('coords', (on) => body.toggle('no-coords', !on));
+            S.on('hints', (v) => { body.toggle('no-hints', v === 'off'); weaponWheel.helpStays = v === 'always'; weaponWheel.showHelp(); });
+            S.on('uiScale', (v) => document.documentElement.style.setProperty('--ui-size', v));
             S.on('fps', (on) => body.toggle('show-fps', on));
             // -- Sound --
             markMusic(backgroundMusic, radioAudio, policeChaseMusic, loadingMusic);
@@ -23082,7 +22633,7 @@ WASD + Space/Shift | Arrows = Look | Ctrl = Sprint | F12 = Exit</div>
             const pilotedPlane = getActivePlane();
             updatePlaneHUD(pilotedPlane && !pilotedPlane.wrecked ? pilotedPlane : null);
             updateAirHud(pilotedPlane);
-            setRadioBadge(radioUsesTuner() ? (pilotedPlane ? 'PLANE RADIO' : 'RADIO') : (pilotedPlane ? 'PLANE MUSIC' : 'MUSIC'));
+            setRadioBadge(radioUsesTuner() ? (pilotedPlane ? 'Plane radio' : 'Radio') : (pilotedPlane ? 'Plane music' : 'Music'));
 
             // Update sky dome, sun position, and directional shadow frustum to follow player
             // (the sky dome and the sun are placed round the camera as each frame is drawn: renderFrame)

@@ -243,17 +243,15 @@ export class PhoneEq {
         this.peak = new Float32Array(n);
         this.el = document.createElement('div');
         this.el.id = 'call-eq';
-        this.el.style.cssText = 'position:fixed;left:16px;top:56%;transform:translateY(-50%);z-index:45;pointer-events:none;display:none;' +
-            'background:rgba(8,8,12,.78);border-left:4px solid #e53935;border-radius:8px;padding:8px 10px 10px;box-shadow:0 4px 18px rgba(0,0,0,.45)';
+        this.el.style.display = 'none';
         this.label = document.createElement('div');
-        this.label.style.cssText = 'font:800 12px/1 system-ui,Segoe UI,Arial,sans-serif;letter-spacing:2px;color:#ff8a80;margin-bottom:6px;display:flex;align-items:center;gap:6px';
-        this.label.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#e53935;display:inline-block"></span><span>911</span>';
+        this.label.className = 'live';
+        this.label.innerHTML = '<span></span><span>911</span>';
         this.dot = this.label.firstChild;
         this.cv = document.createElement('canvas');
         this.cv.width = 232; this.cv.height = 120;
-        this.cv.style.cssText = 'display:block;width:232px;height:120px';
         this.el.append(this.label, this.cv);
-        document.body.appendChild(this.el);
+        (document.getElementById('hud-l') || document.body).appendChild(this.el);
         this.g = this.cv.getContext('2d');
         this.state = null;
         this.raf = 0;

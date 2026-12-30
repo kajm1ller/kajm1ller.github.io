@@ -277,11 +277,11 @@ export class Page {
             let u;
             if (n.tag === 'svg') { this.svgs = this.svgs || new Map(); u = n.key = n.key || `svg:${++this.seq}`; if (!this.svgs.has(u)) this.svgs.set(u, (/xmlns=/.test(n.src || '') ? n.src : (n.src || '<svg></svg>').replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')).replace(/currentColor/g, s.color)); } else u = n.a.src && this.abs(n.a.src);
             const p = u && this.picture(u);
-            if (p && p.img && w > 0 && h > 0) { const r = px(s.radius, b.w); if (r) { c.save(); this.shape(c, b); c.clip(); } c.drawImage(p.img, l, t, w, h); if (r) c.restore(); } else if (n.tag === 'img' && w > 8 && h > 8) { c.strokeStyle = '#c9c1b0'; c.lineWidth = 1; c.strokeRect(l + 0.5, t + 0.5, w - 1, h - 1); if (n.a.alt && (!p || p.bad)) { c.save(); c.beginPath(); c.rect(l, t, w, h); c.clip(); c.font = fontOf(s); c.fillStyle = s.color; c.fillText(n.a.alt, l + 5, t + Math.min(h - 5, 16)); c.restore(); } }
+            if (p && p.img && w > 0 && h > 0) { const r = px(s.radius, b.w); if (r) { c.save(); this.shape(c, b); c.clip(); } c.drawImage(p.img, l, t, w, h); if (r) c.restore(); } else if (n.tag === 'img' && w > 8 && h > 8) { c.strokeStyle = '#d3d7dc'; c.lineWidth = 1; c.strokeRect(l + 0.5, t + 0.5, w - 1, h - 1); if (n.a.alt && (!p || p.bad)) { c.save(); c.beginPath(); c.rect(l, t, w, h); c.clip(); c.font = fontOf(s); c.fillStyle = s.color; c.fillText(n.a.alt, l + 5, t + Math.min(h - 5, 16)); c.restore(); } }
             return;
         }
         if (n.tag === 'canvas') { if (n.cv && w > 0 && h > 0) c.drawImage(n.cv, l, t, w, h); return; }
-        if (n === this.focus && this.lit && (isButton(n) || n.tag === 'a')) { c.strokeStyle = '#0f7c7a'; c.lineWidth = 2; c.strokeRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4); }
+        if (n === this.focus && this.lit && (isButton(n) || n.tag === 'a')) { c.strokeStyle = '#1f5fa8'; c.lineWidth = 2; c.strokeRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4); }
         if (!/^(input|select|textarea)$/.test(n.tag)) return;
         const k = kind(n), mid = b.y + b.h / 2, base = mid + s.size * 0.34;
         c.font = fontOf(s); c.fillStyle = s.color;
@@ -289,13 +289,13 @@ export class Page {
             const o = this.options(n)[this.chosen(n)];
             c.save(); c.beginPath(); c.rect(b.x, b.y, b.w - 22, b.h); c.clip(); c.fillText(o ? o.s : '', b.x + 8, base); c.restore();
             c.beginPath(); c.moveTo(b.x + b.w - 17, mid - 2.5); c.lineTo(b.x + b.w - 12, mid + 3); c.lineTo(b.x + b.w - 7, mid - 2.5); c.strokeStyle = s.color; c.lineWidth = 1.6; c.stroke();
-        } else if (k === 'checkbox' && n.tag === 'input') { if (n.on) { c.beginPath(); c.moveTo(b.x + 3.5, mid); c.lineTo(b.x + b.w * 0.42, mid + 4); c.lineTo(b.x + b.w - 3.5, mid - 4.5); c.strokeStyle = '#0f7c7a'; c.lineWidth = 2.4; c.stroke(); } } else if (k === 'radio') {
+        } else if (k === 'checkbox' && n.tag === 'input') { if (n.on) { c.beginPath(); c.moveTo(b.x + 3.5, mid); c.lineTo(b.x + b.w * 0.42, mid + 4); c.lineTo(b.x + b.w - 3.5, mid - 4.5); c.strokeStyle = '#1f5fa8'; c.lineWidth = 2.4; c.stroke(); } } else if (k === 'radio') {
             c.fillStyle = this.back.bg || '#fffdf8'; c.fillRect(b.x - 1, b.y - 1, b.w + 2, b.h + 2);
             c.beginPath(); c.arc(b.x + b.w / 2, mid, b.w / 2 - 1, 0, 7); c.fillStyle = '#fffdf8'; c.fill(); c.strokeStyle = '#a9a290'; c.lineWidth = 1; c.stroke();
-            if (n.on) { c.beginPath(); c.arc(b.x + b.w / 2, mid, b.w / 4, 0, 7); c.fillStyle = '#0f7c7a'; c.fill(); }
+            if (n.on) { c.beginPath(); c.arc(b.x + b.w / 2, mid, b.w / 4, 0, 7); c.fillStyle = '#1f5fa8'; c.fill(); }
         } else if (k === 'range') {
             c.fillStyle = this.back.bg || '#fffdf8'; c.fillRect(b.x, b.y, b.w, b.h);
-            const q = this.range(n); c.fillStyle = '#c9c1b0'; c.fillRect(b.x + 6, mid - 2, b.w - 12, 4); c.fillStyle = '#0f7c7a'; c.fillRect(b.x + 6, mid - 2, (b.w - 12) * q.k, 4); c.beginPath(); c.arc(b.x + 6 + (b.w - 12) * q.k, mid, 7, 0, 7); c.fill();
+            const q = this.range(n); c.fillStyle = '#d3d7dc'; c.fillRect(b.x + 6, mid - 2, b.w - 12, 4); c.fillStyle = '#1f5fa8'; c.fillRect(b.x + 6, mid - 2, (b.w - 12) * q.k, 4); c.beginPath(); c.arc(b.x + 6 + (b.w - 12) * q.k, mid, 7, 0, 7); c.fill();
         } else if (k === 'color') { c.fillStyle = this.value(n) || '#000'; c.fillRect(b.x + 4, b.y + 4, b.w - 8, b.h - 8); } else if (isButton(n)) { c.textAlign = 'center'; c.fillText(n.a.value || (k === 'reset' ? 'Reset' : 'Send'), b.x + b.w / 2, base); c.textAlign = 'left'; } else {
             const f = this.field(n), on = n === this.focus && this.lit, v = k === 'password' ? '•'.repeat(f.v.length) : f.v;
             c.save(); c.beginPath(); c.rect(b.x + 2, b.y + 1, b.w - 4, b.h - 2); c.clip();
@@ -313,7 +313,7 @@ export class Page {
                 if (!v && n.a.placeholder) { c.globalAlpha *= 0.55; c.fillText(n.a.placeholder, x, base); }
             }
             c.restore();
-            if (on) { c.strokeStyle = '#0f7c7a'; c.lineWidth = 2; c.strokeRect(b.x, b.y, b.w, b.h); }
+            if (on) { c.strokeStyle = '#1f5fa8'; c.lineWidth = 2; c.strokeRect(b.x, b.y, b.w, b.h); }
         }
     }
     menuAt() { const b = this.where.get(this.menu.n), n = this.menu.L.length, h = Math.min(n * 26, this.h * 0.7, 312); if (!b) return null; const y = b.y + b.h - this.scroll, w = Math.max(b.w, 120); return { x: clamp(b.x, 0, Math.max(0, this.w - w)), y: y + h > this.h ? Math.max(0, b.y - this.scroll - h) : y, w, h }; }

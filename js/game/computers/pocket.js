@@ -92,14 +92,14 @@ export function showPage(d, page, x, y, w, h, focus, over = () => {}) {
 
 const START = (d) => `<!doctype html><title>Pocket</title>
 <style>
-body{margin:0;font-family:sans-serif;background:#f3efe6;color:#1d2b33}
-header{background:linear-gradient(120deg,#0f7c7a,#3a62a8);color:#fff;padding:34px 40px}
+body{margin:0;font-family:sans-serif;background:#ffffff;color:#17191c}
+header{background:#17191c;color:#fff;padding:34px 40px}
 h1{margin:0 0 6px;font-size:34px} header p{margin:0;opacity:.85}
 main{padding:24px 40px;max-width:900px} h2{font-size:18px;margin:22px 0 10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-.grid a{display:block;background:#fffdf8;border:1px solid #c9c1b0;border-radius:8px;padding:14px 16px;color:inherit;text-decoration:none}
-.grid a:hover{border-color:#0f7c7a;background:#fff} .grid b{display:block;color:#0f7c7a} .grid span{font-size:13px;color:#5d6b70}
-.make{display:inline-block;background:#0f7c7a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none}
+.grid a{display:block;background:#f5f6f7;border:1px solid #d3d7dc;border-radius:4px;padding:14px 16px;color:inherit;text-decoration:none}
+.grid a:hover{border-color:#17191c} .grid b{display:block;color:#1f5fa8} .grid span{font-size:13px;color:#5f666e}
+.make{display:inline-block;background:#17191c;color:#fff;padding:10px 18px;border-radius:4px;text-decoration:none}
 </style>
 <header><h1>Pocket</h1><p>A small web browser, all its own work.</p></header>
 <main><h2>On this network</h2><div class="grid">
@@ -118,9 +118,9 @@ main{padding:24px 40px;max-width:900px} h2{font-size:18px;margin:22px 0 10px}
 const FIRST = (name) => `<!doctype html>
 <title>${name}</title>
 <style>
-  body { font-family: sans-serif; margin: 40px; background: #eef4f1; }
-  h1 { color: #0f7c7a; }
-  .card { background: white; padding: 16px; border-radius: 8px; border: 1px solid #ccc; }
+  body { font-family: sans-serif; margin: 40px; background: #f5f6f7; }
+  h1 { color: #1f5fa8; }
+  .card { background: white; padding: 16px; border-radius: 4px; border: 1px solid #ccc; }
 </style>
 
 <h1>Hello from ${name}</h1>
@@ -185,14 +185,14 @@ export const pocket = {
     draw(w, d, x, y, ww, hh, focus) {
         const s = w.s, p = s.page, top = 42;
         d.rect(x, y, ww, top, UI.panel);
-        const tool = (tx, ch, f, off) => { if (!off && d.hit(tx, y + 7, 28, 28, { click: f })) d.rect(tx, y + 7, 28, 28, UI.white, 5); d.text(ch, tx + 14, y + 21.5, { size: 17, align: 'center', col: off ? '#b5ad9c' : UI.ink }); };
+        const tool = (tx, ch, f, off) => { if (!off && d.hit(tx, y + 7, 28, 28, { click: f })) d.rect(tx, y + 7, 28, 28, UI.hover, 4); d.text(ch, tx + 14, y + 21.5, { size: 17, align: 'center', col: off ? '#b5ad9c' : UI.ink }); };
         tool(x + 8, '←', () => this._step(w, d, s.back, s.fwd), !s.back.length); tool(x + 38, '→', () => this._step(w, d, s.fwd, s.back), !s.fwd.length);
         tool(x + 68, '↻', () => this._visit(w, d, s.at, { scroll: p ? p.scroll : 0 })); tool(x + 98, '⌂', () => this._go(w, d, 'http://pocket/'));
         const bx = x + 132, bw = ww - 132 - 88, bar = focus && s.focus === 'bar';
         d.field(s.url, bx, y + 7, bw, bar, { mono: true, hint: 'A computer\'s name, an address, or words to look for', click: () => { s.all = s.focus !== 'bar'; s.focus = 'bar'; s.url.c = s.url.v.length; } });
         if (bar && s.all && s.url.v) { d.c.font = `14px ${UI.mono}`; d.rect(bx + 6, y + 11, Math.min(bw - 14, d.c.measureText(s.url.v).width + 4), 20, 'rgba(15,124,122,0.28)', 2); }
         d.btn('Source', x + ww - 80, y + 7, 72, 28, () => { s.source = s.source ? null : { off: 0 }; }, { on: !!s.source });
-        if (s.busy) { const k = (d.t - s.t0) % 1.6 / 1.6; d.clip(x, y + top - 3, ww, 3, () => d.rect(x + ww * (k * 1.3 - 0.3), y + top - 3, ww * 0.3, 3, UI.teal)); d.dirty = true; }
+        if (s.busy) { const k = (d.t - s.t0) % 1.6 / 1.6; d.clip(x, y + top - 3, ww, 3, () => d.rect(x + ww * (k * 1.3 - 0.3), y + top - 3, ww * 0.3, 3, UI.main)); d.dirty = true; }
         const errs = p ? p.errors : [], foot = errs.length ? 30 : 0, py = y + top, ph = hh - top - foot;
         d.rect(x, py, ww, ph, UI.white);
         if (p) d.clip(x, py, ww, ph, () => { if (s.source) this._source(d, s, p, x, py, ww, ph); else showPage(d, p, x, py, ww, ph, focus && s.focus === 'page', () => { s.focus = 'page'; s.all = false; }); });
@@ -205,7 +205,7 @@ export const pocket = {
         const L = p.lines_ || (p.lines_ = p.source.split('\n').slice(0, 20000)), off = d.scroll(s.source, 'off', x, y, w, h, L.length * 19 + 20);
         for (let i = Math.max(0, Math.floor((off - 20) / 19)); i < L.length && i * 19 - off < h; i++) {
             const ly = y + 18 + i * 19 - off;
-            d.text(i + 1, x + 44, ly, { mono: true, size: 12, col: '#a49c8b', align: 'right' });
+            d.text(i + 1, x + 44, ly, { mono: true, size: 12, col: UI.faint, align: 'right' });
             d.text(L[i].slice(0, 400).replace(/\t/g, '    '), x + 56, ly, { mono: true, size: 13, col: /^\s*<\/?(script|style)/i.test(L[i]) ? '#8a4b2f' : /^\s*</.test(L[i]) ? '#1a56b0' : UI.ink });
         }
     },

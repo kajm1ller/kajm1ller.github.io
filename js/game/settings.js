@@ -30,9 +30,11 @@ export const SETTINGS = [
     { key: 'fov', tab: 'display', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1, def: 75, fmt: (v) => `${v}°` },
     { key: 'cameraShake', tab: 'display', label: 'Camera shake', type: 'range', min: 0, max: 1, step: 0.05, def: 1, fmt: pct },
     { key: 'hud', tab: 'display', label: 'Show the HUD', type: 'toggle', def: true, hint: 'Off hides every panel on screen. ` still opens this menu.' },
+    { key: 'uiScale', tab: 'display', label: 'HUD size', type: 'range', min: 0.8, max: 1.6, step: 0.05, def: 1, fmt: pct },
+    { key: 'hints', tab: 'display', label: 'Control hints', type: 'select', def: 'auto', options: [['auto', 'When you switch item'], ['always', 'Always'], ['off', 'Off']], hint: 'What the thing in your hand does, along the bottom.' },
     { key: 'crosshair', tab: 'display', label: 'Crosshair', type: 'toggle', def: true },
     { key: 'minimap', tab: 'display', label: 'Minimap', type: 'toggle', def: true },
-    { key: 'coords', tab: 'display', label: 'Coordinates', type: 'toggle', def: true },
+    { key: 'coords', tab: 'display', label: 'Coordinates', type: 'toggle', def: typeof location !== 'undefined' && /[?&]map=test\b/.test(location.search) },
     { key: 'fps', tab: 'display', label: 'Frame rate counter', type: 'toggle', def: false },
 
     { key: 'masterVolume', tab: 'sound', label: 'Master volume', type: 'range', min: 0, max: 1, step: 0.01, def: 1, fmt: pct },

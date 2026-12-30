@@ -249,7 +249,7 @@ export class ShopView {
         const key = rows.map((r) => r[2] + Math.round(r[0] / 3) + ',' + Math.round(r[1] / 3)).join('|');
         if (key === this._lk) return;
         this._lk = key;
-        el.innerHTML = rows.map(([x, y, n]) => `<div style="position:absolute;left:${x}px;top:${y}px;transform:translate(14px,-50%);white-space:nowrap;font:600 12px Consolas,monospace;color:#ffb35a;text-shadow:0 0 3px #000,0 0 6px #000;pointer-events:none"><span style="display:inline-block;width:18px;border-top:1px dashed #ffb35a;vertical-align:middle;margin-right:5px;margin-left:-22px"></span>${n}</div>`).join('');
+        el.innerHTML = rows.map(([x, y, n]) => `<div style="position:absolute;left:${x}px;top:${y}px;transform:translate(14px,-50%);white-space:nowrap;font:600 14px var(--ui-font);color:#ffb35a;text-shadow:0 0 3px #000,0 0 6px #000;pointer-events:none"><span style="display:inline-block;width:18px;border-top:1px dashed #ffb35a;vertical-align:middle;margin-right:5px;margin-left:-22px"></span>${n}</div>`).join('');
     }
 
     dispose() {

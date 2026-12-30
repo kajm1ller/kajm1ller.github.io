@@ -370,45 +370,46 @@ export class GunCounter {
         if (this.panel) return;
         const css = document.createElement('style');
         css.textContent = `
-#wmg-back{position:fixed;inset:0;z-index:68;display:none}
-#wmg{position:fixed;right:24px;top:6%;bottom:6%;width:min(560px,46vw);z-index:69;display:none;background:rgba(10,16,24,.96);color:#e8eef4;border-radius:16px;
-  font:13px/1.4 "Segoe UI",Roboto,Arial,sans-serif;box-shadow:0 14px 50px rgba(0,0,0,.6);overflow:hidden;border:1px solid rgba(255,255,255,.08)}
-#wmg .hd{display:flex;align-items:center;gap:6px;padding:12px 14px 0;background:#0071ce}
+#wmg-back{position:fixed;inset:0;z-index:168;display:none}
+#wmg{position:fixed;right:24px;top:6%;bottom:6%;width:min(560px,46vw);z-index:169;display:none;background:var(--ui-bg-strong);color:var(--ui-fg);border-radius:var(--ui-radius);
+  font:500 13px/1.4 var(--ui-font);box-shadow:0 16px 48px rgba(0,0,0,.45);overflow:hidden;border:1px solid var(--ui-line)}
+#wmg .hd{display:flex;align-items:center;gap:6px;padding:12px 14px 0;border-bottom:1px solid var(--ui-line)}
 #wmg .hd h2{margin:0 12px 10px 2px;font-size:17px}
-#wmg .tab{padding:8px 13px 10px;cursor:pointer;font-weight:700;opacity:.75;border-bottom:3px solid transparent;user-select:none}
-#wmg .tab.on{opacity:1;border-bottom-color:#ffc220}
+#wmg .tab{padding:8px 13px 10px;cursor:pointer;font-weight:600;opacity:.75;border-bottom:3px solid transparent;user-select:none}
+#wmg .tab.on{opacity:1;border-bottom-color:var(--ui-fg)}
 #wmg .x{margin-left:auto;margin-bottom:8px}
-#wmg button{font:inherit;color:inherit;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:6px 11px;cursor:pointer;font-weight:700}
-#wmg button:hover:not(:disabled){background:rgba(255,255,255,.16)}
+#wmg button{font:inherit;color:inherit;min-height:32px;background:var(--ui-raised);border:0;border-radius:var(--ui-radius);padding:6px 11px;cursor:pointer;font-weight:600}
+#wmg button:hover:not(:disabled){background:var(--ui-hover)}
+#wmg button.go:hover:not(:disabled){background:#fff}
 #wmg button:disabled{opacity:.4;cursor:default}
-#wmg button.go{background:#ffc220;color:#1a1a1a;border-color:transparent}
+#wmg button.go{background:var(--ui-fg);color:var(--ui-ink);border-color:transparent}
 #wmg .body{position:absolute;top:56px;bottom:52px;left:0;right:0;display:flex}
-#wmg .list{width:44%;overflow:auto;border-right:1px solid rgba(255,255,255,.08);padding:8px}
+#wmg .list{width:44%;overflow:auto;border-right:1px solid var(--ui-line);padding:8px}
 #wmg .det{flex:1;overflow:auto;padding:12px 14px}
-#wmg .cat{font:800 10px system-ui;letter-spacing:.12em;opacity:.55;margin:10px 4px 4px;text-transform:uppercase}
-#wmg .it{display:flex;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:8px;cursor:pointer}
+#wmg .cat{font:600 13px/1.3 var(--ui-font);opacity:.55;margin:10px 4px 4px}
+#wmg .it{display:flex;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:var(--ui-radius);cursor:pointer}
 #wmg .it:hover{background:rgba(255,255,255,.06)}
-#wmg .it.on{background:rgba(0,113,206,.35)}
-#wmg .it .p{font-weight:700;color:#ffc220;white-space:nowrap}
-#wmg .tag{font:800 9px system-ui;padding:1px 6px;border-radius:9px;background:#2e7d32;margin-left:6px;vertical-align:1px}
+#wmg .it.on{background:var(--ui-fg);color:var(--ui-ink)}
+#wmg .it .p{font-weight:600;white-space:nowrap}
+#wmg .tag{font:600 13px/1.3 var(--ui-font);padding:1px 6px;border-radius:var(--ui-radius);background:none;color:var(--ui-good);margin-left:4px;vertical-align:1px}
 #wmg h3{margin:0 0 2px;font-size:18px}
 #wmg .sub{opacity:.65;margin-bottom:10px}
-#wmg .bar{display:grid;grid-template-columns:78px 1fr 46px;align-items:center;gap:8px;margin:5px 0;font-size:12px}
+#wmg .bar{display:grid;grid-template-columns:78px 1fr 46px;align-items:center;gap:8px;margin:5px 0;font-size:13px}
 #wmg .bar .t{height:7px;border-radius:4px;background:rgba(255,255,255,.1);position:relative;overflow:hidden}
-#wmg .bar .t i{position:absolute;left:0;top:0;bottom:0;background:#4aa3ff;border-radius:4px}
-#wmg .bar .t u{position:absolute;top:0;bottom:0;background:rgba(255,194,32,.85)}
-#wmg .bar .t u.dn{background:rgba(255,90,74,.85)}
+#wmg .bar .t i{position:absolute;left:0;top:0;bottom:0;background:var(--ui-fg);border-radius:4px}
+#wmg .bar .t u{position:absolute;top:0;bottom:0;background:var(--ui-good)}
+#wmg .bar .t u.dn{background:var(--ui-bad)}
 #wmg .slot{margin:10px 0}
-#wmg .slot b{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin-bottom:5px}
+#wmg .slot b{display:block;font-size:13px;opacity:.6;margin-bottom:5px}
 #wmg .opts{display:flex;flex-wrap:wrap;gap:6px}
-#wmg .opt{padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.15);cursor:pointer;font-size:12px;user-select:none}
-#wmg .opt.on{border-color:#ffc220;background:rgba(255,194,32,.16)}
+#wmg .opt{padding:5px 9px;border-radius:var(--ui-radius);border:1px solid rgba(255,255,255,.15);cursor:pointer;font-size:13px;user-select:none}
+#wmg .opt.on{border-color:var(--ui-fg);background:var(--ui-fg);color:var(--ui-ink)}
 #wmg .opt small{opacity:.65;margin-left:4px}
-#wmg .sw{width:26px;height:26px;border-radius:50%;cursor:pointer;border:2px solid transparent;display:inline-block;margin:0 4px 4px 0}
-#wmg .sw.on{border-color:#ffc220}
-#wmg .desc{opacity:.75;font-size:12px;min-height:34px;margin-top:4px}
-#wmg .ft{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;border-top:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.25)}
-#wmg .ft .note{flex:1;color:#ffc220;font-weight:600}
+#wmg .sw{width:26px;height:26px;border-radius:3px;cursor:pointer;border:1px solid transparent;display:inline-block;margin:0 4px 4px 0}
+#wmg .sw.on{border-color:var(--ui-fg)}
+#wmg .desc{opacity:.75;font-size:13px;min-height:34px;margin-top:4px}
+#wmg .ft{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;border-top:1px solid var(--ui-line)}
+#wmg .ft .note{flex:1;color:var(--ui-accent);font-weight:600}
 #wmg .empty{opacity:.6;padding:20px;text-align:center;line-height:1.6}`;
         document.head.appendChild(css);
         this.back = document.createElement('div');
@@ -449,7 +450,7 @@ export class GunCounter {
         if (this.tab === 'guns') {
             const owned = new Set(this._guns().map((s) => s.id)), g = GUNS[this.sel.gun];
             const list = CATS.map((cat) => `<div class="cat">${cat === 'SMG' ? 'SMGs' : cat === 'Heavy' ? 'Heavy weapons' : cat + 's'}</div>` + GUN_IDS.filter((id) => GUNS[id].category === cat)
-                .map((id) => `<div class="it${id === this.sel.gun ? ' on' : ''}" data-gun="${id}"><span>${esc(GUNS[id].name)}${owned.has(id) ? '<span class="tag">OWNED</span>' : ''}</span><span class="p">${money(GUN_PRICES[id])}</span></div>`).join('')).join('');
+                .map((id) => `<div class="it${id === this.sel.gun ? ' on' : ''}" data-gun="${id}"><span>${esc(GUNS[id].name)}${owned.has(id) ? '<span class="tag">Owned</span>' : ''}</span><span class="p">${money(GUN_PRICES[id])}</span></div>`).join('')).join('');
             const fits = attachmentsFor(g);
             body = `<div class="list">${list}</div><div class="det"><h3>${esc(g.name)}</h3><div class="sub">${g.category} · ${AMMO[g.ammo].name} · ${g.mode}</div>${this._bars(g)}
                 <div class="sub" style="margin-top:12px">Takes: ${Object.keys(fits).map((s) => SLOT_NAMES[s]).join(', ') || 'nothing'}</div></div>`;
@@ -460,7 +461,7 @@ export class GunCounter {
             if (!this.sel.ammo || !AMMO[this.sel.ammo]) this.sel.ammo = types[0];
             const t = this.sel.ammo, [rounds, price] = AMMO_BOXES[t], users = GUN_IDS.filter((id) => GUNS[id].ammo === t).map((id) => GUNS[id].name);
             const have = this.s.hooks.inventory ? this.s.hooks.inventory().count(`ammo_${t}`) : 0;
-            body = `<div class="list">${types.map((k) => `<div class="it${k === t ? ' on' : ''}" data-ammo="${k}"><span>${esc(AMMO[k].name)}${mine.has(k) ? '<span class="tag">YOUR GUNS</span>' : ''}</span><span class="p">${money(AMMO_BOXES[k][1])}</span></div>`).join('')}</div>
+            body = `<div class="list">${types.map((k) => `<div class="it${k === t ? ' on' : ''}" data-ammo="${k}"><span>${esc(AMMO[k].name)}${mine.has(k) ? '<span class="tag">For your guns</span>' : ''}</span><span class="p">${money(AMMO_BOXES[k][1])}</span></div>`).join('')}</div>
                 <div class="det"><h3>${esc(AMMO[t].name)}</h3><div class="sub">${rounds} round${rounds === 1 ? '' : 's'} a box · you have ${have}</div><div class="desc">For: ${users.map(esc).join(', ')}</div></div>`;
             foot = `<span class="note">${esc(this.note || '')}</span><span>Wallet ${money(this._wallet())}</span><button class="go ammo1" ${busy ? 'disabled' : ''}>1 box · ${money(price)}</button><button class="ammo5" ${busy ? 'disabled' : ''}>5 · ${money(price * 5)}</button>`;
         } else {
@@ -479,13 +480,13 @@ export class GunCounter {
                     ${fits[s].map((a) => `<span class="opt${P.att[s] === a.id ? ' on' : ''}" data-slot="${s}" data-att="${a.id}" title="${esc(modsOf(a, def).desc)}">${esc(a.name)}<small>${owned.has(a.id) || (st.data.att || {})[s] === a.id ? 'owned' : money(a.price)}</small></span>`).join('')}</div></div>`).join('');
                 const fin = `<div class="slot"><b>Finish</b>${FINISHES.map((f) => `<span class="sw${(P.finish || def.model.finish) === f.id ? ' on' : ''}" data-fin="${f.id}" title="${esc(f.name)} ${f.price ? money(f.price) : ''}" style="background:${{ black: '#1d1e20', polymer: '#2a2b2e', tan: '#b59a6c', od: '#4b5232', green: '#3b4d2b', wood: '#6b3f1d', blued: '#22262e', stainless: '#9ea2a6', chrome: '#d8dcdf', gold: '#c9a43a' }[f.id]}"></span>`).join('')}</div>`;
                 const hovered = this.hoverAtt ? ATTACHMENT_BY_ID.get(this.hoverAtt) : null;
-                body = `<div class="list">${guns.map((s, i) => `<div class="it${s === st ? ' on' : ''}" data-stack="${i}"><span>${esc(GUNS[s.id].name)}</span><span class="p" style="color:#9fd8ff">${Object.keys(s.data.att || {}).length || ''}</span></div>`).join('')}</div>
+                body = `<div class="list">${guns.map((s, i) => `<div class="it${s === st ? ' on' : ''}" data-stack="${i}"><span>${esc(GUNS[s.id].name)}</span><span class="p" >${Object.keys(s.data.att || {}).length || ''}</span></div>`).join('')}</div>
                     <div class="det"><h3>${esc(def.name)}</h3>${this._bars(then, now)}${slotHtml}${fin}<div class="desc">${hovered ? esc(modsOf(hovered, def).desc) : ''}</div></div>`;
                 const cost = this._benchCost(st, P), changed = fitKey(P) !== fitKey(st.data);
                 foot = `<span class="note">${esc(this.note || '')}</span><span>Wallet ${money(this._wallet())}</span><button class="go apply" ${busy || !changed ? 'disabled' : ''}>${changed ? `Apply · ${money(cost)}` : 'No changes'}</button>`;
             }
         }
-        this.panel.innerHTML = `<div class="hd"><h2>Firearms</h2>${tabs.map(([id, n], i) => `<div class="tab${this.tab === id ? ' on' : ''}" data-tab="${id}">${i + 1} ${n}</div>`).join('')}<button class="x">Close</button></div>
+        this.panel.innerHTML = `<div class="hd"><h2>Firearms</h2>${tabs.map(([id, n], i) => `<div class="tab${this.tab === id ? ' on' : ''}" data-tab="${id}">${n}</div>`).join('')}<button class="x">Close</button></div>
             <div class="body">${body}</div><div class="ft">${foot}</div>`;
         const P = this.panel;
         P.querySelector('.x').onclick = () => this.toggle(false);

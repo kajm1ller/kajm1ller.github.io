@@ -406,11 +406,9 @@ export class DriveThrus {
     _updateHud() {
         if (typeof document === 'undefined') return;
         if (!this._hud) {
-            const el = (css) => { const d = document.createElement('div'); d.style.cssText = css; document.body.appendChild(d); return d; };
+            const el = (id, cls, where) => { const d = document.createElement('div'); d.id = id; d.className = cls; d.style.display = 'none'; (document.getElementById(where) || document.body).appendChild(d); return d; };
             this._hud = {
-                panel: el('position:fixed;right:18px;top:120px;width:300px;padding:12px 14px;border-radius:10px;background:rgba(12,12,16,0.82);color:#f2f2f2;font:14px/1.35 Arial,sans-serif;z-index:40;display:none;pointer-events:none;box-shadow:0 4px 18px rgba(0,0,0,0.4)'),
-                dot: el('position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,0.6);z-index:40;display:none;pointer-events:none'),
-                tip: el('position:fixed;left:50%;top:50%;transform:translate(-50%,16px);padding:3px 8px;border-radius:6px;background:rgba(0,0,0,0.75);color:#fff;font:bold 14px Arial,sans-serif;z-index:40;display:none;pointer-events:none;white-space:nowrap'),
+                panel: el('drive-thru', 'ui-task', 'hud-tr'), dot: el('aim-dot', '', ''), tip: el('aim-tip', '', ''),
                 html: ''
             };
         }
@@ -429,13 +427,13 @@ export class DriveThrus {
             toPick: 'Pull up to the next window for your food.',
             cooking: 'Wait at the window...', handing: 'Here it comes.', done: 'Enjoy!'
         }[st] || '';
-        const lines = orderLines(R.menu.id, V.order).map(([n, c, p]) => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${c > 1 ? c + '× ' : ''}${esc(n)}</span><span>$${p.toFixed(2)}</span></div>`).join('');
+        const lines = orderLines(R.menu.id, V.order).map(([n, c, p]) => `<div class="ui-row"><span>${c > 1 ? c + ' × ' : ''}${esc(n)}</span><span>$${p.toFixed(2)}</span></div>`).join('');
         // the last thing said (the voices can be off), for a few seconds
         const L = this.line && Date.now() - this.line.at < 6000 ? this.line : null;
-        const said = L ? `<div style="margin-bottom:8px;font-style:italic;color:${L.who === 'you' ? '#9fd3ff' : '#ffe9a8'}">${L.who === 'you' ? 'You' : 'Crew'}: “${esc(L.text)}”</div>` : '';
-        const html = `<div style="font-weight:bold;font-size:16px;color:${R.menu.accent};margin-bottom:6px">${esc(R.menu.name)} drive-thru</div>${said}${lines}`
-            + (V.order.length ? `<div style="border-top:1px solid #555;margin-top:6px;padding-top:4px;display:flex;justify-content:space-between"><span>Total (with tax)</span><b>$${t.total.toFixed(2)}</b></div>` : '')
-            + `<div style="margin-top:8px;color:#bbb">${esc(hint)}</div>`;
+        const said = L ? `<div style="margin:4px 0 8px"><span class="ui-dim">${L.who === 'you' ? 'You' : 'Crew'}:</span> ${esc(L.text)}</div>` : '';
+        const html = `<div class="ui-title">${esc(R.menu.name)} drive-thru</div>${said}${lines}`
+            + (V.order.length ? `<div class="ui-row ui-total"><span>Total with tax</span><span>$${t.total.toFixed(2)}</span></div>` : '')
+            + `<div class="ui-now">${esc(hint)}</div>`;
         if (html !== H.html) { H.panel.innerHTML = html; H.html = html; }
         H.panel.style.display = 'block';
     }

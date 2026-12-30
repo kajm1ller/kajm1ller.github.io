@@ -16,7 +16,7 @@ const size = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 
 const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 
 export const browser = {
-    title: 'Browser', col: '#3a62a8', w: 1060, h: 680, at: [120, 34], minW: 480, minH: 300, many: true, raw: true,
+    title: 'Browser', col: '#1f5fa8', w: 1060, h: 680, at: [120, 34], minW: 480, minH: 300, many: true, raw: true,
     icon(c) { c.beginPath(); c.arc(0, 0, 12, 0, 7); c.moveTo(-12, 0); c.lineTo(12, 0); c.stroke(); c.beginPath(); c.ellipse(0, 0, 5.5, 12, 0, 0, 7); c.stroke(); },
     init(w, d, arg) { Object.assign(w.s, { tabs: [], cur: 0, url: new Field('', 4000), find: null, focus: 'bar', all: false, pick: -1 }); this._new(w, d, arg || 'start'); },
     close(w, d) { for (const t of w.s.tabs) { if (t.page) d.web.close(t.page); if (t.doc) t.doc.close(); } w.s.tabs = []; },
@@ -101,18 +101,18 @@ export const browser = {
         const s = w.s, t = cur(w), W = d.web, p = pageOf(w);
         if (!t) return;
         const tw = Math.min(200, (ww - 44) / s.tabs.length);
-        d.rect(x, y, ww, STRIP, '#cfc7b6');
+        d.rect(x, y, ww, STRIP, '#dfe2e6');
         s.tabs.forEach((q, i) => {
             const tx = x + 6 + i * tw, on = q === t;
             const hot = d.hit(tx, y, tw - 3, STRIP, { click: () => this._tabTo(w, d, i) });
-            d.rect(tx, y + 5, tw - 3, STRIP, on ? UI.panel : hot ? '#ddd6c7' : '#c3baa7', 6);
-            if (q.page && q.page.busy && q.page.gone === undefined) { const c = d.c, a = d.t * 6; c.beginPath(); c.arc(tx + 15, y + 19, 5.5, a, a + 4.4); c.strokeStyle = UI.teal; c.lineWidth = 2; c.stroke(); } else { d.rect(tx + 9, y + 13, 12, 12, q.kind === 'start' ? UI.soft : `hsl(${hue(q.at.replace(/^https?:\/\//, '').split('/')[0])} 45% 45%)`, 3); }
+            d.rect(tx, y + 5, tw - 3, STRIP, on ? UI.panel : hot ? '#eceef0' : null, 4);
+            if (q.page && q.page.busy && q.page.gone === undefined) { const c = d.c, a = d.t * 6; c.beginPath(); c.arc(tx + 15, y + 19, 5.5, a, a + 4.4); c.strokeStyle = UI.main; c.lineWidth = 2; c.stroke(); } else { d.rect(tx + 9, y + 13, 12, 12, q.kind === 'start' ? UI.soft : `hsl(${hue(q.at.replace(/^https?:\/\//, '').split('/')[0])} 45% 45%)`, 3); }
             d.text(q.title, tx + 27, y + 19.5, { size: 12.5, max: tw - 52, col: on ? UI.ink : UI.soft });
-            if (d.hit(tx + tw - 24, y + 8, 20, 22, { click: () => this._shut(w, d, i) })) d.rect(tx + tw - 23, y + 10, 18, 18, '#b9b09c', 4);
+            if (d.hit(tx + tw - 24, y + 8, 20, 22, { click: () => this._shut(w, d, i) })) d.rect(tx + tw - 23, y + 10, 18, 18, '#cdd2d7', 4);
             d.text('×', tx + tw - 14, y + 19, { size: 14, align: 'center', col: UI.soft });
         });
         const nx = x + 10 + s.tabs.length * tw;
-        if (s.tabs.length < 10) { if (d.hit(nx, y + 6, 24, 24, { click: () => this._new(w, d, 'start') })) d.rect(nx, y + 6, 24, 24, '#ddd6c7', 5); d.text('+', nx + 12, y + 18, { size: 18, align: 'center' }); }
+        if (s.tabs.length < 10) { if (d.hit(nx, y + 6, 24, 24, { click: () => this._new(w, d, 'start') })) d.rect(nx, y + 6, 24, 24, '#eceef0', 5); d.text('+', nx + 12, y + 18, { size: 18, align: 'center' }); }
 
         const by = y + STRIP, bx = x + 132, bw = ww - 132 - 122;
         d.rect(x, by, ww, TOOLS, UI.panel);
@@ -146,7 +146,7 @@ export const browser = {
         }
         if (W.downloads.length) {
             const q = W.downloads[0], done = q.state === 'completed';
-            d.rect(x, fy, ww, 38, '#dfe9e4');
+            d.rect(x, fy, ww, 38, UI.panel);
             const n = d.text(q.name, x + 14, fy + 19.5, { bold: true, max: ww * 0.4 });
             d.text(`${done ? size(q.size || q.got) : `${size(q.got)}${q.size ? ` of ${size(q.size)}` : ''}`}${W.downloads.length > 1 ? `, and ${W.downloads.length - 1} more` : ''}`, x + 26 + Math.min(n, ww * 0.4), fy + 19.5, { col: UI.soft, size: 13 });
             if (done) d.btn('Keep it (your Downloads)', x + ww - 286, fy + 5, 176, 28, () => W.finish(q, true), { kind: 'main' });
@@ -166,7 +166,7 @@ export const browser = {
             }
         } else s.like = null;
     },
-    _tool(d, x, y, ch, click, off = false) { if (!off && d.hit(x, y, 28, 28, { click })) d.rect(x, y, 28, 28, UI.white, 5); d.text(ch, x + 14, y + 14.5, { size: 17, align: 'center', col: off ? '#b5ad9c' : UI.ink }); },
+    _tool(d, x, y, ch, click, off = false) { if (!off && d.hit(x, y, 28, 28, { click })) d.rect(x, y, 28, 28, UI.hover, 4); d.text(ch, x + 14, y + 14.5, { size: 17, align: 'center', col: off ? '#b5ad9c' : UI.ink }); },
 
     _web(w, d, t, x, y, ww, hh) {
         const p = t.page, W = d.web, s = w.s, c = d.c;
@@ -206,7 +206,7 @@ export const browser = {
                 const iy = ly + i * 26 - off;
                 if (iy < ly - 26 || iy > ly + h) return;
                 const hot = !o.off && d.hit(lx, iy, bw, 26, { click: () => this._pick(d, p, i) });
-                if (hot || q.on === i) d.rect(lx, iy, bw, 26, hot ? '#cfe3e2' : '#e3eeed');
+                if (hot || q.on === i) d.rect(lx, iy, bw, 26, hot ? UI.pale : UI.panel);
                 d.text(o.s, lx + 8, iy + 13.5, { size: 13.5, max: bw - 16, col: o.off ? '#aaa' : UI.ink });
             });
         });
@@ -242,7 +242,7 @@ export const browser = {
             q.files.forEach((f, i) => {
                 const iy = by + 48 + i * 30 - off;
                 if (iy < by + 18 || iy > by + h) return;
-                if (d.hit(bx + 12, iy, bw - 32, 28, { click: () => { if (q.many) f.on = !f.on; else list([f]); } }) || f.on) d.rect(bx + 12, iy, bw - 32, 28, f.on ? '#cfe3e2' : UI.white, 4);
+                if (d.hit(bx + 12, iy, bw - 32, 28, { click: () => { if (q.many) f.on = !f.on; else list([f]); } }) || f.on) d.rect(bx + 12, iy, bw - 32, 28, f.on ? UI.pale : UI.white, 4);
                 d.text(f.path, bx + 22, iy + 14.5, { max: bw - 120 }); d.text(`${f.size} B`, bx + bw - 32, iy + 14.5, { align: 'right', size: 12, col: UI.soft });
             });
         });

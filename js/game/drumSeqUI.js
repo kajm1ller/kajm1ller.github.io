@@ -8,14 +8,14 @@ import { TS_DENS } from './guitar.js';
 
 const CSS = `
 .drq-grid{display:grid;gap:2px;overflow:auto;max-height:58vh;padding-bottom:2px}
-.gtr-ui button.drq-name{border:0;color:#ddd;font:12px/1 system-ui;text-align:right;padding:0 8px 0 0;height:18px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#15110f}
-.gtr-ui button.drq-name:hover{color:#ffb96b;background:#15110f}
+.gtr-ui button.drq-name{border:0;color:#ddd;font:500 13px/1 var(--ui-font);text-align:right;padding:0 8px 0 0;height:18px;white-space:nowrap;position:sticky;left:0;z-index:1;background:#111316}
+.gtr-ui button.drq-name:hover{color:var(--ui-fg);background:#111316}
 .gtr-ui button.drq-cell{min-width:20px;height:18px;border:0;border-radius:3px;background:#ffffff14;padding:0}
 .gtr-ui button.drq-cell.beat{background:#ffffff2b}
-.gtr-ui button.drq-cell:hover{outline:1px solid #ffb96b}
-.gtr-ui button.drq-cell.on{background:#e8833a}
+.gtr-ui button.drq-cell:hover{outline:1px solid var(--ui-fg)}
+.gtr-ui button.drq-cell.on{background:var(--ui-accent)}
 .drq-head{height:4px;border-radius:2px;background:#ffffff14}
-.drq-head.now{background:#7be0a0}
+.drq-head.now{background:var(--ui-fg)}
 .drq-bar input[type=number]{width:58px}
 `;
 const el = (tag, props = {}, ...kids) => {

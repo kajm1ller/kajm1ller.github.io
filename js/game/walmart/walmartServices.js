@@ -556,29 +556,29 @@ export class Services {
         if (typeof document === 'undefined') return;
         if (!this.hud) {
             this.hud = document.createElement('div');
-            this.hud.style.cssText = 'position:fixed;left:16px;top:230px;width:300px;z-index:60;pointer-events:none;background:rgba(0,59,122,0.9);color:#fff;'
-                + 'border-radius:10px;padding:10px 12px;font:13px/1.4 "Segoe UI",Roboto,Arial,sans-serif;display:none';
-            document.body.appendChild(this.hud);
+            this.hud.className = 'ui-task';
+            this.hud.style.display = 'none';
+            (document.getElementById('hud-tr') || document.body).appendChild(this.hud);
         }
         const area = pl ? this.areaAt(pl.x, pl.z) : null;
         const e = this.exam, r = this.rx;
         let html = '';
         if (e && area === 'vision') {
             const step = { seat: 'Go sit in the exam chair (E)', chart: 'Point at the lowest line you can read and click', better: 'Which is better? Left click: one · right click: two', frames: 'Point at frames on the wall and click; E at the desk to order' }[e.stage];
-            html = `<b>Vision Center</b><div style="color:#ffc220;margin-top:4px">${step}</div>`
+            html = `<div class="ui-title">Vision Center</div><div class="ui-now">${step}</div>`
                 + (e.stage === 'better' ? `<div>Round ${e.round + 1} of 3 · showing ${e.ph === 0 ? 'ONE' : 'TWO'}</div>` : '')
                 + (e.rx ? `<div>Your prescription: ${e.rx}</div>` : '')
-                + (this.hovered && this.hovered.t.kind === 'frame' ? `<div>▸ ${this.hovered.t.name}: $${this.hovered.t.price.toFixed(2)}</div>` : '')
+                + (this.hovered && this.hovered.t.kind === 'frame' ? `<div>${this.hovered.t.name}: $${this.hovered.t.price.toFixed(2)}</div>` : '')
                 + (e.frame != null ? `<div>Picked: ${FRAMES[e.frame][0]}</div>` : '');
         } else if (r && (area === 'pharmacy' || r.state === 'filling')) {
             const p = PRESCRIPTIONS.find((q) => q[0] === r.id);
-            html = `<b>Pharmacy</b><div>${p[1]}</div><div style="color:#ffc220">${r.state === 'filling' ? `Being filled: ${Math.ceil(r.t)} s` : 'Ready at Pick Up'}</div>`;
+            html = `<div class="ui-title">Pharmacy</div><div>${p[1]}</div><div class="ui-now">${r.state === 'filling' ? `Being filled: ${Math.ceil(r.t)} s` : 'Ready at Pick Up'}</div>`;
         } else if (area === 'service' && this.queue.includes('you')) {
             const i = this.queue.indexOf('you');
-            html = `<b>Customer Service</b><div style="color:#ffc220">${i > 0 ? `${i} ahead of you in line` : 'You\'re next: go up to the desk'}</div>`;
+            html = `<div class="ui-title">Customer Service</div><div class="ui-now">${i > 0 ? `${i} ahead of you in line` : 'You\'re next: go up to the desk'}</div>`;
         }
         if (!html) { if (this.hud.style.display !== 'none') this.hud.style.display = 'none'; return; }
-        if (this.asked && area) html += `<div style="margin-top:6px;opacity:0.8">“${this.asked}”</div>`;
+        if (this.asked && area) html += `<div class="ui-dim" style="margin-top:6px">${this.asked}</div>`;
         if (html !== this._html) { this.hud.innerHTML = html; this._html = html; }
         if (this.hud.style.display !== 'block') this.hud.style.display = 'block';
     }

@@ -10,12 +10,13 @@
  *   own cursor; with a free mouse (or on a touch screen) the segments are simply clicked.
  * - Along the bottom of the screen, the inventory: everything carried (every weapon with the
  *   rounds in its magazine, the ammunition), clickable to hold a weapon.
- * - Bottom HUD while playing: the held weapon's icon, name, magazine / reserve ammo, fire mode,
- *   reload progress and a control hint.
+ * - Bottom right while playing: the held weapon's icon, name, rounds, fire mode and reload progress. Along the bottom,
+ *   for a few seconds after you change to it, what its keys do (setting `hints`).
  */
 
 import { getItemDef } from './items.js';
 import { itemIcon } from './guns.js';
+import { keysHtml } from './ui.js';
 
 export const WHEEL_SEGMENTS = Object.freeze([
     { label: 'Fists', match: (d) => d.kind === 'hands' },
@@ -31,50 +32,55 @@ export const WHEEL_SEGMENTS = Object.freeze([
     { label: 'Psychic', match: (d) => d.kind === 'psychic' }
 ]);
 
-const R_OUT = 230, R_IN = 82;
+const R_OUT = 270, R_IN = 96;
+
+const HELP_SECONDS = 7;
 
 const CSS = `
-#ww-hud { display: flex; align-items: center; gap: 10px; justify-content: center; }
-#ww-hud img { width: 84px; height: 34px; object-fit: contain; }
-#ww-hud .ww-name { font-weight: 700; font-size: 14px; }
-#ww-hud .ww-ammo { font-weight: 700; font-size: 18px; margin-left: 4px; }
-#ww-hud .ww-ammo.low { color: #ff6b5b; }
-#ww-hud .ww-mode { font-size: 11px; opacity: 0.7; text-transform: uppercase; margin-left: 4px; }
-#ww-reload { height: 3px; margin: 4px auto 0; width: 200px; background: rgba(255,255,255,0.15); border-radius: 2px; overflow: hidden; display: none; }
-#ww-reload > div { height: 100%; width: 0; background: #ffc04d; }
+#ww-hud { display: flex; align-items: center; gap: 14px; justify-content: flex-end; }
+#ww-hud img { width: 104px; height: 42px; object-fit: contain; object-position: right center; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.7)); }
+#ww-hud .ww-name { font: 600 15px/1.2 var(--ui-font); }
+#ww-hud .ww-mode { font: 500 13px/1.2 var(--ui-font); color: #d3d7dc; text-transform: capitalize; }
+#ww-hud .ww-ammo { font: 600 40px/0.9 var(--ui-num); font-variant-numeric: tabular-nums; }
+#ww-hud .ww-ammo small { margin-left: 5px; font-size: 22px; color: #d3d7dc; }
+#ww-hud .ww-ammo.low { color: var(--ui-bad); }
+#ww-reload { height: 4px; margin: 8px 0 0 auto; width: 230px; background: rgba(17,19,22,0.6); border-radius: 2px; overflow: hidden; display: none; }
+#ww-reload > div { height: 100%; width: 0; background: var(--ui-accent); }
 #ww-overlay { position: fixed; inset: 0; z-index: 320; display: none; user-select: none;
-    background: radial-gradient(circle at 50% 40%, rgba(0,0,0,0.35), rgba(0,0,0,0.7));
-    font-family: var(--ui-font, Arial, sans-serif); color: var(--ui-fg, #fff); }
-#ww-wheel { position: absolute; left: 50%; top: 16px; width: ${R_OUT * 2}px; height: ${R_OUT * 2}px; transform-origin: 50% 0; transform: translateX(-50%); }
+    background: rgba(12,13,15,0.55); font: 500 14px/1.3 var(--ui-font); color: var(--ui-fg); }
+#ww-wheel { position: absolute; left: 50%; top: 24px; width: ${R_OUT * 2}px; height: ${R_OUT * 2}px; transform-origin: 50% 0; transform: translateX(-50%); }
 #ww-wheel svg { position: absolute; inset: 0; overflow: visible; }
-#ww-wheel path { fill: rgba(10,12,16,0.72); stroke: rgba(255,255,255,0.18); stroke-width: 1.5; cursor: pointer; }
-#ww-wheel path.hover { fill: rgba(255,192,77,0.32); stroke: #ffc04d; }
-#ww-wheel path.held { stroke: #ffffff; stroke-width: 2.5; }
-#ww-wheel path.empty { fill: rgba(10,12,16,0.35); }
-.ww-seg { position: absolute; width: 112px; transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
-.ww-seg img { width: 100px; height: 40px; object-fit: contain; display: block; margin: 0 auto; }
-.ww-seg .ww-cat { font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; opacity: 0.65; }
-.ww-seg .ww-gun { font-size: 12px; font-weight: 700; white-space: nowrap; }
-.ww-seg .ww-idx { font-size: 10px; opacity: 0.6; }
-#ww-center { position: absolute; left: 50%; top: 50%; width: ${R_IN * 2 - 10}px; transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
-#ww-center .ww-cname { font-size: 13px; font-weight: 700; }
-#ww-center .ww-cammo { font-size: 18px; font-weight: 700; margin-top: 2px; }
-#ww-center .ww-cstats { font-size: 10px; opacity: 0.7; margin-top: 3px; }
-#ww-hint { position: absolute; left: 50%; transform: translateX(-50%); font-size: 12px; opacity: 0.75; white-space: nowrap; }
-#ww-inv { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(1240px, calc(100vw - 32px));
-    box-sizing: border-box; background: rgba(0,0,0,0.82); border-radius: 8px; padding: 8px 10px; }
-#ww-inv h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.8; }
-#ww-inv .ww-grid { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; }
-.ww-slot { position: relative; width: 54px; height: 34px; border-radius: 5px; background: rgba(255,255,255,0.06);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); cursor: pointer; }
-.ww-slot.ammo { cursor: default; background: rgba(127,211,107,0.08); }
-.ww-slot.hover { box-shadow: inset 0 0 0 2px #ffc04d; }
-.ww-slot.held { box-shadow: inset 0 0 0 2px #fff; }
-.ww-slot img { position: absolute; left: 3px; top: 3px; width: 48px; height: 20px; object-fit: contain; }
-.ww-slot span { position: absolute; right: 4px; bottom: 1px; font-size: 10px; font-weight: 700; }
-.ww-slot span.empty { color: #ff6b5b; }
-#ww-cursor { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
-    background: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none; }
+#ww-wheel path { fill: rgba(17,19,22,0.9); cursor: pointer; }
+#ww-wheel path.empty { fill: rgba(17,19,22,0.55); }
+#ww-wheel path.held { fill: #30343a; }
+#ww-wheel path.hover { fill: var(--ui-fg); }
+.ww-seg { position: absolute; width: 116px; transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
+.ww-seg.hover { color: var(--ui-ink); }
+.ww-seg.empty { color: #868d96; }
+.ww-seg.hover img { filter: brightness(0.12); }
+.ww-seg.hover img.colour { filter: none; }
+.ww-seg img { width: 96px; height: 38px; object-fit: contain; display: block; margin: 3px auto; }
+.ww-seg .ww-cat { font-size: 13px; }
+.ww-seg .ww-gun { font-size: 14px; font-weight: 600; line-height: 1.15; }
+#ww-center { position: absolute; left: 50%; top: 50%; width: ${R_IN * 2 - 14}px; transform: translate(-50%, -50%); text-align: center; pointer-events: none; text-shadow: var(--ui-lift); }
+#ww-center .ww-cname { font-size: 17px; font-weight: 600; line-height: 1.15; }
+#ww-center .ww-cammo { font: 600 26px/1.1 var(--ui-num); margin-top: 3px; font-variant-numeric: tabular-nums; }
+#ww-center .ww-cstats { font-size: 13px; line-height: 1.25; margin-top: 3px; color: #d3d7dc; }
+#ww-hint { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; text-shadow: var(--ui-lift); }
+#ww-inv { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(1240px, calc(100vw - 40px));
+    box-sizing: border-box; background: var(--ui-bg-strong); border-radius: var(--ui-radius); padding: 12px 14px 14px; }
+#ww-inv h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+#ww-inv .ww-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+.ww-slot { position: relative; width: 62px; height: 42px; border-radius: 3px; background: var(--ui-raised); cursor: pointer; }
+.ww-slot.ammo { cursor: default; background: none; box-shadow: inset 0 0 0 1px var(--ui-line); }
+.ww-slot.held { background: #434850; }
+.ww-slot.hover { background: var(--ui-fg); color: var(--ui-ink); }
+.ww-slot.hover img:not(.colour) { filter: brightness(0.12); }
+.ww-slot img { position: absolute; left: 5px; top: 4px; width: 52px; height: 22px; object-fit: contain; }
+.ww-slot span { position: absolute; right: 5px; bottom: 2px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ww-slot span.empty { color: var(--ui-bad); }
+#ww-cursor { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+    background: var(--ui-accent); box-shadow: 0 0 0 1.5px var(--ui-ink); pointer-events: none; }
 body.is-mobile #ww-cursor { display: none; }
 `;
 
@@ -92,7 +98,8 @@ export class WeaponWheel {
     /**
      * @param {Object} opts
      * @param {Inventory} opts.inventory
-     * @param {HTMLElement} opts.hud element for the bottom weapon HUD
+     * @param {HTMLElement} opts.hud element for the weapon HUD
+     * @param {HTMLElement} [opts.helpEl] element for what its keys do
      * @param {Function} opts.reserveFor (gunDef) -> rounds of its ammo carried
      * @param {Function} [opts.onOpenChange] (open)
      */
@@ -102,7 +109,9 @@ export class WeaponWheel {
         this.reserveFor = opts.reserveFor || (() => 0);
         this.onOpenChange = opts.onOpenChange || null;
         this.isOpen = false;
-        this.help = '';
+        this.helpEl = opts.helpEl || null;
+        this.help = [];
+        this.helpStays = false;     // (always showing)
         this.choice = new Array(WHEEL_SEGMENTS.length).fill(-1);   // slot offered by each segment
         this.hoverSeg = -1;
         this.hoverSlot = -1;
@@ -165,11 +174,20 @@ export class WeaponWheel {
 
     // ------------------------------------------------------------------ HUD
 
-    setHelp(text) {
-        if (text !== this.help) {
-            this.help = text;
-            this.render(true);
-        }
+    /** What the keys do with the thing in your hand: [[key, what], ...]. Shown for a while when it changes. */
+    setHelp(list) {
+        const key = JSON.stringify(list);
+        if (key === this._helpKey) return;
+        this._helpKey = key;
+        this.help = list;
+        if (this.helpEl) this.helpEl.innerHTML = keysHtml(list);
+        this.showHelp();
+    }
+    showHelp() {
+        if (!this.helpEl) return;
+        this.helpEl.classList.remove('away');
+        clearTimeout(this._helpT);
+        if (!this.helpStays) this._helpT = setTimeout(() => this.helpEl.classList.add('away'), HELP_SECONDS * 1000);
     }
 
     /** Reload bar: 0..1 while reloading, < 0 hides it. */
@@ -190,7 +208,7 @@ export class WeaponWheel {
         const def = held ? getItemDef(held.id) : getItemDef('hands');
         const isGun = def && def.kind === 'gun';
         const isDrug = def && def.kind === 'drug';
-        const key = `${def ? def.id : ''}|${isGun ? this._ammoText(held, def) : ''}|${isDrug ? held.count : ''}|${held ? held.data.mode : ''}|${this.help}`;
+        const key = `${def ? def.id : ''}|${isGun ? this._ammoText(held, def) : ''}|${isDrug ? held.count : ''}|${held ? held.data.mode : ''}`;
         if (!force && key === this._key) return;
         this._key = key;
         const row = document.createElement('div');
@@ -198,22 +216,22 @@ export class WeaponWheel {
         const img = document.createElement('img');
         img.src = itemIcon(def ? def.id : 'hands', 168, 68);
         img.alt = '';
-        const name = document.createElement('span');
-        name.className = 'ww-name';
-        name.textContent = def ? def.name : 'Hands';
-        row.append(img, name);
+        const words = document.createElement('div');
+        const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; words.appendChild(d); };
+        line('ww-name', def ? def.name : 'Hands');
+        row.append(words, img);
         if (isGun) {
-            const ammo = document.createElement('span');
+            line('ww-mode', held.data.mode || def.mode);
+            const ammo = document.createElement('div');
             ammo.className = 'ww-ammo' + (held.data.mag <= Math.ceil(def.magSize * 0.25) ? ' low' : '');
-            ammo.textContent = this._ammoText(held, def);
-            const mode = document.createElement('span');
-            mode.className = 'ww-mode';
-            mode.textContent = held.data.mode || def.mode;
-            row.append(ammo, mode);
+            const rest = document.createElement('small');
+            rest.textContent = this.reserveFor(def);
+            ammo.append(String(held.data.mag), rest);
+            row.appendChild(ammo);
         } else if (isDrug) {
-            const left = document.createElement('span');
+            const left = document.createElement('div');
             left.className = 'ww-ammo';
-            left.textContent = `× ${held.count}`;
+            left.textContent = held.count;
             row.appendChild(left);
         }
         const reload = document.createElement('div');
@@ -221,10 +239,7 @@ export class WeaponWheel {
         const fill = document.createElement('div');
         reload.appendChild(fill);
         this.reloadBar = fill;
-        const help = document.createElement('div');
-        help.className = 'weapon-help';
-        help.textContent = this.help;
-        this.hud.replaceChildren(row, reload, help);
+        this.hud.replaceChildren(row, reload);
         if (this.isOpen) this._renderOverlay();
     }
 
@@ -270,7 +285,7 @@ export class WeaponWheel {
         this.wheelEl = wheel;
         const hint = document.createElement('div');
         hint.id = 'ww-hint';
-        hint.textContent = 'Point at a weapon · scroll to switch within a kind · release Tab or click to equip';
+        hint.textContent = 'Point at a kind, scroll for another of it, let go of Tab to hold it';
         const inv = document.createElement('div');
         inv.id = 'ww-inv';
         this.invEl = inv;
@@ -295,6 +310,7 @@ export class WeaponWheel {
         if (!this.overlay || this.isOpen) return;
         this.isOpen = true;
         this.overlay.style.display = 'block';
+        this.cursorEl.style.opacity = 0;      // (till the mouse moves: it starts on the words in the middle)
         this._renderOverlay();
         this._layout();
         // Start with the held weapon highlighted
@@ -332,18 +348,22 @@ export class WeaponWheel {
         else this.open();
     }
 
+    /** How much bigger things are on this screen than on a 1080p one (styles/game-ui.css). */
+    _fit() { return parseFloat(document.documentElement.style.getPropertyValue('--ui-fit')) || 1; }
+
     /** Wheel at the top, sized to the room left above the inventory along the bottom. */
     _layout() {
         const invH = this.invEl.getBoundingClientRect().height;
-        const room = Math.min(window.innerHeight - invH - 16 - 16 - 40, window.innerWidth - 32);
-        const scale = Math.max(0.45, Math.min(1, room / (R_OUT * 2)));
+        const room = Math.min(window.innerHeight - invH - 24 - 20 - 48, window.innerWidth - 32);
+        const scale = Math.max(0.45, Math.min(this._fit(), room / (R_OUT * 2)));
         this.wheelEl.style.transform = `translateX(-50%) scale(${scale})`;
-        this.hintEl.style.top = `${16 + R_OUT * 2 * scale + 8}px`;
+        this.hintEl.style.top = `${(24 + R_OUT * 2 * scale + 12) / this._fit()}px`;
     }
 
     /** Pointer-locked mouse movement moves the wheel's own cursor. */
     moveCursor(dx, dy) {
         if (!this.isOpen) return;
+        this.cursorEl.style.opacity = 1;
         this.cursor.x = Math.max(0, Math.min(window.innerWidth, this.cursor.x + dx));
         this.cursor.y = Math.max(0, Math.min(window.innerHeight, this.cursor.y + dy));
         this._placeCursor();
@@ -351,6 +371,7 @@ export class WeaponWheel {
     }
 
     setCursor(x, y) {
+        this.cursorEl.style.opacity = 1;
         this.cursor.x = x;
         this.cursor.y = y;
         this._placeCursor();
@@ -423,27 +444,19 @@ export class WeaponWheel {
             path.classList.toggle('held', slot >= 0 && slot === held);
             path.classList.toggle('empty', slot < 0);
             const el = this.segEls[i];
+            el.className = 'ww-seg' + (i === this.hoverSeg && this.hoverSlot < 0 ? ' hover' : '') + (slot < 0 ? ' empty' : '');
             el.replaceChildren();
-            const cat = document.createElement('div');
-            cat.className = 'ww-cat';
-            cat.textContent = seg.label;
-            el.appendChild(cat);
-            if (slot < 0) return;
+            if (slot < 0) { const cat = document.createElement('div'); cat.className = 'ww-cat'; cat.textContent = seg.label; el.appendChild(cat); return; }
             const st = this.inv.slots[slot];
             const def = getItemDef(st.id);
             const img = document.createElement('img');
             img.src = itemIcon(def.id, 200, 80);
+            if (def.kind === 'drug' || def.kind === 'psychic' || def.kind === 'thing') img.className = 'colour';
             img.alt = '';
             const name = document.createElement('div');
             name.className = 'ww-gun';
             name.textContent = def.name;
             el.append(img, name);
-            if (slots.length > 1) {
-                const idx = document.createElement('div');
-                idx.className = 'ww-idx';
-                idx.textContent = `${slots.indexOf(slot) + 1} / ${slots.length}`;
-                el.appendChild(idx);
-            }
         });
 
         // Centre: what release / click would hold
@@ -454,6 +467,13 @@ export class WeaponWheel {
         const st = focus >= 0 ? this.inv.slots[focus] : null;
         const def = st ? getItemDef(st.id) : getItemDef('hands');
         this.centerEl.replaceChildren();
+        const kind = this.segmentOfSlot(focus), of = this.segmentSlots(kind);
+        if (focus >= 0) {
+            const ck = document.createElement('div');
+            ck.className = 'ww-cstats';
+            ck.textContent = WHEEL_SEGMENTS[kind].label + (of.length > 1 ? ` ${of.indexOf(focus) + 1} of ${of.length}` : '');
+            this.centerEl.appendChild(ck);
+        }
         const cn = document.createElement('div');
         cn.className = 'ww-cname';
         cn.textContent = def.name;
@@ -464,12 +484,12 @@ export class WeaponWheel {
             ca.textContent = this._ammoText(st, def);
             const cs = document.createElement('div');
             cs.className = 'ww-cstats';
-            cs.textContent = `${def.damage}${def.pellets > 1 ? '×' + def.pellets : ''} dmg · ${Math.round(60000 / def.fireRate)} rpm · ${def.mode}`;
+            cs.textContent = `${def.damage}${def.pellets > 1 ? ' × ' + def.pellets : ''} damage, ${Math.round(60000 / def.fireRate)} rpm`;
             this.centerEl.append(ca, cs);
         } else if (def.kind === 'drug') {
             const ca = document.createElement('div');
             ca.className = 'ww-cammo';
-            ca.textContent = `× ${st.count}`;
+            ca.textContent = `${st.count} left`;
             this.centerEl.append(ca);
         }
 
@@ -488,6 +508,7 @@ export class WeaponWheel {
             el.title = ammo ? `${d.name} × ${s.count}` : d.name;
             const img = document.createElement('img');
             img.src = itemIcon(d.id, 112, 48);
+            if (d.kind === 'drug' || d.kind === 'psychic' || d.kind === 'thing' || ammo) img.className = 'colour';
             img.alt = '';
             el.appendChild(img);
             const count = ammo || d.kind === 'drug' ? s.count : (d.kind === 'gun' ? s.data.mag : null);

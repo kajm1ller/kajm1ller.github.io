@@ -14,6 +14,7 @@
  *
  * Debug handle __AUTOSHOP__ (game.html): .goTo() puts you (and the car you're in) in the bay.
  */
+import { keysHtml } from './ui.js';
 import * as THREE from 'three';
 import { PARTS, PART, SLOT, SLOTS, fits, shopOnly } from './carParts.js';
 import { CarBuild } from './carSim.js';
@@ -229,22 +230,13 @@ export class AutoShop {
         if (v.velocity) { v.velocity.x = 0; v.velocity.y = 0; } v.speed = 0;
         const el = document.createElement('div');
         el.id = 'auto-shop';
-        el.style.cssText = 'position:fixed;inset:0;z-index:3000;font:15px/1.25 system-ui,Segoe UI,Arial,sans-serif;color:#fff;user-select:none;cursor:grab';
-        el.innerHTML = `<div id="as-labels" style="position:absolute;inset:0;pointer-events:none;overflow:hidden"></div>
-            <div id="as-menu" style="position:absolute;left:4vw;top:6vh;width:min(430px,88vw);cursor:default">
-              <div style="height:86px;background:linear-gradient(100deg,#7d140f,#c3261c 45%,#ea5a1b);display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden">
-                <div style="position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.06) 0 14px,transparent 14px 28px)"></div>
-                <div style="font:italic 900 40px Arial Black,Arial,sans-serif;letter-spacing:1px;text-shadow:0 3px 0 rgba(0,0,0,.35);position:relative">REDLINE</div>
-                <div style="font:700 13px Arial,sans-serif;letter-spacing:4px;position:relative;margin:18px 0 0 8px">AUTO&nbsp;&amp;&nbsp;SPEED</div></div>
-              <div style="display:flex;justify-content:space-between;align-items:center;background:#000;padding:9px 12px;font-weight:700;font-size:14px;letter-spacing:.5px">
-                <span id="as-title"></span><span id="as-count" style="opacity:.85"></span></div>
-              <div id="as-rows" style="max-height:min(52vh,456px);overflow:auto;scrollbar-width:none"></div>
-              <div id="as-desc" style="margin-top:6px;background:rgba(0,0,0,.72);padding:10px 12px;font-size:13px;line-height:1.4;display:none"></div>
-            </div>
-            <div id="as-cart" style="position:absolute;right:3vw;bottom:5vh;width:min(330px,60vw);background:rgba(0,0,0,.72);padding:10px 12px;font-size:13px;cursor:default"></div>
-            <div id="as-help" style="position:absolute;left:50%;bottom:2.2vh;transform:translateX(-50%);background:rgba(0,0,0,.55);padding:6px 12px;border-radius:4px;font-size:12px;white-space:nowrap;opacity:.9">
-              ↑ ↓ / W S select · Enter pick · Backspace / Esc back · drag or ← → to turn the car · scroll to zoom</div>
-            <div id="as-money" style="position:absolute;right:3vw;top:4vh;font:700 22px Arial,sans-serif;color:#9fe39f;text-shadow:0 2px 3px #000"></div>`;
+        el.innerHTML = `<div id="as-labels"></div>
+            <div id="as-menu"><div class="shop">Redline <span>Auto and Speed</span></div>
+              <div class="where"><span id="as-title"></span><span id="as-count"></span></div>
+              <div id="as-rows"></div><div id="as-desc"></div></div>
+            <div id="as-cart"></div>
+            <div id="as-help" class="ui-keys">${keysHtml([['↑ ↓', 'Choose'], ['Enter', 'Pick'], ['Backspace', 'Back'], ['Drag', 'Turn the car'], ['Scroll', 'Zoom']])}</div>
+            <div id="as-money"></div>`;
         document.body.appendChild(el);
         this.el = el;
         for (const t of ['keydown', 'keyup']) window.addEventListener(t, this._keys, true);
@@ -257,7 +249,7 @@ export class AutoShop {
         let drag = null;
         el.addEventListener('mousedown', (e) => { e.stopPropagation(); if (!e.target.closest('#as-menu,#as-cart')) { drag = { x: e.clientX, y: e.clientY }; el.style.cursor = 'grabbing'; } });
         el.addEventListener('mousemove', (e) => { if (drag && this.view) { this.view.drag(e.clientX - drag.x, e.clientY - drag.y); drag = { x: e.clientX, y: e.clientY }; } });
-        const up = () => { drag = null; if (this.el) this.el.style.cursor = 'grab'; };
+        const up = () => { drag = null; if (this.el) this.el.style.cursor = ''; };
         el.addEventListener('mouseup', up); el.addEventListener('mouseleave', up);
         el.addEventListener('wheel', (e) => { e.stopPropagation(); if (!e.target.closest('#as-rows') && this.view) this.view.zoom(e.deltaY > 0 ? 1.1 : 1 / 1.1); }, { passive: true });
         el.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -283,7 +275,7 @@ export class AutoShop {
         if (this.view) { this.view.dispose(); this.view = null; }
         if (this.hooks.shopCam) this.hooks.shopCam(false);
     }
-    _money() { const m = this.el && this.el.querySelector('#as-money'); if (m && this.wallet) m.textContent = '$' + this.wallet.balance.toFixed(2); }
+    _money() { const m = this.el && this.el.querySelector('#as-money'); if (m && this.wallet) m.textContent = '$' + this.wallet.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     _stock() { const g = this.hooks.garage && this.hooks.garage(); return g ? g.stock : []; }
     /**
      * The body shop's job on this car: dents and parts knocked off (carCrash.js), broken glass, bullet holes and a
@@ -346,11 +338,11 @@ export class AutoShop {
             for (const [id, name, kinds] of CATS) {
                 if (kinds && !kinds.some(fitsHere)) continue;
                 const n = kinds ? this.order.filter((x) => kinds.includes(PART[x].kind)).length : id === 'service' ? this.services.size : this.own.length;
-                rows.push({ label: name, right: n ? `🛒 ${n}` : '›', go: () => this._push(id, kinds), focus: { kind: kinds ? kinds.find(fitsHere) : null, cat: kinds } });
+                rows.push({ label: name, right: n ? `${n} on order` : '', go: () => this._push(id, kinds), focus: { kind: kinds ? kinds.find(fitsHere) : null, cat: kinds } });
             }
             // crash damage: the body shop first, like a game's "Repair" row
             const body = this._body();
-            if (body) { const on = this.services.has('body'); rows.unshift({ label: on ? 'Repair crash damage (on the order)' : 'Repair crash damage', sub: body.why, right: on ? '🛒' : '$' + body.price.toFixed(0), cart: on, go: () => { if (on) this.services.delete('body'); else this.services.add('body'); } }); }
+            if (body) { const on = this.services.has('body'); rows.unshift({ label: on ? 'Repair crash damage (on the order)' : 'Repair crash damage', sub: body.why, right: on ? 'On order' : '$' + body.price.toFixed(0), cart: on, go: () => { if (on) this.services.delete('body'); else this.services.add('body'); } }); }
             const plan = this._plan();
             if (plan && (plan.items.length || plan.svc.length)) rows.unshift({ label: 'Pay and do the work', right: '$' + plan.total.toFixed(0), hot: true, go: () => this._pay() });
             rows.push({ label: 'Leave', right: '', go: () => this.close() });
@@ -360,14 +352,14 @@ export class AutoShop {
             return top.kinds.filter(fitsHere).map((kind) => {
                 const slots = slotsOfKind(b, kind), inst = b.parts[slots[0]];
                 const ordered = this.order.find((x) => PART[x].kind === kind);
-                return { label: kindName(kind), right: ordered ? '🛒' : inst ? '' : 'none', sub: ordered ? PART[ordered].name : inst ? PART[inst.id].name : 'nothing fitted', go: () => this.stack.push({ type: 'kind', kind, sel: 0 }), focus: { kind } };
+                return { label: kindName(kind), right: ordered ? 'On order' : inst ? '' : 'none', sub: ordered ? PART[ordered].name : inst ? PART[inst.id].name : 'nothing fitted', go: () => this.stack.push({ type: 'kind', kind, sel: 0 }), focus: { kind } };
             });
         }
         if (top.type === 'service') {
             const body = this._body();
             const rows = (body ? [body] : []).concat(serviceItems(b)).map((s) => {
                 const on = this.services.has(s.key), price = s.key === 'worn' ? planWork(b, [], { worn: true }).total : s.price;
-                return { label: s.name, sub: s.why, right: on ? '🛒' : '$' + price.toFixed(0), cart: on, go: () => { if (on) this.services.delete(s.key); else this.services.add(s.key); } };
+                return { label: s.name, sub: s.why, right: on ? 'On order' : '$' + price.toFixed(0), cart: on, go: () => { if (on) this.services.delete(s.key); else this.services.add(s.key); } };
             });
             return rows.length ? rows : [{ label: 'Nothing needs doing', dim: true }];
         }
@@ -375,7 +367,7 @@ export class AutoShop {
             const st = this._stock();
             const rows = st.map((s, i) => {
                 const p = PART[s.id], f = fits(p, P), on = this.own.includes(i);
-                return f.ok ? { label: p.name, sub: `${Math.round(s.cond * 100)}% · labour only`, right: on ? '🛒' : 'labour', cart: on, go: () => { const k = this.own.indexOf(i); if (k >= 0) this.own.splice(k, 1); else this.own.push(i); }, focus: { kind: p.kind, id: p.id } }
+                return f.ok ? { label: p.name, sub: `${Math.round(s.cond * 100)}% · labour only`, right: on ? 'On order' : 'labour', cart: on, go: () => { const k = this.own.indexOf(i); if (k >= 0) this.own.splice(k, 1); else this.own.push(i); }, focus: { kind: p.kind, id: p.id } }
                     : { label: p.name, sub: `doesn't fit: ${f.why}`, dim: true };
             });
             return rows.length ? rows : [{ label: 'Your garage shelf is empty', dim: true }];
@@ -384,12 +376,12 @@ export class AutoShop {
         const kind = top.kind, slots = slotsOfKind(b, kind), n = slots.length;
         const fitted = b.parts[slots[0]] ? b.parts[slots[0]].id : null;
         const list = PARTS.filter((p) => p.kind === kind && fits(p, P).ok).sort((a, c) => a.price - c.price);
-        const rows = [{ label: fitted ? 'Keep: ' + PART[fitted].name : 'Leave it empty', right: this.order.some((x) => PART[x].kind === kind) ? '' : '✓', tick: true, go: () => { this.order = this.order.filter((x) => PART[x].kind !== kind); }, focus: { kind, id: null } }];
+        const rows = [{ label: fitted ? 'Keep: ' + PART[fitted].name : 'Leave it empty', right: this.order.some((x) => PART[x].kind === kind) ? '' : 'Fitted', tick: true, go: () => { this.order = this.order.filter((x) => PART[x].kind !== kind); }, focus: { kind, id: null } }];
         for (const p of list) {
             const all = slots.every((s) => b.parts[s] && b.parts[s].id === p.id), on = this.order.includes(p.id);
             if (all) continue;            // (that's the "Keep" row)
             const lab = slots.reduce((s, x) => s + labourFor(b, x, p.id), 0);
-            rows.push({ label: p.name, sub: p.brand + (p.racing ? ' · racing' : ''), right: all ? '✓' : on ? '🛒' : '$' + (p.price * n + lab).toFixed(0), tick: all, cart: on, swatch: kind === 'paint' ? p.stats.color : null,
+            rows.push({ label: p.name, sub: p.brand + (p.racing ? ' · racing' : ''), right: all ? 'Fitted' : on ? 'On order' : '$' + (p.price * n + lab).toFixed(0), tick: all, cart: on, swatch: kind === 'paint' ? p.stats.color : null,
                 go: all ? null : () => { if (on) this.order = this.order.filter((x) => x !== p.id); else { this.order = this.order.filter((x) => PART[x].kind !== kind); this.order.push(p.id); } }, focus: { kind, id: p.id } });
         }
         return rows;
@@ -402,11 +394,11 @@ export class AutoShop {
     }
     _title() {
         const t = this._top();
-        if (t.type === 'root') return 'MOD SHOP';
-        if (t.type === 'cat') return (t.name || '').toUpperCase();
-        if (t.type === 'service') return 'SERVICE & REPAIRS';
-        if (t.type === 'yours') return 'YOUR PARTS';
-        return kindName(t.kind).toUpperCase();
+        if (t.type === 'root') return 'What would you like done?';
+        if (t.type === 'cat') return t.name || '';
+        if (t.type === 'service') return 'Service and repairs';
+        if (t.type === 'yours') return 'Your parts';
+        return kindName(t.kind);
     }
     _refresh() {
         if (!this.el) return;
@@ -424,12 +416,9 @@ export class AutoShop {
         this.el.querySelector('#as-count').textContent = rows.length ? `${t.sel + 1} / ${rows.length}` : '';
         box.innerHTML = rows.map((r, i) => {
             const on = i === t.sel;
-            const bg = on ? '#f1f1f1' : r.hot ? 'rgba(120,20,10,.82)' : 'rgba(0,0,0,.66)';
-            const fg = on ? '#111' : r.dim ? 'rgba(255,255,255,.4)' : '#fff';
-            const right = r.tick && r.right === '✓' ? `<span style="color:${on ? '#1f7a1f' : '#8fd18f'};font-weight:900">✓</span>` : r.right === '🛒' ? `<span style="color:${on ? '#b45300' : '#f2a900'};font-weight:700">ON ORDER</span>` : `<span style="font-weight:700">${r.right || ''}</span>`;
-            const sw = r.swatch !== null && r.swatch !== undefined ? `<span style="width:14px;height:14px;border-radius:3px;background:#${r.swatch.toString(16).padStart(6, '0')};border:1px solid ${on ? '#555' : '#888'};flex:none;margin-right:8px"></span>` : '';
-            return `<div data-i="${i}" style="display:flex;align-items:center;gap:6px;padding:${r.sub && on ? '6px' : '9px'} 12px;background:${bg};color:${fg};cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)">
-                ${sw}<div style="flex:1;min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:${on ? 700 : 500}">${r.label}</div>${r.sub && on ? `<div style="font-size:11px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.sub}</div>` : ''}</div>${right}</div>`;
+            const sw = r.swatch !== null && r.swatch !== undefined ? `<span class="sw" style="background:#${r.swatch.toString(16).padStart(6, '0')}"></span>` : '';
+            return `<div data-i="${i}" class="row${on ? ' on' : ''}${r.dim ? ' dim' : ''}${r.hot ? ' hot' : ''}">${sw}<div class="ui-grow"><div class="nm">${r.label}</div>${r.sub && on ? `<div class="nm ui-sub">${r.sub}</div>` : ''}</div>`
+                + `<span class="${r.right === 'On order' && !on ? 'warn' : ''}">${r.right || ''}</span></div>`;
         }).join('');
         if (scroll) { const r = box.querySelector(`[data-i="${t.sel}"]`); if (r) r.scrollIntoView({ block: 'nearest' }); }
     }
@@ -454,16 +443,16 @@ export class AutoShop {
         // the description
         const d = this.el.querySelector('#as-desc');
         const p = f.id ? PART[f.id] : null;
-        if (!p) { d.style.display = r && r.sub && !f.cat ? 'block' : 'none'; if (r && r.sub) d.innerHTML = `<div style="opacity:.85">${r.sub}</div>`; return; }
+        if (!p) { d.style.display = r && r.sub && !f.cat ? 'block' : 'none'; if (r && r.sub) d.textContent = r.sub; return; }
         const n = slots.length, lab = slots.reduce((s, x) => s + labourFor(b, x, p.id), 0);
         const need = planWork(b, [p.id]).items.filter((x) => !x.asked), seen = new Set(), needs = [];
-        for (const x of need) { if (seen.has(x.id)) continue; seen.add(x.id); needs.push(`<div style="color:#f2c76a">+ ${PART[x.id].name} <span style="opacity:.7">(${x.why})</span></div>`); }
+        for (const x of need) { if (seen.has(x.id)) continue; seen.add(x.id); needs.push(`<div>${PART[x.id].name} <span class="ui-dim">(${x.why})</span></div>`); }
         const bits = statBits(p);
         d.style.display = 'block';
-        d.innerHTML = `<div style="font-weight:700">${p.name}</div>
-            <div style="opacity:.75">${p.brand}${p.racing ? ' · RACING' : ''}${n > 1 ? ` · set of ${n}` : ''} · $${(p.price * n).toFixed(0)} + $${lab} labour</div>
-            ${bits ? `<div style="color:#9cc3ff;margin-top:3px">${bits}</div>` : ''}
-            ${needs.length ? `<div style="margin-top:5px;font-weight:700;color:#f2a900">Also needs</div>${needs.slice(0, 6).join('')}${needs.length > 6 ? `<div style="opacity:.6">+${needs.length - 6} more</div>` : ''}` : ''}`;
+        d.innerHTML = `<div class="ui-title">${p.name}</div>
+            <div class="ui-sub">${p.brand}${p.racing ? ' · racing' : ''}${n > 1 ? ` · set of ${n}` : ''} · $${(p.price * n).toFixed(0)} + $${lab} labour</div>
+            ${bits ? `<div style="margin-top:4px">${bits}</div>` : ''}
+            ${needs.length ? `<div class="warn" style="margin-top:6px">Also needs</div>${needs.slice(0, 6).join('')}${needs.length > 6 ? `<div class="ui-dim">and ${needs.length - 6} more</div>` : ''}` : ''}`;
     }
 
     /** The car as it would be: what's on the order and the highlighted mod (carStyle.js draws it; the real build's untouched). */
@@ -498,17 +487,17 @@ export class AutoShop {
     _cart() {
         if (!this.el) return;
         const plan = this._plan(), box = this.el.querySelector('#as-cart');
-        if (!plan || (!plan.items.length && !plan.svc.length)) { box.innerHTML = '<div style="font-weight:700;margin-bottom:2px">WORK ORDER</div><div style="opacity:.6">Nothing yet. Pick mods on the left: anything else they need is added here.</div>'; return; }
+        if (!plan || (!plan.items.length && !plan.svc.length)) { box.innerHTML = '<div class="ui-title">Work order</div><div class="ui-sub">Nothing yet. Pick something on the left, and anything else it needs is added here.</div>'; return; }
         const by = new Map();
         for (const it of plan.items) { const k = it.id; if (!by.has(k)) by.set(k, { id: k, n: 0, cost: 0, asked: it.asked, why: it.why, own: it.own }); const g = by.get(k); g.n++; g.cost += it.price + it.labour; }
         const rows = [];
-        for (const g of by.values()) rows.push(`<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;${g.asked ? '' : 'color:#f2c76a'}"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${g.asked ? '' : '+ '}${PART[g.id].name}${g.n > 1 ? ' ×' + g.n : ''}</span><span style="white-space:nowrap">$${g.cost.toFixed(0)}${g.asked && !g.own ? ` <a data-rm="${g.id}" style="cursor:pointer;color:#f66;margin-left:4px">✕</a>` : ''}</span></div>`);
-        for (const s of plan.svc) rows.push(`<div style="display:flex;justify-content:space-between;padding:2px 0"><span>${s.name}</span><span>$${s.price.toFixed(0)}</span></div>`);
-        if (plan.tune) rows.push('<div style="color:#8fd18f;padding:2px 0">Dyno tune included</div>');
-        for (const n of plan.notes) rows.push(`<div style="color:#f66;padding:2px 0">${n}</div>`);
-        box.innerHTML = `<div style="font-weight:700;margin-bottom:4px">WORK ORDER</div><div style="max-height:30vh;overflow:auto">${rows.join('')}</div>
-            <div style="border-top:1px solid rgba(255,255,255,.2);margin-top:6px;padding-top:6px;display:flex;justify-content:space-between;font-weight:700"><span>Parts $${plan.parts.toFixed(0)} · labour $${plan.labour.toFixed(0)}</span><span>$${plan.total.toFixed(0)}</span></div>
-            <div style="opacity:.6;font-size:11px;margin-top:3px">"Pay and do the work" is at the top of the menu</div>`;
+        for (const g of by.values()) rows.push(`<div class="ui-row line"><span>${PART[g.id].name}${g.n > 1 ? ' × ' + g.n : ''}${g.asked ? '' : ' <span class="ui-dim">(needed)</span>'}</span><span>$${g.cost.toFixed(0)}${g.asked && !g.own ? `<button data-rm="${g.id}" class="x" aria-label="Take it off">×</button>` : ''}</span></div>`);
+        for (const s of plan.svc) rows.push(`<div class="ui-row line"><span>${s.name}</span><span>$${s.price.toFixed(0)}</span></div>`);
+        if (plan.tune) rows.push('<div class="good">Dyno tune included</div>');
+        for (const n of plan.notes) rows.push(`<div class="bad">${n}</div>`);
+        box.innerHTML = `<div class="ui-title">Work order</div><div style="max-height:30vh;overflow:auto;margin-top:6px">${rows.join('')}</div>
+            <div class="ui-row ui-total"><span>Parts $${plan.parts.toFixed(0)}, labour $${plan.labour.toFixed(0)}</span><span>$${plan.total.toFixed(0)}</span></div>
+            <div class="ui-sub">Pay at the top of the menu.</div>`;
     }
 
     /** The plan for what's on the order (parts asked for, shelf parts, worn-part replacement). */
@@ -531,7 +520,7 @@ export class AutoShop {
     _pay() {
         const plan = this._plan();
         if (!plan || (!plan.items.length && !plan.svc.length)) return;
-        if (plan.total > 0 && (!this.wallet || !this.wallet.spend(plan.total, AUTO_SHOP.NAME))) { this._flash('Card declined: not enough money', '#b33'); return; }
+        if (plan.total > 0 && (!this.wallet || !this.wallet.spend(plan.total, AUTO_SHOP.NAME))) { this._flash('Card declined: not enough money', true); return; }
         // the shelf parts they've used come off your shelf
         const st = this._stock();
         for (const i of this.own.slice().sort((a, b) => b - a)) st.splice(i, 1);
@@ -541,10 +530,10 @@ export class AutoShop {
         this._start(plan);
         this.close();
     }
-    _flash(t, c) {
+    _flash(t, bad = false) {
         const d = document.createElement('div');
         d.textContent = t;
-        d.style.cssText = `position:absolute;left:50%;top:70px;transform:translateX(-50%);background:${c};color:#fff;padding:8px 14px;border-radius:6px;font-weight:600;z-index:2`;
+        d.className = 'ui-flash' + (bad ? ' bad' : '');
         this.el.appendChild(d);
         setTimeout(() => d.remove(), 2500);
     }
@@ -565,10 +554,8 @@ export class AutoShop {
         // the camera stays on the car, turning slowly round it, the jobs ticking off in the corner
         if (this.view) { this.view.focus({ mode: 'car' }); this.view.auto = 0.22; this.view.zoomK = 1.1; }
         const ov = this.ov = document.createElement('div');
-        ov.style.cssText = 'position:fixed;left:4vw;top:6vh;width:min(430px,88vw);z-index:2999;font:14px system-ui,Segoe UI,Arial,sans-serif;color:#eee;pointer-events:none';
-        ov.innerHTML = `<div style="height:60px;background:linear-gradient(100deg,#7d140f,#c3261c 45%,#ea5a1b);display:flex;align-items:center;padding:0 14px;font:italic 900 26px Arial Black,Arial,sans-serif">REDLINE <span style="font:700 13px Arial,sans-serif;letter-spacing:2px;margin-left:10px">IS ON IT</span></div>
-            <div style="background:rgba(0,0,0,.72);padding:10px 12px"><div id="as-jobs" style="max-height:46vh;overflow:hidden"></div>
-            <div style="height:6px;background:#2c3036;margin-top:8px;overflow:hidden"><div id="as-bar" style="height:100%;width:0;background:#f2a900"></div></div></div>`;
+        ov.id = 'as-working';
+        ov.innerHTML = '<div class="shop">Redline <span>Working on it</span></div><div class="box"><div id="as-jobs"></div><div class="ui-meter now"><i id="as-bar"></i></div></div>';
         document.body.appendChild(ov);
         this._jobsView(0);
     }
@@ -576,7 +563,7 @@ export class AutoShop {
         const w = this.work, el = this.ov && this.ov.querySelector('#as-jobs');
         if (!w || !el) return;
         const done = Math.floor(k * w.jobs.length);
-        el.innerHTML = w.jobs.map((j, i) => `<div style="padding:3px 0;${i < done ? 'color:#8fd18f' : i === done ? 'color:#fff' : 'opacity:.45'}">${i < done ? '✓' : i === done ? '🔧' : '·'} ${j}</div>`).join('');
+        el.innerHTML = w.jobs.map((j, i) => `<div class="${i < done ? 'done' : i === done ? 'now' : 'ui-dim'}">${j}</div>`).join('');
         this.ov.querySelector('#as-bar').style.width = Math.round(k * 100) + '%';
     }
     _working(dt) {

@@ -8,6 +8,7 @@
  * let it back, move the pick, try again. Harder locks have a narrower spot and break picks faster. PickGame has no DOM;
  * PickUI draws it.
  */
+import { keysHtml } from './ui.js';
 import * as THREE from 'three';
 import { registerItem } from './items.js';
 import { buildHoldingHand, buildArm, orient, HAND_POSES } from './vmArms.js';
@@ -90,12 +91,12 @@ export class PickGame {
 export class PickUI {
     constructor() {
         const el = document.createElement('div');
-        el.style.cssText = 'position:fixed;inset:0;z-index:30;display:none;pointer-events:none;background:radial-gradient(circle at 50% 46%,rgba(0,0,0,0.25) 0,rgba(0,0,0,0.82) 62%);font:600 13px system-ui,sans-serif;color:#ddd;text-align:center';
+        el.style.cssText = 'position:fixed;inset:0;z-index:30;display:none;pointer-events:none;background:radial-gradient(circle at 50% 46%,rgba(0,0,0,0.25) 0,rgba(0,0,0,0.82) 62%);font:500 14px/1.4 var(--ui-font);color:var(--ui-fg);text-align:center';
         this.cv = document.createElement('canvas');
         this.cv.width = this.cv.height = 460;
         this.cv.style.cssText = 'position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:min(460px,70vh);height:min(460px,70vh)';
         this.info = document.createElement('div');
-        this.info.style.cssText = 'position:absolute;left:0;right:0;bottom:17%;text-shadow:0 1px 3px #000';
+        this.info.style.cssText = 'position:absolute;left:0;right:0;bottom:17%;text-shadow:var(--ui-lift)';
         el.append(this.cv, this.info);
         document.body.appendChild(el);
         this.el = el;
@@ -111,7 +112,7 @@ export class PickUI {
         const t = `${g.level.name} lock · ${breaks}`;
         if (this._t === t) return;
         this._t = t;
-        this.info.innerHTML = `<div style="font-size:15px;margin-bottom:4px">${t}</div><div style="opacity:.75">Mouse: move the pick &nbsp;·&nbsp; Hold click or A / D: turn the lock &nbsp;·&nbsp; Right click or E: stop</div>`;
+        this.info.innerHTML = `<div class="ui-title" style="margin-bottom:6px">${t}</div><div class="ui-keys">${keysHtml([['Mouse', 'Move the pick'], ['Hold click', 'Turn the lock'], ['E', 'Stop']])}</div>`;
     }
 
     draw(g, picksLeft) {
@@ -167,7 +168,7 @@ export class PickUI {
         c.restore();
         c.restore();
         const breaks = picksLeft === 1 ? '1 lockpick' : `${picksLeft} lockpicks`;
-        this.info.innerHTML = `<div style="font-size:15px;margin-bottom:4px">${g.level.name} lock · ${breaks}</div><div style="opacity:.75">Mouse: move the pick &nbsp;·&nbsp; Hold click or A / D: turn the lock &nbsp;·&nbsp; Right click or E: stop</div>`;
+        this.info.innerHTML = `<div class="ui-title" style="margin-bottom:6px">${g.level.name} lock · ${breaks}</div><div class="ui-keys">${keysHtml([['Mouse', 'Move the pick'], ['Hold click', 'Turn the lock'], ['E', 'Stop']])}</div>`;
     }
 }
 

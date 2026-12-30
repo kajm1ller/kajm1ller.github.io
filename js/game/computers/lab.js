@@ -215,6 +215,8 @@ export class Lab {
             const red = this.machine('red-02');
             if (red) red.services.web.on = true;
         }
+        // (and the KajNet pages as they looked before, if nobody's changed them)
+        for (const m of this.machines) for (const [p, text] of Object.entries(m.spec.files || {})) if (OLD_LOOK.has(textSum(m.read(p) || ''))) m.write(p, text);
         return true;
     }
     /** One number for what's kept: two games whose sums differ have drifted apart. */
@@ -225,5 +227,9 @@ export class Lab {
         return h >>> 0;
     }
 }
+
+/** Sums of the shipped pages from before their restyling. */
+const OLD_LOOK = new Set([3038496901, 2059051077, 3836606342, 3792957942]);
+function textSum(t) { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; }
 
 const TAUNTS = ['I saw that.', 'Nice try. My turn.', 'You left your address in my log.', 'Is your firewall on? Asking for a friend.', 'Bad idea.', 'You started it.'];

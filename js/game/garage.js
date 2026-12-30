@@ -26,6 +26,7 @@
  * Saved in localStorage `kajsim.garage.v1`: the car in the garage (model, colour, build), your parts and fluids,
  * orders on their way. Debug handle __GARAGE__ (game.html).
  */
+import { keysHtml } from './ui.js';
 import * as THREE from 'three';
 import { CarBuild, ADJUST } from './carSim.js';
 import { CarBay } from './carBay.js';
@@ -840,13 +841,14 @@ export class Garage {
     _hud() {
         const el = document.createElement('div');
         el.id = 'garage-hud';
-        el.style.cssText = 'position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);max-width:420px;padding:8px 12px;border-radius:8px;background:rgba(10,14,18,0.72);color:#eef;font:13px/1.35 system-ui,Arial,sans-serif;pointer-events:none;display:none;z-index:40;text-align:center;';
+        el.style.display = 'none';
         document.body.appendChild(el);
         this.hud = el;
         const g = document.createElement('div');
         g.id = 'garage-gauges';
-        g.style.cssText = 'position:fixed;right:14px;top:160px;width:190px;padding:8px 10px;border-radius:8px;background:rgba(10,14,18,0.66);color:#dfe;font:12px/1.5 system-ui,Arial,sans-serif;pointer-events:none;display:none;z-index:40;';
-        document.body.appendChild(g);
+        g.className = 'ui-task';
+        g.style.display = 'none';
+        (document.getElementById('hud-tr') || document.body).appendChild(g);
         this.gaugesEl = g;
     }
     _hudUpdate() {
@@ -856,18 +858,18 @@ export class Garage {
             const inst = b.parts[h.slot], p = inst ? PART[inst.id] : null;
             if (p) {
                 const need = b.boltsNeeded(h.slot);
-                const cond = Math.round(inst.cond * 100), cc = cond > 60 ? '#7f7' : cond > 25 ? '#fd6' : '#f77';
-                html = `<b>${p.name}</b> <span style="opacity:.7">${p.brand}</span><br><span style="color:${cc}">${cond}%</span>${need ? ` · bolts ${inst.bolts}/${need}` : ''}`;
+                const cond = Math.round(inst.cond * 100), cc = cond > 60 ? 'good' : cond > 25 ? 'warn' : 'bad';
+                html = `<div class="ui-title">${p.name}</div><div class="ui-sub">${p.brand} · <span class="${cc}">${cond}%</span>${need ? ` · bolts ${inst.bolts} of ${need}` : ''}</div>`;
                 const blk = b.canRemove(h.slot);
-                html += `<br><span style="opacity:.75">${blk.ok ? (inst.bolts > 0 ? 'Hold left: undo bolts' : 'Hold left: take it out') : blk.why}${need && inst.bolts < need ? ' · Hold right: do up' : ''}</span>`;
+                html += `<div class="ui-keys">${blk.ok ? keysHtml([['Hold click', inst.bolts > 0 ? 'Undo bolts' : 'Take it out']]) : `<span>${blk.why}</span>`}${need && inst.bolts < need ? keysHtml([['Hold right click', 'Do up']]) : ''}</div>`;
                 const adj = b.adjustments(h.slot);
                 if (adj.length) {
                     const cur = adj[this.adjIdx % adj.length];
-                    html += `<br><span style="color:#9cf">Scroll: ${cur.label} ${fmt(cur)}${adj.length > 1 ? ' · R: next' : ''}</span>`;
+                    html += `<div class="ui-keys">${keysHtml([['Scroll', `${cur.label} ${fmt(cur)}`], ...(adj.length > 1 ? [['R', 'Next']] : [])])}</div>`;
                 }
             }
         } else if (this.held) {
-            html = `<b>${PART[this.held.inst.id].name}</b><br><span style="opacity:.8">${this._target ? 'Click: put it in' : this._targetWhy || 'Aim at where it goes'} · E at the shelf: put it back</span>`;
+            html = `<div class="ui-title">${PART[this.held.inst.id].name}</div><div class="ui-keys">${this._target ? keysHtml([['Click', 'Put it in']]) : `<span>${this._targetWhy || 'Aim at where it goes'}</span>`}${keysHtml([['E', 'At the shelf: put it back']])}</div>`;
         }
         this.hud.style.display = html ? 'block' : 'none';
         if (html && html !== this._hudHtml) { this.hud.innerHTML = html; this._hudHtml = html; }
@@ -876,17 +878,14 @@ export class Garage {
         this.gaugesEl.style.display = show ? 'block' : 'none';
         if (show) {
             const g = b.gauges(), P = b.platform;
-            const bar = (k, c) => `<span style="display:inline-block;width:70px;height:6px;background:#334;border-radius:3px;vertical-align:middle"><span style="display:block;height:100%;width:${Math.round(Math.max(0, Math.min(1, k)) * 100)}%;background:${c};border-radius:3px"></span></span>`;
-            const rows = [`<b>${P.name}</b> <span style="opacity:.7">${P.family.toUpperCase()} ${P.layout}</span>`];
+            const row = (name, k, val = '', low = 0.25) => `<div class="gauge"><span>${name}</span><span class="ui-meter${k < low ? ' hurt' : ''}"><i style="width:${Math.round(Math.max(0, Math.min(1, k)) * 100)}%"></i></span><span>${val}</span></div>`;
+            const rows = [`<div class="ui-title">${P.name}</div><div class="ui-sub" style="margin-bottom:6px">${P.family.toUpperCase()} ${P.layout}</div>`];
             if (P.family !== 'ev') {
-                rows.push(`Oil ${bar(g.oil, g.oil > 0.4 ? '#7d7' : '#e55')} ${Math.round(g.oil * 100)}%`);
-                rows.push(`Fuel ${bar(g.fuel / g.tank, '#dc5')} ${g.fuel.toFixed(0)} L`);
-                rows.push(`Battery ${bar(g.charge, '#6be')} ${Math.round(g.charge * 100)}%`);
-            } else rows.push(`Charge ${bar(g.pack, '#6be')} ${Math.round(g.pack * 100)}%${this.charging ? ' ⚡' : ''}`);
-            rows.push(`Coolant ${bar(g.coolant, '#5c8')} ${g.coolantT.toFixed(0)} °C`);
-            rows.push(`Brake fluid ${bar(g.brakeFluid, '#ccb')}`);
-            rows.push(`<span style="opacity:.7">${g.odo.toFixed(1)} km · ${this.stock.length} parts on the shelf</span>`);
-            const s = rows.join('<br>');
+                rows.push(row('Oil', g.oil, `${Math.round(g.oil * 100)}%`, 0.4), row('Fuel', g.fuel / g.tank, `${g.fuel.toFixed(0)} L`), row('Battery', g.charge, `${Math.round(g.charge * 100)}%`));
+            } else rows.push(row(this.charging ? 'Charging' : 'Charge', g.pack, `${Math.round(g.pack * 100)}%`));
+            rows.push(row('Coolant', g.coolant, `${g.coolantT.toFixed(0)} °C`), row('Brake fluid', g.brakeFluid));
+            rows.push(`<div class="ui-sub" style="margin-top:6px">${g.odo.toFixed(1)} km · ${this.stock.length} parts on the shelf</div>`);
+            const s = rows.join('');
             if (s !== this._gHtml) { this.gaugesEl.innerHTML = s; this._gHtml = s; }
         }
     }

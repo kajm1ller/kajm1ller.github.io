@@ -1079,20 +1079,16 @@ export function ensureCivicHUD(container = (typeof document !== 'undefined' ? do
     if (!document.getElementById('car-indicator')) {
         const ind = document.createElement('div');
         ind.id = 'car-indicator';
-        ind.style.cssText = 'display:none;position:absolute;top:55%;left:50%;transform:translate(-50%,-50%);' +
-            'color:#fff;font-family:Arial,sans-serif;font-size:15px;' +
-            'background:rgba(0,0,0,0.55);padding:8px 12px;border-radius:6px;z-index:140;pointer-events:none;';
-        ind.innerHTML = "<span class='key-hint'>(E) </span>Enter Car";
+        ind.style.display = 'none';
+        ind.innerHTML = "<span class='key-hint ui-key'>E</span>Get in";
         container.appendChild(ind);
     }
 
     if (!document.getElementById('car-speed-hud')) {
         const hud = document.createElement('div');
         hud.id = 'car-speed-hud';
-        hud.style.cssText = 'display:none;position:absolute;bottom:20px;left:50%;transform:translateX(-50%);' +
-            'color:#fff;background:rgba(0,0,0,0.55);padding:8px 12px;border-radius:6px;' +
-            'font-family:Arial,sans-serif;font-size:16px;z-index:100;pointer-events:none;';
-        hud.innerHTML = 'Speed: <span id="car-speed-val">0</span> mph';
+        hud.style.display = 'none';
+        hud.innerHTML = '<span id="car-speed-val">0</span>mph';
         container.appendChild(hud);
     }
 }
@@ -1112,7 +1108,7 @@ export function updateCivicHUD(vehicle, isNear, isInCar) {
 
     if (isInCar) {
         if (ind) ind.style.display = 'none';
-        if (hud) hud.style.display = 'block';
+        if (hud) hud.style.display = vehicle && vehicle.isPlane ? 'none' : 'block';   // (an aircraft has its own readings)
         if (val && vehicle && typeof vehicle.getSpeed === 'function') {
             const mph = Math.abs(Math.round(vehicle.getSpeed() * 2.237));
             val.textContent = String(mph);
@@ -1122,10 +1118,10 @@ export function updateCivicHUD(vehicle, isNear, isInCar) {
         if (ind) {
             ind.style.display = (isNear && vehicle) ? 'block' : 'none';
             // Name the car the player is about to get into
-            const label = vehicle && vehicle.modelName && !vehicle.isPlane ? vehicle.modelName : 'Car';
+            const label = vehicle && vehicle.modelName && !vehicle.isPlane ? vehicle.modelName : 'the car';
             if (isNear && vehicle && ind.dataset.carLabel !== label) {
                 ind.dataset.carLabel = label;
-                ind.innerHTML = `<span class='key-hint'>(E) </span>Enter ${label}`;
+                ind.innerHTML = `<span class='key-hint ui-key'>E</span>${label === 'the car' ? 'Get in' : label}`;
             }
         }
     }

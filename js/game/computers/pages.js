@@ -4,16 +4,16 @@
  * The pages on the lab's web servers (lab.js puts them in /www). Real HTML, shown by Pocket (pocket.js): they use only what
  * its engine knows, and are there to read and take apart.
  */
-const LOOK = `body{margin:0;font-family:sans-serif;background:#f3efe6;color:#1d2b33;line-height:1.5}
-nav{background:#16242b;padding:10px 32px} nav a{color:#cfe3e2;margin-right:18px;text-decoration:none} nav a:hover{color:#fff;text-decoration:underline}
-main{padding:20px 32px;max-width:860px} h1{margin:.3em 0;color:#0f7c7a} .card{background:#fffdf8;border:1px solid #c9c1b0;border-radius:8px;padding:14px 18px;margin:12px 0}
-code{background:#e6e0d3;padding:1px 5px;border-radius:3px} pre{background:#16242b;color:#d6e2e0;padding:12px 16px;border-radius:6px} table{border-collapse:collapse} td,th{border:1px solid #c9c1b0;padding:5px 12px;text-align:left} th{background:#e6e0d3}`;
+const LOOK = `body{margin:0;font-family:sans-serif;background:#ffffff;color:#17191c;line-height:1.5}
+nav{background:#17191c;padding:10px 32px} nav a{color:#e3e6e9;margin-right:18px;text-decoration:none} nav a:hover{color:#fff;text-decoration:underline}
+main{padding:20px 32px;max-width:860px} h1{margin:.3em 0} .card{background:#f5f6f7;border:1px solid #d3d7dc;border-radius:4px;padding:14px 18px;margin:12px 0}
+code{background:#eff1f3;padding:1px 5px;border-radius:3px} pre{background:#17191c;color:#e3e6e9;padding:12px 16px;border-radius:6px} table{border-collapse:collapse} td,th{border:1px solid #d3d7dc;padding:5px 12px;text-align:left} th{background:#eff1f3}`;
 const NAV = '<nav><a href="http://www/">KajNet</a><a href="http://www/news.html">News</a><a href="http://www/computers.html">Computers</a><a href="http://www/snake.html">Snake</a><a href="http://www/paint.html">Paint</a><a href="http://www/guide.html">Make a page</a></nav>';
 const page = (title, body, more = '') => `<!doctype html>\n<title>${title}</title>\n<link rel="stylesheet" href="http://www/look.css">\n${more}${NAV}\n<main>\n${body}\n</main>\n`;
 
 export const WWW = {
     '/www/look.css': LOOK.replace(/\} /g, '}\n') + '\n',
-    '/www/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120"><circle cx="60" cy="60" r="54" fill="#0f7c7a"/><circle cx="60" cy="60" r="54" fill="none" stroke="#f0b97a" stroke-width="6"/><path d="M12 60h96M60 8c-40 34-40 70 0 104M60 8c40 34 40 70 0 104" fill="none" stroke="#fffdf8" stroke-width="5"/></svg>\n',
+    '/www/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120"><circle cx="60" cy="60" r="54" fill="#1f5fa8"/><circle cx="60" cy="60" r="54" fill="none" stroke="#17191c" stroke-width="6"/><path d="M12 60h96M60 8c-40 34-40 70 0 104M60 8c40 34 40 70 0 104" fill="none" stroke="#fffdf8" stroke-width="5"/></svg>\n',
     '/www/index.html': page('KajNet', `<img src="logo.svg" width="96" style="float:right;margin:8px 0 8px 20px" alt="KajNet">
 <h1>KajNet</h1>
 <p>The front page of the lab. Every page here is a file on a computer in this room: press <b>Source</b> to see how it was made.</p>
@@ -40,7 +40,7 @@ export const WWW = {
 <tr><td>10.0.2.x</td><td>The red side: <a href="http://red-01/">Mox</a>, <a href="http://red-02/">Pixel</a> and <a href="http://red-03/">Vera</a></td></tr></table>`),
     '/www/snake.html': page('Snake', `<h1>Snake</h1>
 <p>Arrow keys. Score <b id="s">0</b>, best <b id="b">0</b>. <button id="go">Start again</button></p>
-<canvas id="c" width="480" height="320" style="border:2px solid #16242b;border-radius:4px"></canvas>
+<canvas id="c" width="480" height="320" style="border:1px solid #17191c"></canvas>
 <script>
   const c = document.getElementById('c').getContext('2d'), N = 20, W = 24, H = 16;
   let snake, dir, next, food, dead, score;
@@ -88,7 +88,7 @@ export const WWW = {
     '/www/paint.html': page('Paint', `<h1>Paint</h1>
 <p>Colour <span id="cols"></span> Size <input type="range" id="size" min="1" max="40" value="6"> <button onclick="wipe()">Wipe it</button></p>
 <canvas id="c" width="760" height="360" style="background:#fff;border:1px solid #16242b"></canvas>
-<style>#cols i{display:inline-block;width:22px;height:22px;border-radius:11px;margin-right:4px;border:2px solid #fffdf8;cursor:pointer;vertical-align:middle} #cols i.on{border-color:#1d2b33}</style>
+<style>#cols i{display:inline-block;width:22px;height:22px;border-radius:11px;margin-right:4px;border:2px solid #ffffff;cursor:pointer;vertical-align:middle} #cols i.on{border-color:#1d2b33}</style>
 <script>
   const cv = document.getElementById('c'), c = cv.getContext('2d');
   let col = '#1d2b33', from = null;

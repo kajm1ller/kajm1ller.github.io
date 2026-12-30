@@ -1038,7 +1038,7 @@ export function buildGunModel(gunOrId) {
 
 const _icons = new Map();
 
-/** Side-profile icon (data URL) for an item: guns from their blueprint, ammo as a box of rounds. */
+/** Icon (data URL) for an item: a gun's own outline from the side, ammo as rounds, tools as line drawings. */
 export function itemIcon(id, w = 120, h = 48) {
     const key = `${id}|${w}|${h}`;
     if (_icons.has(key)) return _icons.get(key);
@@ -1050,9 +1050,8 @@ export function itemIcon(id, w = 120, h = 48) {
     const def = getItemDef(id);
     if (def && def.kind === 'gun') drawGunIcon(g, def, w, h);
     else if (def && def.kind === 'ammo') drawAmmoIcon(g, def, w, h);
-    else if (def && def.id === 'spraycan') drawSprayIcon(g, w, h);
-    else if (def && def.id === 'hands') drawFistIcon(g, w, h);
     else if (def && def.kind === 'drug') drawDrugIcon(g, def, w, h);
+    else if (TOOL_ICONS[id]) drawToolIcon(g, id, w, h);
     else if (def && def.drawIcon) def.drawIcon(g, w, h);
     const url = c.toDataURL();
     _icons.set(key, url);
@@ -1063,32 +1062,77 @@ function hex(c) {
     return '#' + c.toString(16).padStart(6, '0');
 }
 
-function drawGunIcon(g, gun, w, h) {
-    // Project the 3D model onto its side: every mesh's bounding box as a filled rectangle (z -> x)
+const ICON_INK = '#e9ebed';
+
+/** A gun's outline, seen from the left, every triangle of its model filled in one colour (kept: each size is drawn from it). */
+const _outlines = new Map();
+function gunOutline(gun) {
+    if (_outlines.has(gun.id)) return _outlines.get(gun.id);
     const { group } = buildGunModel(gun);
     group.updateMatrixWorld(true);
-    const parts = [];
-    const bb = new THREE.Box3();
-    const all = new THREE.Box3();
-    group.traverse((o) => {
-        if (!o.isMesh) return;
-        bb.setFromObject(o);
-        all.union(bb);
-        parts.push({ z0: bb.min.z, z1: bb.max.z, y0: bb.min.y, y1: bb.max.y, color: o.material.color ? o.material.color.getHex() : 0x222222, x: bb.max.x });
+    const tris = [], v = new THREE.Vector3();
+    let z0 = Infinity, z1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    group.traverseVisible((o) => {
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes.position || (o.material && o.material.opacity < 0.5)) return;
+        const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count;
+        for (let i = 0; i < n; i++) {
+            v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(o.matrixWorld);
+            tris.push(v.z, v.y);
+            z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+        }
     });
-    const spanZ = all.max.z - all.min.z, spanY = all.max.y - all.min.y;
-    const s = Math.min((w - 8) / spanZ, (h - 8) / spanY);
-    const ox = (w - spanZ * s) / 2, oy = (h - spanY * s) / 2;
-    // Draw back to front so near parts cover far ones
-    parts.sort((a, b) => a.x - b.x);
-    for (const p of parts) {
-        const col = new THREE.Color(p.color);
-        // Lift dark finishes so silhouettes read on the dark hotbar
-        const lum = col.r * 0.3 + col.g * 0.59 + col.b * 0.11;
-        if (lum < 0.25) col.lerp(new THREE.Color(0x8a9099), 0.55);
-        g.fillStyle = '#' + col.getHexString();
-        g.fillRect(ox + (all.max.z - p.z1) * s, oy + (all.max.y - p.y1) * s, Math.max(1, (p.z1 - p.z0) * s), Math.max(1, (p.y1 - p.y0) * s));
+    const W = 400, H = 160, s = Math.min((W - 8) / (z1 - z0), (H - 8) / (y1 - y0));
+    const ox = (W - (z1 - z0) * s) / 2, oy = (H - (y1 - y0) * s) / 2;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = g.strokeStyle = ICON_INK;
+    g.lineWidth = 1.2; g.lineJoin = 'round';
+    g.beginPath();
+    for (let i = 0; i < tris.length; i += 6) {
+        const p = [0, 2, 4].map((k) => [ox + (z1 - tris[i + k]) * s, oy + (y1 - tris[i + k + 1]) * s]);
+        const area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+        if (Math.abs(area) < 0.3) continue;
+        // (all wound the same way, so what overlaps adds up instead of cutting holes)
+        const [a, b, d] = area > 0 ? p : [p[0], p[2], p[1]];
+        g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(d[0], d[1]); g.closePath();
     }
+    g.fill(); g.stroke();
+    _outlines.set(gun.id, c);
+    return c;
+}
+
+function drawGunIcon(g, gun, w, h) {
+    const o = gunOutline(gun), s = Math.min(w / o.width, h / o.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(o, (w - o.width * s) / 2, (h - o.height * s) / 2, o.width * s, o.height * s);
+}
+/** Draws every gun's outline ahead of time, one at a time when the browser's idle: the first look at the wheel doesn't wait. */
+export function warmGunIcons() {
+    if (typeof document === 'undefined') return;
+    const left = GUN_IDS.slice(), later = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 200);
+    const next = () => { const id = left.shift(); if (!id) return; try { gunOutline(GUNS[id]); } catch (e) { /* drawn when it's wanted */ } later(next); };
+    later(next);
+}
+
+/** Tools and hands: [line paths, filled paths] on a 60 x 24 grid. */
+const TOOL_ICONS = {
+    hands: [['M24 12V6.6a1.7 1.7 0 0 1 3.4 0V11M27.400 7V5a1.7 1.7 0 0 1 3.400 0v6M30.800 6.600a1.7 1.7 0 0 1 3.400 0V11M34.200 8.600a1.7 1.7 0 0 1 3.300 0V14a7.500 7.500 0 0 1-7.500 7.500h-1.500a6.500 6.500 0 0 1-6.500-6.500v-1.500a2 2 0 0 1 2-2h4a2 2 0 0 1 0 4h-2'], []],
+    spraycan: [['M26 9.500a4 4 0 0 1 8 0V21h-8zM28.500 5.500V3h3v2.500M36 3.500l2.500-1M36.500 5.500H39M36 7.500l2.500 1', 'M26 13h8M26 17.500h8'], []],
+    fishing_rod: [['M6 20L50 4M50 4c4 3 4 8 3 14M53 18a1.800 1.800 0 1 1-3.400.4', 'M16 19.500a2.600 2.600 0 1 0 .1 0'], ['M4 21.600l12-4.400-.8-2-12 4.400z']],
+    shovel: [['M20 12h22M42 9.500h4.500v5H42z'], ['M20 7.500h-6C10 8 7 10 5 12c2 2 5 4 9 4.500h6z']],
+    lockpick: [['M8 9h38c3 0 4-1 5-3M8 15h34l3 2.500h7'], ['M4 7.500h12v3H4zM4 13.500h12v3H4z']],
+    stratocaster: [['M28 12h22'], ['M26 9c-3-3-5-1-8-2-5-2-11 0-11 5s6 7 11 5c3-1 5 1 8-2l3-1v-4zM49 9.500h7v5h-7z']],
+    pbass: [['M26 12h24'], ['M24 9c-3-3-5-1-8-2-5-2-10 0-10 5s5 7 10 5c3-1 5 1 8-2l3-1v-4zM49 9h8v6h-8z']]
+};
+function drawToolIcon(g, id, w, h) {
+    const [lines, fills] = TOOL_ICONS[id], s = Math.min(w / 60, h / 24);
+    g.translate((w - 60 * s) / 2, (h - 24 * s) / 2);
+    g.scale(s, s);
+    g.fillStyle = g.strokeStyle = ICON_INK;
+    g.lineWidth = 1.7; g.lineCap = g.lineJoin = 'round';
+    for (const p of lines) g.stroke(new Path2D(p));
+    for (const p of fills) g.fill(new Path2D(p));
 }
 
 function drawAmmoIcon(g, def, w, h) {
@@ -1106,32 +1150,31 @@ function drawAmmoIcon(g, def, w, h) {
     }
 }
 
-function drawSprayIcon(g, w, h) {
-    g.fillStyle = '#d9d9d9';
-    g.fillRect(w / 2 - 9, h * 0.25, 18, h * 0.65);
-    g.fillStyle = '#e74c3c';
-    g.fillRect(w / 2 - 9, h * 0.45, 18, h * 0.2);
-    g.fillStyle = '#555';
-    g.fillRect(w / 2 - 4, h * 0.1, 8, h * 0.15);
-}
-
-function drawFistIcon(g, w, h) {
-    g.fillStyle = '#e0ac69';
-    g.beginPath();
-    g.roundRect ? g.roundRect(w / 2 - 14, h * 0.2, 28, h * 0.6, 6) : g.rect(w / 2 - 14, h * 0.2, 28, h * 0.6);
-    g.fill();
-    g.strokeStyle = '#a8763c';
-    for (let i = 1; i < 4; i++) {
-        g.beginPath();
-        g.moveTo(w / 2 - 14 + i * 7, h * 0.22);
-        g.lineTo(w / 2 - 14 + i * 7, h * 0.45);
-        g.stroke();
-    }
-}
-
 // ================================================================================================
 // Sound
 // ================================================================================================
+
+/**
+ * How far up or down this shot is pitched, as a playback rate: up to a semitone and a bit either way, and never near the
+ * last one from the same `who` (two alike in a row is what makes a burst sound like a recording).
+ */
+const PITCH_SPAN = 1.3, PITCH_APART = 0.35;      // semitones
+const _lastPitch = new Map();
+export function shotPitch(who = 'own', random = Math.random) {
+    const last = _lastPitch.get(who);
+    let st = (random() * 2 - 1) * PITCH_SPAN;
+    if (last !== undefined && Math.abs(st - last) < PITCH_APART) {
+        st = last + (st >= last ? 1 : -1) * PITCH_APART;
+        if (Math.abs(st) > PITCH_SPAN) st = last - Math.sign(st) * PITCH_APART;
+    }
+    _lastPitch.set(who, st);
+    return Math.pow(2, st / 12);
+}
+/** Plays an <audio> at `rate` with its pitch following (left alone, a browser changes the speed and keeps the pitch). */
+export function pitchElement(audio, rate) {
+    audio.preservesPitch = audio.mozPreservesPitch = audio.webkitPreservesPitch = false;
+    audio.playbackRate = rate;
+}
 
 /**
  * Gun sounds through Web Audio: recorded shots (decoded once) pitched per gun, layered with a
@@ -1223,9 +1266,11 @@ export class GunAudio {
         const ctx = this.ctx;
         const v = gun.voice || { rate: 1, gain: 0.6, body: 'pistol' };
         const t0 = ctx.currentTime + 0.002;
+        // (this shot's own pitch: the recording and the synthesized body under it move together)
+        const pitch = this.lastPitch = shotPitch(distance > 0 ? 'others' : 'own');
         const far = Math.max(0, Math.min(1, distance / 250));
         const bus = ctx.createGain();
-        bus.gain.value = (1 - far * 0.9);
+        bus.gain.value = (1 - far * 0.9) * (0.94 + Math.random() * 0.1);
         const lp = ctx.createBiquadFilter();
         lp.type = 'lowpass';
         lp.frequency.value = v.body === 'suppressed' ? 1800 : 16000 - far * 14000;
@@ -1240,7 +1285,7 @@ export class GunAudio {
         if (buf) {
             src = ctx.createBufferSource();
             src.buffer = buf;
-            src.playbackRate.value = v.rate * (0.97 + Math.random() * 0.06);
+            src.playbackRate.value = v.rate * pitch;
             const g = ctx.createGain();
             g.gain.value = v.gain;
             src.connect(g).connect(bus);
@@ -1250,7 +1295,7 @@ export class GunAudio {
             src.stop(t0 + len);
             played = true;
         }
-        this._body(v.body, bus, t0, v.gain);
+        this._body(v.body, bus, t0, v.gain, pitch);
         // automatic fire (yours, the police's, other players') cuts the oldest tails rather than stacking them
         claimVoice(ctx, 'shot', 14, len, (t) => { bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(0, t, 0.015); if (src) src.stop(t + 0.08); });
         return played;
@@ -1286,41 +1331,41 @@ export class GunAudio {
         o.stop(t0 + dur + 0.02);
     }
 
-    _body(kind, dest, t0, gain) {
+    _body(kind, dest, t0, gain, k = 1) {
         switch (kind) {
             case 'boom':
-                this._tone(dest, t0, 120, 38, 0.35, 0.55 * gain);
-                this._noise(dest, t0, 0.25, 'lowpass', 900, 0.7, 0.4 * gain);
+                this._tone(dest, t0, 120 * k, 38 * k, 0.35, 0.55 * gain);
+                this._noise(dest, t0, 0.25, 'lowpass', 900 * k, 0.7, 0.4 * gain);
                 break;
             case 'crack':
-                this._noise(dest, t0, 0.06, 'highpass', 2500, 0.7, 0.5 * gain);
-                this._tone(dest, t0, 95, 40, 0.4, 0.4 * gain);
-                this._noise(dest, t0 + 0.05, 0.9, 'lowpass', 500, 0.5, 0.12 * gain);   // echo tail
+                this._noise(dest, t0, 0.06, 'highpass', 2500 * k, 0.7, 0.5 * gain);
+                this._tone(dest, t0, 95 * k, 40 * k, 0.4, 0.4 * gain);
+                this._noise(dest, t0 + 0.05, 0.9, 'lowpass', 500 * k, 0.5, 0.12 * gain);   // echo tail
                 break;
             case 'rifle':
-                this._noise(dest, t0, 0.05, 'highpass', 2000, 0.7, 0.25 * gain);
-                this._tone(dest, t0, 140, 55, 0.14, 0.25 * gain);
+                this._noise(dest, t0, 0.05, 'highpass', 2000 * k, 0.7, 0.25 * gain);
+                this._tone(dest, t0, 140 * k, 55 * k, 0.14, 0.25 * gain);
                 break;
             case 'shotgun':
-                this._tone(dest, t0, 90, 35, 0.3, 0.45 * gain);
+                this._tone(dest, t0, 90 * k, 35 * k, 0.3, 0.45 * gain);
                 break;
             case 'suppressed':
-                this._noise(dest, t0, 0.07, 'bandpass', 900, 1.2, 0.5);
-                this._tone(dest, t0, 180, 80, 0.05, 0.15);
+                this._noise(dest, t0, 0.07, 'bandpass', 900 * k, 1.2, 0.5);
+                this._tone(dest, t0, 180 * k, 80 * k, 0.05, 0.15);
                 break;
             case 'launch':
-                this._noise(dest, t0, 0.8, 'bandpass', 600, 0.5, 0.35);
-                this._tone(dest, t0, 70, 30, 0.4, 0.4);
+                this._noise(dest, t0, 0.8, 'bandpass', 600 * k, 0.5, 0.35);
+                this._tone(dest, t0, 70 * k, 30 * k, 0.4, 0.4);
                 break;
             case 'thunk':
-                this._tone(dest, t0, 160, 60, 0.12, 0.6);
-                this._noise(dest, t0, 0.1, 'lowpass', 700, 0.8, 0.3);
+                this._tone(dest, t0, 160 * k, 60 * k, 0.12, 0.6);
+                this._noise(dest, t0, 0.1, 'lowpass', 700 * k, 0.8, 0.3);
                 break;
             case 'smg':
-                this._tone(dest, t0, 160, 70, 0.08, 0.18 * gain);
+                this._tone(dest, t0, 160 * k, 70 * k, 0.08, 0.18 * gain);
                 break;
             default:
-                this._tone(dest, t0, 150, 60, 0.1, 0.2 * gain);
+                this._tone(dest, t0, 150 * k, 60 * k, 0.1, 0.2 * gain);
         }
     }
 
