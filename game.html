@@ -768,6 +768,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         import { SnagService, SNAG_MENU, SNAG_PRICES, SNAG_CONFIG, snagTotals, RoadRouter } from './js/game/snag.js';
         import { barLine, reactionLine } from './js/game/barTalk.js';
         import { CrashSystem, CRASH_CONFIG } from './js/game/carCrash.js';
+        import { DeformSet, wearMaterial } from './js/game/carDeform.js';
         import { Imogen } from './js/game/imogen.js';
         import { ImogenSwarm } from './js/game/imogenSwarm.js';
         import { makeSkeleton } from './js/game/bones.js';
@@ -803,7 +804,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         import { classifyCarHit, applyCarHit, describeCarHit } from './js/game/carHits.js';
         import { HandEditor } from './js/game/handEditorUI.js';
         import { handOf, applyHandTweak, applyFingerTweak, tweakVersion } from './js/game/handEditor.js';
-        import { CAR_MODELS, CAR_MODEL_IDS, pickCarModel, pickCarColor, getWindowFrames, pointInPoly, buildCarMesh } from './js/game/carModels.js';
+        import { CAR_MODELS, CAR_MODEL_IDS, pickCarModel, pickCarColor, getWindowFrames, pointInPoly, buildCarMesh, getPaintMaterial } from './js/game/carModels.js';
         import { EngineSound } from './js/game/engineAudio.js';
         import { TrafficAudio } from './js/game/trafficAudio.js';
         import { DowntownCruiser } from './js/game/downtownCruiser.js';
@@ -1424,12 +1425,39 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         const glassShatter = new GlassShatterSystem(scene);
         // Car crashes (js/game/carCrash.js): momentum, crumpling, glass, sparks, debris, smoke, sound
         const carSmoke = new SmokePuffs(scene, 140);
-        const crashes = new CrashSystem({ scene, glass: glassShatter, smoke: carSmoke, spatialGrid, audioCtx: () => ensureCarAudioEngine() });
+        const crashes = new CrashSystem({ scene, glass: glassShatter, smoke: carSmoke, spatialGrid, audioCtx: () => ensureCarAudioEngine(), ground: (x, z, y) => groundY(x, z, y), soft: (x, z) => softGroundAt(x, z) });
         let crashShake = 0;                 // camera jolt after a crash (decays)
-        crashes.onPlayerImpact = (closing, severity, other) => {
+        // Your head carries on when the car stops: thrown forward (or across) against the belt and back, not a random shake.
+        // Metres and radians in the car's own frame, on a spring (`crashLurch.step`, added to the camera each frame).
+        const crashLurch = {
+            f: 0, r: 0, vf: 0, vr: 0, daze: 0,
+            hit(fwd, right) { this.vf = Math.max(-4.5, Math.min(4.5, this.vf - fwd * 0.34)); this.vr = Math.max(-3, Math.min(3, this.vr - right * 0.26)); },
+            step(dt, cushion = false) {
+                if (!this.f && !this.r && !this.vf && !this.vr) return false;
+                const n = Math.max(1, Math.ceil(dt * 200)), h = dt / n;
+                for (let i = 0; i < n; i++) {
+                    this.vf += (-150 * this.f - 13 * this.vf) * h; this.f += this.vf * h;
+                    this.vr += (-150 * this.r - 13 * this.vr) * h; this.r += this.vr * h;
+                }
+                this.f = Math.max(-0.16, Math.min(cushion ? 0.07 : 0.22, this.f)); this.r = Math.max(-0.17, Math.min(0.17, this.r));
+                if (Math.abs(this.f) + Math.abs(this.r) + (Math.abs(this.vf) + Math.abs(this.vr)) * 0.05 < 4e-4) this.f = this.r = this.vf = this.vr = 0;
+                return true;
+            }
+        };
+        crashes.onLight = (v, which, mesh, point) => breakCarLight(v, which, mesh, point, true);
+        // What a hard one does underneath your own car (carSim.js): the radiator, a tyre off its bent rim
+        crashes.onHurt = (v, { front, depth, dv, bent }) => {
+            if (!drivingThis(v) || dv < 7) return;
+            const build = carBuildFor(v);
+            if (!build) return;
+            if (front && depth > 0.2) { build.shot('radiator', 0.25 + depth * 0.7); if (depth > 0.3) build.leak('coolant', 0.02); }
+            for (const c of Object.keys(bent || {})) if (bent[c] > 0.45) { if (build.parts['wheel' + c]) build.shot('wheel' + c, 0.3); if (Math.random() < bent[c] * 0.7) build.puncture(c, 0.8); }
+        };
+        crashes.onPlayerImpact = (closing, severity, other, d = null) => {
+            if (d) crashLurch.hit(d.fwd, d.right);
             if (vlogRecording() && severity > 0.12) vlogEvent(severity > 0.55 ? 'bigCrash' : 'crash', { car: vlogCarName(playerController.getVehicle()) });
             if (other && (other.isParked || other.driverGone)) npcLife.notice('crashParked');
-            crashShake = Math.max(crashShake, 0.05 + severity * 0.35);
+            crashShake = Math.max(crashShake, d ? 0.02 + severity * 0.13 : 0.05 + severity * 0.35);
             // the other driver, if they're still in one piece, leans on the horn
             if (other && !other.isParked && !other.isPlayer && !other.driverGone && !other.driverDead && !other.isPolice && (!other._lastHonkAt || performance.now() - other._lastHonkAt > 4000)) {
                 other._lastHonkAt = performance.now();
@@ -1438,20 +1466,27 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             }
             // No seatbelt: a hard enough crash hurts
             if (closing > 11) damagePlayer(Math.round((closing - 11) * 2.6));
-            if (severity > 0.55) showToast(severity > 0.85 ? 'That was a bad one' : 'Ouch', 1400);
         };
         crashes.onCrash = (a, b, closing, point) => {
             // People nearby scream and run when it's a real smash
             if (closing > 7) witnessesReact(point.x, point.z, 0.6);
         };
+        /** Cuts every model's panels finer ahead of its first crash, one part at a time while the game's idle. */
+        function warmCrashPanels() {
+            const jobs = [];
+            for (const id of CAR_MODEL_IDS) jobs.push(() => { const r = buildCarMesh(id).root; for (const m of [...r.children]) jobs.push(() => DeformSet.warm(m)); });
+            const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 4 }), 60));
+            const go = (d) => { do jobs.shift()(); while (jobs.length && d.timeRemaining() > 6); if (jobs.length) idle(go); };
+            idle(go);
+        }
         // Hit hard enough, a car goes over: the telekinesis cars' tumbling box (flyCar) rolls it along the push
-        crashes.onRoll = (v, vx, vz, nx, nz, closing) => {
+        crashes.onRoll = (v, vx, vz, nx, nz, closing, dv = 10) => {
             if (!canLiftCar(v) || v.psyFly) return false;
             const F = flyCar(v);
             const k = Math.min(1, (closing - CRASH_CONFIG.ROLL_IMPACT) / 20);
             F.g = 24;                                          // heavier than a thrown car: it stays near the road
-            F.vel.set(vx * 0.9, 1.2 + 2 * k, vz * 0.9);       // (its corners trip on the road and keep it rolling)
-            F.ang.set(nz, 0, -nx).multiplyScalar(5 + 5 * k);   // (up x push: it rolls the way it's shoved)
+            F.vel.set(vx * 0.95, 0.9 + 1.3 * k, vz * 0.95);       // (its corners trip on the road and keep it rolling)
+            F.ang.set(nz, 0, -nx).multiplyScalar(Math.min(6.5, 2.4 + dv * 0.24));   // (up x push: it rolls the way it's shoved)
             F.ang.y += (Math.random() - 0.5) * 0.6;
             return true;
         };
@@ -14483,7 +14518,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         }
         const TYRE_DUST = new THREE.Color(0x2a2a2a), LENS_RED = new THREE.Color(0xcc2222), LENS_CLEAR = new THREE.Color(0xdde6ee);
         /** A head / tail lamp shot out: the lens goes dark and the beam on that side with it (headlights.js). */
-        function breakCarLight(v, which, mesh, point) {
+        function breakCarLight(v, which, mesh, point, crash = false) {
             v.brokenLights = v.brokenLights || {};
             if (v.brokenLights[which]) return;
             v.brokenLights[which] = true;
@@ -14492,8 +14527,8 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             if (!drivingThis(v)) mountCarMesh(v);
             for (let i = 0; i < 14; i++) impacts.debris.emit(point.x, point.y, point.z, (Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3, 0.02, 0.6, 1, which.startsWith('tail') ? LENS_RED : LENS_CLEAR);
             const ctx = ensureCarAudioEngine();
-            if (ctx) playGlassShatter(ctx);
-            if (drivingThis(v) && which.startsWith('head')) showToast(`💡 ${which.endsWith('L') ? 'Left' : 'Right'} headlight shot out`, 2200);
+            if (ctx && !crash) playGlassShatter(ctx);
+            if (!crash && drivingThis(v) && which.startsWith('head')) showToast(`💡 ${which.endsWith('L') ? 'Left' : 'Right'} headlight shot out`, 2200);
         }
         /** The dashboard: rounds through the windscreen base kill the gauges, then the screen (carInterior.js draws it). */
         function shootDash(v, power, mine) {
@@ -21672,12 +21707,18 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                 pickScene.root.visible = true;
                 pickScene.root.position.copy(camera.position);
                 pickScene.root.updateMatrixWorld(true);
+                // what a crash brings out: scraped paint, a crazed windscreen, an airbag (carDeform.js)
+                const warmCrash = crashes.warm(wearMaterial(getPaintMaterial(0x111111)));
+                warmCrash.position.copy(camera.position);
+                scene.add(warmCrash);
                 sweepSinglePass();
                 // compileAsync builds them in parallel on the driver's threads (KHR_parallel_shader_compile) instead of
                 // one at a time with the page blocked on each; falls back to a plain compile where it can't
                 await renderer.compileAsync(scene, camera);
                 scene.remove(warmBlood);
                 scene.remove(warmThings);
+                scene.remove(warmCrash);
+                warmCrashPanels();
                 pickScene.root.visible = false;
                 if (crew) crew.show(false, false);
                 if (kajHouse.group) kajHouse.group.visible = false;
@@ -23160,6 +23201,17 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                     camera.position.y += iv.dy;
                 }
             }
+            // Thrown about in your seat by a crash
+            if (playerController.getState() === 'IN_VEHICLE' && crashLurch.step(renderDt, !!(playerController.getVehicle() || {}).airbag)) {
+                const lv = playerController.getVehicle(), k = settings.get('cameraShake'), ly = lv ? lv.yaw || 0 : 0, ls = Math.sin(ly), lc = Math.cos(ly);
+                const lf = crashLurch.f * k, lr = crashLurch.r * k;
+                camera.position.x += -ls * lf + lc * lr;
+                camera.position.z += -lc * lf - ls * lr;
+                camera.position.y -= Math.abs(lf) * 0.35;
+                camera.rotation.order = 'YXZ';
+                camera.rotation.x -= lf * 1.5;
+                camera.rotation.z -= lr * 1.3;
+            } else if (crashLurch.f || crashLurch.vf) crashLurch.f = crashLurch.r = crashLurch.vf = crashLurch.vr = 0;
             // A crash jolts the camera for a moment
             if (crashShake > 0.001) {
                 const shake = crashShake * settings.get('cameraShake');

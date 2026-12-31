@@ -348,6 +348,8 @@ export class Vehicle {
      */
     update(dt, spatialGridOrInput = null, spatialGrid = null, roadNetwork = null) {
         if (!dt || dt <= 0) return;
+        // (a wreck slides, spins and hits things in carCrash.js: stepped here as well it went twice as far)
+        if (this.wreck && this.driverGone && !this.isPlayer) { this._syncCollisionCircles(); this._updateMeshTransform(dt); return; }
 
         let grid = spatialGrid;
         if (spatialGridOrInput && typeof spatialGridOrInput.queryRadius === 'function') {
@@ -710,6 +712,7 @@ export class Vehicle {
         let totalMtvX = 0;
         let totalMtvZ = 0;
         let collisionCount = 0;
+        let wallPen = 0, wallX = 0, wallZ = 0;       // the deepest touch on something that doesn't move, and where
 
         for (let i = 0, len = _scratchCollisionResults.length; i < len; i++) {
             const item = _scratchCollisionResults[i];
@@ -773,6 +776,7 @@ export class Vehicle {
                         totalMtvX += nx * penetration;
                         totalMtvZ += nz * penetration;
                         collisionCount++;
+                        if (penetration > wallPen) { wallPen = penetration; wallX = cx; wallZ = cz; }
                     }
                 }
             }
@@ -840,16 +844,34 @@ export class Vehicle {
                 const vDotN = this.velocity.x * normX + this.velocity.y * normZ;
 
                 if (vDotN < 0) {
-                    const restitution = 0.25;
-                    const friction = 0.40;
+                    // metal folds, it doesn't bounce: a tap springs back a little, a crash hardly at all; and what
+                    // it's lost along the wall is friction, by how hard it was pressed into it
+                    const closing = -vDotN;
+                    const restitution = 0.32 * Math.exp(-closing * 0.13);
+                    const vTangX = this.velocity.x - vDotN * normX;
+                    const vTangZ = this.velocity.y - vDotN * normZ;
+                    const slide = Math.hypot(vTangX, vTangZ);
+                    const keep = slide > 1e-4 ? Math.max(0, 1 - 0.45 * closing * (1 + restitution) / slide) : 0;
 
-                    const vNormX = vDotN * normX;
-                    const vNormZ = vDotN * normZ;
-                    const vTangX = this.velocity.x - vNormX;
-                    const vTangZ = this.velocity.y - vNormZ;
+                    if (wallPen > 0 && !flying) {
+                        // carCrash.js does the damage, the noise and the sparks
+                        const h = this.wallHit || (this.wallHit = { closing: -1 });
+                        if (closing > h.closing) {
+                            h.closing = closing; h.nx = normX; h.nz = normZ; h.x = wallX; h.z = wallZ;
+                            h.vx = this.velocity.x; h.vz = this.velocity.y; h.slide = slide;
+                        }
+                        // caught by a corner, it's swung round
+                        if (this.isPlayer && closing > 3) {
+                            const rx = wallX - this.position.x, rz = wallZ - this.position.z;
+                            const L = this.length || 4.5, W = this.width || 1.9;
+                            const w = (rz * normX - rx * normZ) * closing / ((L * L + W * W) / 12) * 0.45;
+                            this.yawVel = Math.max(-4, Math.min(4, (this.yawVel || 0) + w));
+                            this._assist = 0;
+                        }
+                    }
 
-                    this.velocity.x = vTangX * (1 - friction) - vNormX * restitution;
-                    this.velocity.y = vTangZ * (1 - friction) - vNormZ * restitution;
+                    this.velocity.x = vTangX * keep + normX * closing * restitution;
+                    this.velocity.y = vTangZ * keep + normZ * closing * restitution;
 
                     this.speed = this.velocity.x * fwdX + this.velocity.y * fwdZ;
                 }
@@ -1000,6 +1022,8 @@ export class Vehicle {
         this.mesh.rotation.y = this.yaw;
         this.mesh.rotation.x = this.bumpPitch + this.bodyPitch + (this.waterPitch || 0) + (this.groundPitch || 0) + (sag ? sag.pitch : 0);   // (waterPitch: sinking nose-first, game.html)
         this.mesh.rotation.z = this.bodyRoll + (this.groundRoll || 0) + (sag ? sag.roll : 0);
+        const rock = this.crashRock;  // (thrown about on its springs by a crash, carCrash.js)
+        if (rock && rock.on) { this.mesh.rotation.x += rock.pitch; this.mesh.rotation.z += rock.roll; this.mesh.position.y += rock.dy; }
 
         // If this vehicle is rendered via InstancedVehicleFleet (not mounted directly in scene),
         // skip per-child group matrix updates to save CPU cycles.

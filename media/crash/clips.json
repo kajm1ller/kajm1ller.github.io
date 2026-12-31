@@ -1,0 +1,66 @@
+{
+ "hard": [
+  "hard_1",
+  "hard_2",
+  "hard_3",
+  "hard_4",
+  "hard_5",
+  "hard_6",
+  "hard_7"
+ ],
+ "mid": [
+  "mid_1",
+  "mid_2",
+  "mid_3",
+  "mid_4",
+  "mid_5",
+  "mid_6",
+  "mid_7"
+ ],
+ "bump": [
+  "bump_1",
+  "bump_2",
+  "bump_3",
+  "bump_4",
+  "bump_5",
+  "bump_6"
+ ],
+ "hood": [
+  "hood_1",
+  "hood_2",
+  "hood_3",
+  "hood_4",
+  "hood_5"
+ ],
+ "crunch": [
+  "crunch_1",
+  "crunch_2",
+  "crunch_3",
+  "crunch_4",
+  "crunch_5"
+ ],
+ "debris": [
+  "debris_1",
+  "debris_2",
+  "debris_3",
+  "debris_4",
+  "debris_5"
+ ],
+ "glass": [
+  "glass_1",
+  "glass_2",
+  "glass_3",
+  "glass_4",
+  "glass_5"
+ ],
+ "loops": {
+  "scrape": [
+   0.15,
+   3.75
+  ],
+  "skid": [
+   0.15,
+   2.55
+  ]
+ }
+}

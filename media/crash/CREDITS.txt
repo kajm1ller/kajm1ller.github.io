@@ -1,0 +1,11 @@
+Car crash recordings (media/crash), all released under CC0 1.0 (public domain,
+https://creativecommons.org/publicdomain/zero/1.0/). Credit isn't required, but here's where they came from: the sound
+effects library of the USC School of Cinematic Arts and Sunset Editorial, on the Internet Archive.
+
+https://archive.org/details/SSE_Library_DESTRUCTION
+https://archive.org/details/SSE_Library_METAL
+https://archive.org/details/SSE_Library_VEHICLES
+https://archive.org/details/Red_Library_Crashes
+
+Which recording, and which part of it, each clip is: SRC and CLIPS in tools/buildCrashSounds.py, which cut, levelled and
+converted them.

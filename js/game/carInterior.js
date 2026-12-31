@@ -1923,7 +1923,7 @@ export class GlassShatterSystem {
         ], 3));
         shardGeo.computeVertexNormals();
         this.material = new THREE.MeshStandardMaterial({
-            color: 0xcfe6f2, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.75,
+            color: 0xa9c4c6, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.42,
             side: THREE.DoubleSide, envMapIntensity: 1.5, depthWrite: false
         });
         this.mesh = new THREE.InstancedMesh(shardGeo, this.material, MAX_SHARDS);
@@ -2011,7 +2011,7 @@ export class GlassShatterSystem {
         const bottomCount = Math.max(3, Math.round(9 * span / 1.37));
         for (let i = 0; i < bottomCount; i++) {
             const u = bottom[0] + 0.06 + Math.random() * Math.max(0, span - 0.12);
-            addShard(u, vb, 0.05 + Math.random() * 0.08, 0.06 + Math.random() * 0.1, (Math.random() - 0.5) * 0.6);
+            addShard(u, vb, 0.03 + Math.random() * 0.05, 0.03 + Math.random() * 0.06, (Math.random() - 0.5) * 0.6);
         }
         for (let i = 0; i < 4; i++) {
             const v = w.v0 + 0.05 + Math.random() * (w.v1 - w.v0) * 0.6;
@@ -2037,7 +2037,7 @@ export class GlassShatterSystem {
             const shard = {
                 rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
                 sx: (Math.random() - 0.5) * 30, sy: (Math.random() - 0.5) * 30, sz: (Math.random() - 0.5) * 30,
-                size: 0.015 + Math.random() * 0.05,
+                size: 0.01 + Math.random() * 0.022,
                 resting: false
             };
             if (inward) {

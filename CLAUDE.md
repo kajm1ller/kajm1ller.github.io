@@ -18,6 +18,7 @@ Kaj's personal website (GitHub Pages style static pages: `index.html`, `music.ht
 - `node tools/buildStringSamples.mjs` re-bakes `media/guitar/` and `media/bass/` (the recorded strings, `stringSamples.js`; see **The Stratocaster**) from FreePats FSBS Direct (a Fender, DI) and Karoryfer's Black And Blue Basses (CC0). Downloads ~200 MB once into `.cache/strings`; needs ffmpeg.
 - Admin console: `npm run admin` (tools/admin.js) on the server machine, e.g. after `ssh -t you@host 'cd <repo> && npm run admin'`; `npm run admin -- weather rain 0.7` runs one command. See docs/FEATURES.md **Admin console and weather**.
 - `node tools/bakeVoices.mjs` bakes people's street talk and small talk into `.cache/tts/` as MP3s in every voice (Kitten + Kokoro, ~2.5 h, resumable, needs ffmpeg; see **People's talk and voices**). Re-run after changing streetTalk.js / npcSmallTalk.js lines, and on the live server; `--voice=Leo` bakes only Kaj's (~4 min; needed after changing his `speed` in tts.js `FIXED`).
+- `python tools/buildCrashSounds.py` (needs ffmpeg, numpy, scipy) re-bakes `media/crash/` (the car crash recordings; see **Car crashes**) from archive.org.
 - `node tools/buildLoadingSongs.mjs` lists every song under `media/loadingmusic` into its `songs.json`; the loading screen plays random ones from it and game.html's own few, one after another. Re-run after adding songs.
 - `node tools/buildOhioTerrain.mjs` fetches / bakes `terrain/ohio/` (16 km ground tiles over the box round Ohio, ~670 tiles, ~1.3 GB; ~1 h the first time, cached in `.cache/dem-ohio`; see **Terrain and bridges**). Restart the server after.
 - `node --max-old-space-size=14000 tools/buildOhioMap.mjs` re-bakes `ohiomap/` (the Maps app's tiled map of all of Ohio, ~1 min; see **Map**) from the Geofabrik Ohio .osm.pbf in `.cache/toledo/geofabrik/`.
@@ -113,7 +114,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **Town sounds** (background music off): ambience.js, settings `music` / `ambientVolume`; `__AMBIENCE__`; test ambience.
 - **How people move**: npcBody.js (gait, stances, gestures, springs), pedestrians.js `_moveTo` / `_steer`; tests npcBody, npcWalk.
 - **Poles you can hit**: poles.js, knockSigns.js, powerLines.js, streetLamps; `__POWER__`; test poles.
-- **Shot drivers**, **Shot-up cars** (and what a bullet breaks), **Car crashes**, **Punching cars**: carCrash.js, carHits.js, carSim.js (`shot` / `leak` / `puncture` / `settle`), game.html `shootCarPart`; `__CRASH__`, `__CARFIRE__`, `__CARHITS__`; test carHits.
+- **Shot drivers**, **Shot-up cars** (and what a bullet breaks), **Car crashes**, **Punching cars**: carCrash.js, crashPhysics.js, carDeform.js, crashFx.js, crashAudio.js (media/crash), carHits.js, carSim.js (`shot` / `leak` / `puncture` / `settle`), game.html `shootCarPart`; `__CRASH__`, `__CARFIRE__`, `__CARHITS__`; tests crash, carHits.
 - **Blood pools**: game.html `createBloodPool`.
 - **Driver's seat feel**, **Radio hotkeys, key and handbrake**: camera.js, carInterior.js, steeringHands.js, beatTracker.js; `__RADIO__`; tests steeringHands, beatTracker, rimTapping.
 - **The car radio (real Ohio stations)**: radioTuner.js, data/radioStations.json (tools/buildRadioStations.mjs), server.js `/api/radio/:id` + `/api/radio-now`; `__RADIO__` (`stats()`, `tune()`, `source()`); test radioTuner.
