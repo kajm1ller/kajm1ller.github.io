@@ -16,6 +16,7 @@
  * gust, its boughs shift, its leaves flutter.
  */
 import * as THREE from 'three';
+import { WET } from './wetGround.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WIND, WIND_GLSL } from './vegetationWind.js';
 
@@ -23,9 +24,9 @@ import { WIND, WIND_GLSL } from './vegetationWind.js';
  * Cherry blossom (Chinese Mode): uBlossom 0..1 repaints every crown's foliage pink and white, keeping the leaf
  * sheet's own light and shade (each tree its own shade of pink), the far billboards too. One uniform, shared.
  */
-export const BLOSSOM = { uBlossom: { value: 0 } };
+export const BLOSSOM = { uBlossom: { value: 0 }, uSnow: WET.uSnow };
 const BLOSSOM_FRAG_HEAD = /* glsl */`
-uniform float uBlossom;
+uniform float uBlossom, uSnow;
 varying float vBlossom;
 varying vec3 vBlossomCol;
 `;
@@ -38,6 +39,8 @@ const BLOSSOM_FRAG = /* glsl */`
     diffuseColor.rgb = mix(diffuseColor.rgb, vBlossomCol * (0.62 + 1.6 * bl), vBlossom * uBlossom);
 }
 #endif
+// snow on what faces up
+if (uSnow > 0.01) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.92), uSnow * (0.22 + 0.5 * smoothstep(-0.1, 0.75, (vec4(vNormal, 0.0) * viewMatrix).y)));
 `;
 import { leafAtlas, LEAF_CELLS, LEAF_GRID } from './vegetationArt.js';
 
@@ -503,7 +506,7 @@ export class TreeSystem {
         const solid = new THREE.MeshLambertMaterial({ vertexColors: true, map: leaves, alphaTest: 0.5, shadowSide: THREE.DoubleSide });
         solid.name = 'TreeCrowns';
         solid.onBeforeCompile = (shader) => patchTreeShader(shader, true);
-        solid.customProgramCacheKey = () => 'kaj-trees-cards-v3';
+        solid.customProgramCacheKey = () => 'kaj-trees-cards-v4';
         // the shadow pass needs the same cards and the same wind (there they open out towards the sun)
         const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaves, alphaTest: 0.5 });
         depth.onBeforeCompile = (shader) => patchTreeShader(shader, false);
@@ -522,7 +525,7 @@ export class TreeSystem {
                     '#include <project_vertex>\nvBlossom = 1.0;\n#ifdef USE_INSTANCING\nvec3 blP = instanceMatrix[3].xyz;\n#else\nvec3 blP = modelMatrix[3].xyz;\n#endif\nvBlossomCol = mix(vec3(0.98, 0.55, 0.7), vec3(1.0, 0.82, 0.88), fract(sin(dot(blP.xz, vec2(12.9898, 78.233))) * 43758.5453));');
                 shader.fragmentShader = BLOSSOM_FRAG_HEAD + shader.fragmentShader.replace('#include <color_fragment>', BLOSSOM_FRAG);
             };
-            m.customProgramCacheKey = () => 'kaj-tree-billboard-blossom-v2';
+            m.customProgramCacheKey = () => 'kaj-tree-billboard-blossom-v3';
         }
         this._build(trees);
     }

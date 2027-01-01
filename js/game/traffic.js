@@ -20,6 +20,7 @@ import { Vehicle } from './vehicle.js';
 import { pickCarModel, pickCarColor } from './carModels.js';
 import { InstancedVehicleFleet } from './instancedFleet.js';
 import { TrafficNet, NET_CONFIG, LIGHT } from './trafficNet.js';
+import { sirenNear } from './sirens.js';
 
 export const TRAFFIC_CONFIG = Object.freeze({
     DEFAULT_FLEET_SIZE: 50,
@@ -221,6 +222,8 @@ function removeFrom(list, item) {
  * never slides. Before each junction it asks for right of way (signals, stop signs, giving way,
  * crossing paths, room on the far side) and holds at the stop line until it gets it.
  */
+const PULL_OVER = 1.25;      // m to the right
+
 export class TrafficAgent {
     constructor(vehicle, laneId, waypointIndex, desiredSpeed = TRAFFIC_CONFIG.IDM_DESIRED_SPEED) {
         this.vehicle = vehicle;
@@ -709,6 +712,25 @@ export class TrafficAgent {
             this.passIgnore = null;
         }
 
+        // ---- a siren coming (manager.sirens): over to the right and stopped till it's by ----
+        const siren = P.kind === 'lane' && !this.committed ? sirenNear(v, manager.sirens) : false;
+        this.pullOver = siren ? 1 : Math.max(0, (this.pullOver || 0) - dt * 0.8);       // (they wait a moment before they move off)
+        if (this.pullOver > 0) v0 = Math.min(v0, Math.max(speed * 0.8, Math.abs(this.sideOffset || 0) < 0.9 && siren ? 3 : 0.01));
+        this.sideOffset = (this.sideOffset || 0) + Math.max(-1.5 * dt, Math.min(1.5 * dt, (this.pullOver > 0 ? -PULL_OVER : 0) - (this.sideOffset || 0))) * Math.min(1, speed / 2 + (this.pullOver > 0 ? 0 : 0.1));
+        // ---- the turn signal: for the turn ahead (or the one being made), and for going round something ----
+        {
+            let sig = 0;
+            const turn = P.kind === 'conn' ? P : P.junction && route[1] && P.len - this.s < Math.max(28, speed * 3.4) ? route[1] : null;
+            if (this.pullOver > 0.5) sig = 1;
+            else if (this.passTarget > 0) sig = -1;
+            else if (this.passOffset > 0.6) sig = 1;
+            else if (turn && (turn.turn === 'left' || turn.turn === 'uturn')) sig = -1;
+            else if (turn && turn.turn === 'right') sig = 1;
+            // (not everyone bothers)
+            if (this.lazy === undefined) this.lazy = Math.random() < 0.12;
+            v.signal = this.lazy && this.pullOver <= 0 ? 0 : sig;
+        }
+
         // IDM longitudinal control
         let a = IDMController.computeAcceleration(speed, v0, gap, speed - leadSpeed);
         a = Math.max(-9, Math.min(TRAFFIC_CONFIG.IDM_MAX_ACCEL, a));
@@ -767,8 +789,9 @@ export class TrafficAgent {
         }
         const yaw = Math.atan2(-dx, -dz);
         // Left of travel is (dz, -dx)
-        const x = (_fr.x + _rr.x) * 0.5 + dz * this.passOffset + this.blendX;
-        const z = (_fr.z + _rr.z) * 0.5 - dx * this.passOffset + this.blendZ;
+        const aside = this.passOffset + (this.sideOffset || 0);
+        const x = (_fr.x + _rr.x) * 0.5 + dz * aside + this.blendX;
+        const z = (_fr.z + _rr.z) * 0.5 - dx * aside + this.blendZ;
         v.position.set(x, v.position.y || 0, z);
         v.yaw = yaw;
         const speed = Math.max(0, v.speed);

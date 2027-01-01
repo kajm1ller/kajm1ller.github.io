@@ -1259,13 +1259,14 @@ export class GunAudio {
 
     /**
      * A shot of `gun`. `distance` (m) muffles and quietens it (other players' shots). `room` 0..1
-     * is how much it rings round the room it was fired in (0 outdoors).
+     * is how much it rings round the room it was fired in (0 outdoors). `echoes`: [[seconds, level], ...] back off the
+     * buildings round about (echoes.js). One fired far off gets to you as late as sound would.
      * @returns {boolean} false if the recording isn't loaded yet (the caller can fall back)
      */
-    shot(gun, distance = 0, room = 0) {
+    shot(gun, distance = 0, room = 0, echoes = null) {
         const ctx = this.ctx;
         const v = gun.voice || { rate: 1, gain: 0.6, body: 'pistol' };
-        const t0 = ctx.currentTime + 0.002;
+        const t0 = ctx.currentTime + 0.002 + Math.min(3, distance / 343);
         // (this shot's own pitch: the recording and the synthesized body under it move together)
         const pitch = this.lastPitch = shotPitch(distance > 0 ? 'others' : 'own');
         const far = Math.max(0, Math.min(1, distance / 250));
@@ -1279,6 +1280,13 @@ export class GunAudio {
             const send = ctx.createGain();
             send.gain.value = room * (v.body === 'suppressed' ? 0.4 : 1);
             lp.connect(send).connect(this._roomVerb());
+        }
+        if (echoes && v.body !== 'suppressed') for (const [late, level] of echoes) {
+            const d = ctx.createDelay(1), g = ctx.createGain(), f = ctx.createBiquadFilter();
+            d.delayTime.value = Math.min(0.95, late);
+            g.gain.value = level;
+            f.type = 'lowpass'; f.frequency.value = 2600 - 1900 * Math.min(1, late * 1.6);      // (the top's gone by the time it's back)
+            lp.connect(d).connect(f).connect(g).connect(this.out);
         }
         const buf = this.buffers.get(gun.sound);
         let played = false, src = null, len = 1;

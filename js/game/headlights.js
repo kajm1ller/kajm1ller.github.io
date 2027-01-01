@@ -10,6 +10,7 @@ export const HEADLIGHT_CONFIG = Object.freeze({
     DECAY: 1.2,
     ANGLE: 0.55,
     PENUMBRA: 0.6,
+    HIGH: { K: 2.1, RANGE: 120, CONE: 0.5, UP: 0.8 },      // your high beams (carLamps.js): brighter, further, a flatter throw
     NOSE: 0.6,          // metres ahead of the car's centre the lamp sits (the cone starts here)
     HEIGHT: 0.7
 });
@@ -40,7 +41,11 @@ export class Headlights {
             const l = this._lamp;
             l.x = p.x + fx * reach; l.y = (p.y || 0) + C.HEIGHT; l.z = p.z + fz * reach;
             l.r = COLOR.r * k; l.g = COLOR.g * k; l.b = COLOR.b * k;
-            l.dx = fx * 0.99875; l.dz = fz * 0.99875;      // (a touch down)
+            const high = v.highBeam;
+            if (high) { l.y += C.HIGH.UP; l.r *= C.HIGH.K; l.g *= C.HIGH.K; l.b *= C.HIGH.K; }
+            l.range = l.flat = high ? C.HIGH.RANGE : C.RANGE; l.decay = high ? 1.05 : C.DECAY; l.cone = high ? Math.cos(C.HIGH.CONE) : CONE;
+            const level = high ? 0.9999 : 0.99875;
+            l.dx = fx * level; l.dz = fz * level;      // (a touch down)
             this.field.add(l);
             near.push({ v, p, d, fx, fz, share, tail: night * v._beam });
         };

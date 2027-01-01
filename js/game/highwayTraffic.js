@@ -29,6 +29,7 @@
  */
 
 import { signalLamp } from './ohioSignals.js';
+import { sirenNear } from './sirens.js';
 
 export const HW_CONFIG = {
     LANE: 3.6,
@@ -154,7 +155,9 @@ export class HighwayNet {
             if (score > bestScore) { bestScore = score; best = c; }
         }
         if (best) best.turn = (() => { const h = this.sample(best.w, best.dir, 0.5); return h.dx * end.dx + h.dz * end.dz; })();
-        return best ? { w: best.w, dir: best.dir, turn: best.turn } : null;
+        // (side: which way the corner goes, -1 left, 1 right)
+        const side = best ? (() => { const h = this.sample(best.w, best.dir, 0.5); return Math.sign(end.dx * h.dz - end.dz * h.dx); })() : 0;
+        return best ? { w: best.w, dir: best.dir, turn: best.turn, side } : null;
     }
 
     /** The nearest way to (x, z) within maxDist: { w, dir (by heading, if given), s, lat (m right of its centre line), d }. */
@@ -372,7 +375,7 @@ export class HighwayTraffic {
         let dx = fx - _q.x, dz = fz - _q.z;
         const dl = Math.hypot(dx, dz) || 1;
         dx /= dl; dz /= dl;
-        const off = n.laneOffset(a.w, a.dir, a.laneF + a.drift);
+        const off = n.laneOffset(a.w, a.dir, a.laneF + a.drift + (a.aside || 0));
         let x = _p.x - dz * off, z = _p.z + dx * off;
         // (changing lane: the car points a little across)
         let yaw = Math.atan2(-dx, -dz) - (a.laneVel || 0) * 0.06;
@@ -612,6 +615,22 @@ export class HighwayTraffic {
                     if (a.changeCool <= 0 && a.target === a.lane && this._safe(a, a.lane - 1)) { a.target = a.lane - 1; a.changeCool = 5; this.stats.merges++; }
                     else if (ds > -6) { gap = Math.min(gap, Math.max(1, ds - C.LEN - 4)); vl = Math.min(vl, me.speed); }   // ease off behind them
                 }
+            }
+
+            // a siren coming up behind (this.sirens): off to the right of the lane and slow
+            const siren = sirenNear(a.v, this.sirens);
+            a.aside = (a.aside || 0) + Math.max(-dt * 0.3, Math.min(dt * 0.3, (siren ? 0.36 : 0) - (a.aside || 0))) * Math.min(1, a.speed / 3 + 0.02);
+            if (siren) v0 = Math.min(v0, Math.max(a.speed * 0.85, a.w.big ? a.w.speed * 0.45 : 1));
+            // the turn signal: changing lane, or the corner coming up
+            {
+                let sig = 0;
+                if (siren) sig = 1;
+                else if (a.target !== a.lane) sig = Math.sign(a.target - a.lane);
+                else if (a.next && a.next.turn < 0.8 && !a.w.big && a.w.len - a.s < 45) sig = a.next.side || 0;
+                else if (a.sigHold > 0) { a.sigHold -= dt; sig = a.v.signal || 0; }
+                if (sig && a.target === a.lane && a.next && a.next.side && !(a.sigHold > 0)) a.sigHold = a.w.len - a.s < 3 ? 1.6 : 0;
+                if (a.lazy === undefined) a.lazy = rnd() < (a.w.big ? 0.3 : 0.12);
+                a.v.signal = a.lazy && !siren ? 0 : sig;
             }
 
             const acc = idm(a.speed, v0, gap, vl, a.T * (a.distracted > 0 ? 1.4 : 1), a.amax, a.b);

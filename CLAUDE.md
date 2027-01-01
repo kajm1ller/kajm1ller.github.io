@@ -145,6 +145,7 @@ Each line: the heading in `docs/FEATURES.md`, the main files, the debug handle a
 - **How the screens look (one design system)** (read before adding or changing any panel): styles/game-ui.css, ui.js, media/fonts/; test ui.
 - **Settings menu** (` or Esc; was the dev menu): settings.js, game.html SETTINGS MENU; `__SETTINGS__`; test settings.
 - **Admin console and weather**, **The weather by itself (forecast)**, **The Weather app**: adminConsole.js, localConsole.js, weather.js, forecast.js (also run by multiplayerServer.js), game.html `updateForecastWeather` / `drawWeatherApp`; `__WEATHER__`; tests adminConsole, localConsole, forecast.
+- **The little things** (car lamps and signals, grip on snow / water / ice, cruise, windows, frost, alarms, crossing gates, lying snow, power cuts, deer and birds...): carLamps.js, roadFeel.js, carCabin.js, coldAir.js, carAlarm.js, sirens.js, crossingGates.js, snowCover.js, rainbow.js, powerCuts.js, wildlife.js, echoes.js, game.html THE LITTLE THINGS; `__LITTLE__`; test littleThings.
 - **Rain on the ground, wipers, off-road** (puddles, tyre spray / dirt, windshield rain, worn roads, car lamps in the wet): wetGround.js, roadWear.js, groundFx.js, wipers.js; `__GROUNDFX__`; test rainOnThings.
 - **Sky and clouds**: environment.js (`createSkyMaterial`, `createSkyClouds`), dayNight.js.
 - Car physics and traffic AI (in the **No build step** paragraph of FEATURES.md): vehicle.js, carHandling.js, carModels.js, carInterior.js, instancedFleet.js, traffic.js, trafficNet.js, roadNetwork.js.

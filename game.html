@@ -553,7 +553,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                 <div data-settings="controls"></div>
                 <h3>On foot</h3>
 <dl class="set-keys"><dt>W A S D</dt><dd>Walk (Shift runs, Space jumps). In water: swim where you look, Space up, C down</dd><dt>E</dt><dd>Use, open, get in, talk</dd><dt>Left / right click</dt><dd>Use what you hold / aim, or cover up</dd><dt>Tab</dt><dd>Weapon wheel</dd><dt>R</dt><dd>Reload</dd><dt>K / middle click</dt><dd>Kick people, doors, cars and things (look down at someone to stomp)</dd><dt>G / F</dt><dd>Grab / pin to a wall (bare hands)</dd><dt>Up arrow</dt><dd>Phone</dd><dt>Y</dt><dd>Set the phone down to film</dd></dl>                <h3>Driving and flying</h3>
-<dl class="set-keys"><dt>W A S D</dt><dd>Drive (Space is the handbrake)</dd><dt>V</dt><dd>Driver or chase view</dd><dt>H</dt><dd>Horn</dd><dt>R / N</dt><dd>Radio / next song</dd><dt>O or Alt</dt><dd>Nitrous or boosters, held</dd><dt>K</dt><dd>Flying cars: take off and land</dd></dl>                <h3>Everywhere</h3>
+<dl class="set-keys"><dt>W A S D</dt><dd>Drive (Space is the handbrake)</dd><dt>V</dt><dd>Driver or chase view</dd><dt>H</dt><dd>Horn</dd><dt>, and .</dt><dd>Turn signals (they cancel themselves)</dd><dt>'</dt><dd>Hazard lights</dd><dt>L</dt><dd>High beams</dd><dt>U</dt><dd>Cruise control (brake to cancel)</dd><dt>I</dt><dd>Windows up or down</dd><dt>P</dt><dd>On foot: lock or unlock your car with the key</dd><dt>R / N</dt><dd>Radio / next song</dd><dt>O or Alt</dt><dd>Nitrous or boosters, held</dd><dt>K</dt><dd>Flying cars: take off and land</dd></dl>                <h3>Everywhere</h3>
 <dl class="set-keys"><dt>` or Esc</dt><dd>This menu</dd><dt>/</dt><dd>Console</dd><dt>T</dt><dd>Chat (multiplayer)</dd><dt>F12</dt><dd>Fly camera</dd></dl>
             </section>
             <section data-tab="world" data-name="World">
@@ -672,9 +672,21 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         import { updateAnchor, RENDER_ANCHOR, anchoredMeshes, anchorInstances } from './js/game/renderAnchor.js';
         import { CloudLayer, createSkyMaterial, createSkyClouds, SKY_COLORS } from './js/game/environment.js';
         import { WeatherSystem, WEATHER_KINDS, TORNADO } from './js/game/weather.js';
-        import { setWetEnabled, puddleAt } from './js/game/wetGround.js';
+        import { setWetEnabled, puddleAt, WET } from './js/game/wetGround.js';
         import { roadHeight } from './js/game/roadWear.js';
-        import { GroundFx, surfaceGrip } from './js/game/groundFx.js';
+        import { GroundFx } from './js/game/groundFx.js';
+        import { CarLamps } from './js/game/carLamps.js';
+        import { RoadFeel, Cruise, bumperGap, sensorGap } from './js/game/roadFeel.js';
+        import { CarCabin } from './js/game/carCabin.js';
+        import { ColdAir } from './js/game/coldAir.js';
+        import { isOldCar } from './js/game/carHandling.js';
+        import { CarAlarms } from './js/game/carAlarm.js';
+        import { Rainbow } from './js/game/rainbow.js';
+        import { SnowCover, SNOW, dawnMist } from './js/game/snowCover.js';
+        import { PowerCuts } from './js/game/powerCuts.js';
+        import { Wildlife } from './js/game/wildlife.js';
+        import { CrossingGates } from './js/game/crossingGates.js';
+        import { echoes, ECHO } from './js/game/echoes.js';
         import { Wipers, WIPERS } from './js/game/wipers.js';
         import { Kicker, KickLeg } from './js/game/kick.js';
         import { createSettings, buildSettingRows } from './js/game/settings.js';
@@ -698,7 +710,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         import { loadPowerLines, PowerLines } from './js/game/powerLines.js';
         import { OhioProps } from './js/game/ohioProps.js';
         import { OhioWater } from './js/game/ohioWater.js';
-        import { HighwayTraffic } from './js/game/highwayTraffic.js';
+        import { HighwayTraffic, HW_CONFIG } from './js/game/highwayTraffic.js';
         import { OhioGuardrails } from './js/game/guardrails.js';
         import { OhioSignals } from './js/game/ohioSignals.js';
         import { OhioSigns } from './js/game/ohioSigns.js';
@@ -739,7 +751,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         import { CityMap } from './js/game/cityMap.js';
         import { OhioMap } from './js/game/ohioMap.js';
         import { GasStations, localToWorld as gasLocalToWorld } from './js/game/gasStations.js';
-        import { RealBuildings, classify, setDoorCut2 } from './js/game/realBuildings.js';
+        import { RealBuildings, classify, setDoorCut2, setDarkened } from './js/game/realBuildings.js';
         import { Garage } from './js/game/garage.js';
         import { AutoShop } from './js/game/autoShop.js';
         import { Witnesses, compass } from './js/game/witnesses.js';
@@ -1410,7 +1422,6 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             near(playerVehicle);
             if (mine) {
                 const { x, z } = mine.position, soft = softGroundAt(x, z);
-                mine.surfaceGrip = surfaceGrip(soft, wet);
                 // the bumps you see in the road, through the suspension (roadWear.js)
                 const h = lowestSpec || soft ? 0 : roadHeight(x, z), up = h - (mine._roadHeight || 0);
                 mine._roadHeight = h;
@@ -1456,7 +1467,8 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         crashes.onPlayerImpact = (closing, severity, other, d = null) => {
             if (d) crashLurch.hit(d.fwd, d.right);
             if (vlogRecording() && severity > 0.12) vlogEvent(severity > 0.55 ? 'bigCrash' : 'crash', { car: vlogCarName(playerController.getVehicle()) });
-            if (other && (other.isParked || other.driverGone)) npcLife.notice('crashParked');
+            if (other && (other.isParked || other.driverGone)) { npcLife.notice('crashParked'); carAlarms.set(other, 0.4 + severity); }
+            if (severity > 0.55 && inCarNowNotPlane()) carLamps.hazard(true);       // (they come on by themselves after a big one)
             crashShake = Math.max(crashShake, d ? 0.02 + severity * 0.13 : 0.05 + severity * 0.35);
             // the other driver, if they're still in one piece, leans on the horn
             if (other && !other.isParked && !other.isPlayer && !other.driverGone && !other.driverDead && !other.isPolice && (!other._lastHonkAt || performance.now() - other._lastHonkAt > 4000)) {
@@ -1491,6 +1503,194 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             return true;
         };
 
+        // ============ THE LITTLE THINGS: lamps, weather on the road, the cabin, animals (docs/FEATURES.md "The little things") ============
+        const carLamps = new CarLamps(scene), roadFeel = new RoadFeel(), cruise = new Cruise(), cabin = new CarCabin(scene, () => _carAudioCtx), coldAir = new ColdAir(scene);
+        const carAlarms = new CarAlarms({ audio: () => _carAudioCtx, lamps: carLamps }), rainbow = new Rainbow(scene), snowCover = new SnowCover(), powerCuts = new PowerCuts([streetLamps, ohioLamps]);
+        powerCuts.onDark = setDarkened;
+        let crossingGates = null, outsideF = 50, ownCar = null, mistK = 0, _edgeT = 0, _onEdge = false, _sensorT = 0, _sensorBeep = null, _lastSnowAt = 0;
+        const _nearBoxes = [], _sirens = [], _movers = [], _feelCars = [], _windNow = { x: 0, z: 0 }, _deckAhead = { y: 0 };
+        const feelEnv = { soft: false, wet: 0, rain: 0, snow: 0, ice: 0, wind: _windNow, puddle: puddleAt, deck: false, edge: false, cars: _feelCars };
+        const inCarNowNotPlane = () => { const v = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null; return v && !v.isPlane ? v : null; };
+        /** Nothing built within r of (x, z). */
+        const emptyAt = (x, z, r) => spatialGrid.queryRadius(x, z, r, _nearBoxes, 'STATIC').length === 0;
+        const wildlife = new Wildlife(scene, {
+            ground: (x, z) => groundY(x, z),
+            soft: softGroundAt,
+            field: (x, z) => districtAt(x, z).type === 'OUTSKIRTS' && softGroundAt(x, z) && !(waterSystem && waterSystem.surfaceAt(x, z) !== null) && emptyAt(x, z, 9),
+            open: (x, z) => !(waterSystem && waterSystem.surfaceAt(x, z) !== null) && emptyAt(x, z, 2.2) && groundY(x, z) > camera.position.y - 14
+        });
+        wildlife.onHit = (v, deer, speed) => {
+            // as heavy as a person, at bonnet height: the nose caves in, a lamp goes, sometimes the windscreen
+            const s = Math.min(1, speed / 26), y = (v.position.y || 0) + 0.7, ctx = ensureCarAudioEngine();
+            crashes.dentAt(v, deer.x, y, deer.z, Math.sin(v.yaw), Math.cos(v.yaw), 0.45 + 0.25 * s, 0.05 + 0.2 * s);
+            v.damage = (v.damage || 0) + 0.16 * s;
+            v.speed *= 0.86; if (v.velocity) v.velocity.multiplyScalar(0.86);
+            if (ctx) { crashes.audio.setContext(ctx); crashes.audio.impact(0.22 + 0.3 * s, Math.hypot(camera.position.x - deer.x, camera.position.z - deer.z), { glass: s > 0.6 && crashes._breakGlass(v, deer.x, deer.z, s * 0.7, ctx) }); }
+            if (crashes.audio.bodyHit) crashes.audio.bodyHit(0.5 + 0.5 * s, 2);
+            if (drivingThis(v)) { crashLurch.hit(-speed * 0.16, 0); crashShake = Math.max(crashShake, 0.03 + 0.06 * s); }
+            if (!drivingThis(v) || !cameraController.isCockpitView()) impacts.bleed(new THREE.Vector3(deer.x, y, deer.z), new THREE.Vector3(-Math.sin(v.yaw), 0.3, -Math.cos(v.yaw)), { amount: 0.8 });
+        };
+        carLamps.onRelay = (on) => cabin.play(on ? 'relayOn' : 'relayOff', cameraController.isCockpitView() ? 1 : 0.35);
+        carLamps.onBeep = (v, d) => { if (d < 55) cabin.play('reverse', 1 / (1 + d / 8)); };
+        window.__LITTLE__ = { lamps: carLamps, feel: roadFeel, cruise, cabin, air: coldAir, alarms: carAlarms, rainbow, snow: snowCover, cuts: powerCuts, wild: wildlife, env: feelEnv, key: (k) => littleKey(k),
+            get gates() { return crossingGates; }, get temp() { return outsideF; }, get sirens() { return _sirens; }, set temp(f) { _tempHeld = f; }, set mist(k) { _mistHeld = k; }, get mist() { return mistK; } };
+        let _tempHeld, _mistHeld;
+
+        /** Each physics step, with your inputs in and before the car moves. */
+        function stepRoadFeel(v, dt) {
+            if (v.isPlane || (v.flight && v.flight.on)) return;
+            cruise.step(v, dt);
+            const w = weather.cur, E = feelEnv, { x, z } = v.position, y = v.position.y || 0;
+            E.soft = softGroundAt(x, z); E.wet = weather.wetness.wet; E.rain = w.rain;
+            E.snow = snowCover.cover * (E.soft ? 1 : SNOW.ROAD); E.ice = E.soft || snowCover.ice < 0.02 ? 0 : snowCover.ice * puddleAt(x, z, 0.6);
+            // gusts on a steady wind, the way the rain's blowing
+            const a = 0.6 + (weather.state.seed % 628) / 100, t = performance.now() / 1000, g = w.wind * 15 * (0.75 + 0.35 * Math.sin(t * 0.9) * Math.sin(t * 0.37 + 1.3) + 0.25 * Math.sin(t * 2.3) * Math.sin(t * 0.71));
+            _windNow.x = Math.cos(a) * g; _windNow.z = Math.sin(a) * g;
+            const D = terrain.deckAt(x, z);
+            E.deck = !!(D && !D.ext && y > D.y - 1);
+            // the rumble strip: a hand's width past the outside line of a motorway (or the inside one)
+            if ((_edgeT -= dt) <= 0) {
+                _edgeT = 0.1; _onEdge = false;
+                const N = highwayTraffic.net, pr = N && Math.abs(v.speed) > 8 ? N.project(x, z, 18, v.velocity.x, v.velocity.y) : null;
+                if (pr && pr.w.big) {
+                    const n = N.lanes(pr.w, pr.dir), R = N.laneOffset(pr.w, pr.dir, n - 1) + HW_CONFIG.LANE / 2, L = N.laneOffset(pr.w, pr.dir, 0) - HW_CONFIG.LANE / 2, hw = v.width / 2 - 0.2;
+                    _onEdge = (pr.lat + hw > R + 0.1 && pr.lat - hw < R + 0.7) || (pr.w.oneway && pr.lat - hw < L - 0.1 && pr.lat + hw > L - 0.7);
+                }
+            }
+            E.edge = _onEdge && !E.soft;
+            const out = roadFeel.step(dt, v, E);
+            if (out.shake) crashShake = Math.max(crashShake, 0.012 * out.shake);
+            for (const [name, k] of out.sounds) {
+                if (name === 'rumble') { if ((v._rumbleT = (v._rumbleT || 0) - dt) > 0) continue; v._rumbleT = 2.6 / Math.max(8, Math.abs(v.speed)); }
+                if (name === 'joint') v.bump(0.25 * k, true);
+                cabin.play(name, name === 'whoosh' ? k : k * 0.8);
+            }
+            // ---- parking sensors (newer cars) ----
+            _sensorT -= dt;
+            const sp = v.speed, creeping = v.engineOn && Math.abs(sp) < 3.2 && !isOldCar(v.modelId) && v.modelId !== 'skimmer';
+            if (_sensorT <= 0) {
+                _sensorT = 0.1;
+                const dir = sp < -0.05 || (v.inputBrake > 0.1 && sp < 0.3) ? -1 : 1, moving = Math.abs(sp) > 0.08 || v.inputBrake > 0.1;
+                const gap = creeping && (dir < 0 || sp > 0.1) ? bumperGap(v, spatialGrid.queryRadius(x, z, v.length / 2 + 2.2, _nearBoxes), dir) : Infinity;
+                _sensorBeep = moving && (dir < 0 || gap < 1.1) ? sensorGap(gap) : null;
+            }
+            cabin.sensors(dt, _sensorBeep);
+        }
+
+        /** Each frame, before the weather: how cold it is, what's lying on the ground. */
+        function updateOutside(dt) {
+            const h = Forecast.gameHours(serverNow()), w = weather.cur, hod = dayNight.getTime();
+            // (the clock set by hand in the menu: that hour of today)
+            outsideF = _tempHeld !== undefined ? _tempHeld : Forecast.tempAt(typeof hod === 'number' ? Math.floor(h / 24) * 24 + hod : h);
+            if (weather.kind === 'blizzard') outsideF = Math.min(outsideF, 27);
+            if (!_lastSnowAt) { _lastSnowAt = 1; if (!TEST_MAP) snowCover.cover = SnowCover.lying(h); }
+            snowCover.step(dt, w.snow, outsideF, w.rain, weather.wetness.wet);
+            WET.uSnow.value = snowCover.cover; WET.uIce.value = snowCover.ice;
+            const want = _mistHeld !== undefined ? _mistHeld : weather.kind === 'clear' || weather.kind === 'clouds' ? dawnMist(typeof hod === 'number' ? Math.floor(h / 24) * 24 + hod : h) : 0;
+            mistK += (want - mistK) * Math.min(1, dt * 0.4);
+            powerCuts.update(dt);
+        }
+
+        /** Headlights on for the weather, by day: 0..1. */
+        const gloom = () => { const w = weather.cur; return Math.min(1, Math.max(w.rain > 0.08 ? 0.35 + 0.4 * w.rain : 0, w.snow > 0.08 ? 0.45 + 0.4 * w.snow : 0, mistK * 0.7)); };
+
+        /** Each frame, after the weather. */
+        function updateLittleThings(dt, inside) {
+            const v = inCarNowNotPlane(), w = weather.cur, now = performance.now() / 1000, night = nightFactor(dayNight.getTime()), light = 0.25 + 0.75 * dayNight.daylight;
+            if (v) {
+                ownCar = v; v.fobLocked = false;
+                v.highBeam = carLamps.high;
+                const S = carLamps.state(v);
+                const T = v.trip || (v.trip = {});
+                T.left = S.left > 0.4; T.right = S.right > 0.4; T.high = carLamps.high && headlights._on; T.abs = !!v.abs || (T.abs && now - (v._absAt || 0) < 0.6); if (v.abs) v._absAt = now;
+                T.cruise = cruise.on && cruise.car === v ? Math.round(cruise.set * 2.23694) : 0; T.odo = v._miles || 0; T.temp = Math.round(outsideF);
+            } else if (cruise.on) cruise.car = null;
+            _feelCars.length = 0;
+            if (v) for (const t of trafficVehicles) if (Math.abs(t.position.x - v.position.x) < 24 && Math.abs(t.position.z - v.position.z) < 24) _feelCars.push(t);
+            cabin.update(dt, { v, seat: !!v && cameraController.isCockpitView(), temp: outsideF, rain: w.rain, light, now, ear: camera.position });
+            // ---- cold: breath and exhaust ----
+            const foot = !v && playerController.getState() === 'ON_FOOT' && playerHealth > 0 && !swim.on && !inside && !devMode;
+            coldAir.update(dt, { temp: inside ? 70 : outsideF, wind: _windNow, eye: camera.position, light, people: pedestrians, cars: _wxCars,
+                you: foot ? { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: fpCameraYaw, effort: footMotion.exertion } : null,
+                head: (p) => { const m = p.mesh.position; return _headAt.set(m.x, m.y + 1.56 * (p.mesh.scale.y || 1), m.z); } });
+            carAlarms.update(dt, camera.position);
+            if (!v) _windNow.x = _windNow.z = 0;
+            // ---- animals ----
+            if (!inside) {
+                _movers.length = 0;
+                const me = v || { position: myPosition, speed: footMotion.speed || 0 };
+                _movers.push({ x: me.position.x, z: me.position.z, speed: Math.abs(me.speed || 0) });
+                for (const t of _wxCars) if (t !== v && Math.abs(t.speed || 0) > 1) _movers.push({ x: t.position.x, z: t.position.z, speed: Math.abs(t.speed) });
+                wildlife.update(dt, { you: { x: me.position.x, z: me.position.z, speed: Math.abs(me.speed || 0), yaw: v ? v.yaw : fpCameraYaw, car: !!v }, eye: camera.position, hour: dayNight.getTime(),
+                    rain: w.rain, snow: snowCover.cover, movers: _movers, hits: _wxCars, ctx: _carAudioCtx });
+            }
+            rainbow.update(dt, { sun: sunDirection, daylight: dayNight.daylight, rain: w.rain, overcast: w.overcast, inside });
+            // ---- who's got a siren going ----
+            _sirens.length = 0;
+            for (const c of ambulances.calls) if (c.v && c.phase === 'drive' && !c.moved) _sirens.push({ x: c.v.position.x, z: c.v.position.z, yaw: c.v.yaw, speed: Math.abs(c.v.speed || 0) });
+            if (policeSystem && policeSystem.wantedLevel > 0) for (const c of policeSystem.policeCars) if (c.hasSiren && !c.driverDead && !c.wrecked) _sirens.push({ x: c.position.x, z: c.position.z, yaw: c.yaw, speed: Math.abs(c.speed || 0) });
+            trafficManager.sirens = highwayTraffic.sirens = _sirens;
+            // ---- level crossings ----
+            if (!crossingGates && trains && trains.built) {
+                crossingGates = new CrossingGates(scene, {
+                    crossings: trains.lines.flatMap((l) => l.cross || []), ground: (x, z) => groundY(x, z),
+                    road: (x, z) => { const q = roadNetwork.getNearestWaypoint(x, z); return q.distance < 14 ? { x: -Math.sin(q.yaw), z: -Math.cos(q.yaw), half: 3.7 } : null; },
+                    rail: (x, z) => { for (const l of trains.lines) for (const c of l.cross || []) if (c.x === x && c.z === z) { const a = trains._at(l, c.s - 8, {}), b = trains._at(l, c.s + 8, {}), d = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: (b.x - a.x) / d, z: (b.z - a.z) / d }; } return { x: 1, z: 0 }; }
+                });
+            }
+            if (crossingGates) crossingGates.update(dt, { eye: camera.position, holds: trafficManager.railHolds, cars: _wxCars, ctx: _carAudioCtx,
+                onBreak: (c, P) => { cabin.play('crack', 1); splinters(P.x, P.y + 1, P.z, 16); if (drivingThis(c)) crashShake = Math.max(crashShake, 0.05); } });
+            void night;
+        }
+        const _headAt = new THREE.Vector3(), _lampCars = [];
+        /** With the headlights (between lampField's begin and end). */
+        function updateCarLamps(dt, night, v) {
+            _lampCars.length = 0;
+            const mine = v && !v.isPlane ? v : null;
+            if (mine) _lampCars.push(mine);
+            for (const t of trafficVehicles) if (t !== mine) _lampCars.push(t);
+            for (const t of spawnedVehicles) if (t !== mine && !trafficVehicles.includes(t)) _lampCars.push(t);
+            if (policeSystem) for (const t of policeSystem.policeCars) if (t !== mine) _lampCars.push(t);
+            if (playerVehicle !== mine && !_lampCars.includes(playerVehicle)) _lampCars.push(playerVehicle);
+            carLamps.update(dt, { cars: _lampCars, mine, eye: camera.position, night: nightFactor(dayNight.getTime()), lit: night >= 0.25, field: lampField, fogFar: scene.fog ? scene.fog.far : 900 });
+        }
+
+        /** The keys for all this. In a car: , . signals, ' hazards, L high beams, U cruise control, I windows. On foot: P the key fob. True if it was one. */
+        function littleKey(k) {
+            const v = inCarNowNotPlane();
+            if (!v) {
+                if (k !== 'p' || playerController.getState() !== 'ON_FOOT' || !ownCar || ownCar.burnt || ownCar.wrecked) return false;
+                const d = Math.hypot(ownCar.position.x - myPosition.x, ownCar.position.z - myPosition.z);
+                if (d > 75) { showToast('Too far from your car for the key', 1500); return true; }
+                ensureCarAudioEngine();
+                carAlarms.fob(ownCar, !ownCar.fobLocked, d);
+                showToast(ownCar.fobLocked ? 'Locked' : 'Unlocked', 900);
+                return true;
+            }
+            switch (k) {
+                case ',': case '.': carLamps.signal(k === ',' ? -1 : 1); cabin.play('stalk', 0.8); return true;
+                case "'": carLamps.hazard(); cabin.play('stalk', 1); return true;
+                case 'l': carLamps.highBeam(); cabin.play('stalk', 0.8); showToast(`High beams ${carLamps.high ? 'on' : 'off'}`, 900); return true;
+                case 'i': cabin.windows(v); return true;
+                case 'u': {
+                    const r = cruise.toggle(v);
+                    cabin.play('stalk', 0.6);
+                    showToast(r === 'on' ? `Cruise control: ${Math.round(cruise.set * 2.23694)} mph` : r === 'off' ? 'Cruise control off' : 'Cruise control works above 20 mph', 1400);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** A gunshot off the buildings round about (none inside). */
+        let _echo = null, _echoAt = null, _echoT = 0;
+        function shotEchoes() {
+            const now = performance.now();
+            if (_echo && now - _echoT < 1500 && _echoAt.distanceToSquared(myPosition) < 9) return _echo;
+            _echoT = now; _echoAt = (_echoAt || new THREE.Vector3()).copy(myPosition);
+            return (_echo = echoes(myPosition.x, myPosition.z, myPosition.y, spatialGrid.queryRadius(myPosition.x, myPosition.z, ECHO.RANGE, _nearBoxes, 'STATIC')));
+        }
+
         // ============ POLES: running into street lamps and power poles (js/game/poles.js) ============
         // Slow, the pole stands and the car crumples round it; fast, it goes over (powerLines.js does the arcing wires)
         const _poleSets = [powerLines.poles, streetLamps.knock, ohioPower.poles, ohioLamps.knock];
@@ -1517,6 +1717,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                     npcLife.notice('crashParked');
                 } else if (v.wreck && v.wreck.drive && !broke) v.wreck.drive = null;   // a runaway stopped dead
                 if (broke || closing > 7) witnessesReact(x, z, broke ? 0.7 : 0.4);
+                if (broke && power) powerCuts.cut(x, z, 160, 150);
             },
             // a knocked pole coming down on the car (the roof, the bonnet) or rammed lying in the road
             onBump(v, set, i, speed, x, y, z) {
@@ -1791,7 +1992,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         // The first time the player raises a gun in a car, they smash out the driver's window
         function smashDriverWindowForAim() {
             const v = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null;
-            if (!v || !v.isHondaCivic || v.isPlane || v.driverWindowBroken) return false;
+            if (!v || !v.isHondaCivic || v.isPlane || v.driverWindowBroken || (v.windowsDown || 0) > 0.6) return false;
             return glassShatter.breakDriverWindow(v, ensureCarAudioEngine());
         }
 
@@ -9497,6 +9698,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             if (!best) return null;
             npcLife.notice('punchCar');
             const v = best.v;
+            if (v.isParked) carAlarms.set(v, act.move === 'kick' ? 0.6 : 0.3);
             if (!v.mesh.parent) {                     // a fleet car is drawn instanced: give it its own mesh to dent and break
                 scene.add(v.mesh);
                 if (typeof v._updateMeshTransform === 'function') v._updateMeshTransform(0);
@@ -10266,7 +10468,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             const kind = mode === 'mount' ? 'ground' : mode === 'pin' ? 'wall' : 'held';
             fxExec(kind, head, dir, w);
             netFx({ fx: 'exec', k: kind, h: v3a(head), d: v3a(dir), w: w ? [w.x, w.z, w.nx, w.nz] : null });
-            if (!weapon.suppressed) makeNearbyPedestriansFlee(myPosition);
+            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); }
             crashShake = Math.max(crashShake, 0.08);
             barSystem.trouble(head.x, head.z, myPosition.y, 'kill', ped);
         }
@@ -10291,7 +10493,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             const kind = mode === 'mount' ? 'ground' : mode === 'pin' ? 'wall' : 'held';
             fxExec(kind, head, dir, w);
             netFx({ fx: 'exec', k: kind, h: v3a(head), d: v3a(dir), w: w ? [w.x, w.z, w.nx, w.nz] : null });
-            if (!weapon.suppressed) makeNearbyPedestriansFlee(myPosition);
+            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); }
             crashShake = Math.max(crashShake, 0.08);
         }
 
@@ -11057,6 +11259,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         // can be seen into, and whoever is driving is killed
         function shootVehicleWindow(vehicle, windowType) {
             if (!vehicle || !vehicle.mesh) return;
+            if (vehicle.isParked) carAlarms.set(vehicle, 1);
             // AI traffic is drawn by the instanced fleet; mount the car's own mesh (the fleet hides
             // its copy) so the broken glass and the body inside show
             if (!vehicle.mesh.parent) {
@@ -12483,7 +12686,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
 
             // The recording through Web Audio (pitched, with a synthesized body), or plain <audio>
             lastPlayedSound = weapon.sound;
-            if (!ensureGunAudio() || !gunAudio.shot(weapon, 0, shotRoom(myPosition.x, myPosition.z, myPosition.y))) playGunSound(fallbackGunAudio(weapon), weapon.sound);
+            if (!ensureGunAudio() || !gunAudio.shot(weapon, 0, shotRoom(myPosition.x, myPosition.z, myPosition.y), shotEchoes())) playGunSound(fallbackGunAudio(weapon), weapon.sound);
 
             viewmodelRecoil = weapon.explosive ? 0.14 : Math.min(0.12, 0.035 + weapon.recoil * 0.7);
             gunMotion.kick(weapon, adsAmount);
@@ -12515,7 +12718,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             }
 
             const muzzleOrigin = camera.position.clone().addScaledVector(aimDir, 0.6);
-            if (!weapon.suppressed) makeNearbyPedestriansFlee(myPosition);
+            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); }
             if (policeSystem) policeSystem.playerFired(muzzleOrigin, aimDir);     // (rounds past officers pin them down)
                 shotHeard = true;
             mpSend({ type: 'fire', weapon: weapon.name, ox: muzzleOrigin.x, oy: muzzleOrigin.y, oz: muzzleOrigin.z, dx: aimDir.x, dy: aimDir.y, dz: aimDir.z });
@@ -12644,6 +12847,15 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                     }
                 }
 
+                // a deer (wildlife.js)
+                const deerHit = pedHit ? null : wildlife.shot(camera.position, dir, Math.min(blockDist, pelletHitDist, weapon.range));
+                if (deerHit) {
+                    deerHit.deer.hit(dir.x * 1.5, dir.z * 1.5, 1);
+                    impacts.bleed(camera.position.clone().addScaledVector(dir, deerHit.dist), dir, { amount: 0.8 / Math.sqrt(pellets) });
+                    pelletHitDist = deerHit.dist;
+                    hitCount++;
+                }
+
                 // Car glass along the aim ray
                 let closestWinHit = null;
                 for (const v of carTargets) {
@@ -12658,7 +12870,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                 if (activePlayerVeh && activePlayerVeh.isHondaCivic && !activePlayerVeh.isPlane &&
                     (cameraController.isCockpitView() || cameraController.aimTransition > 0.5)) {
                     const ownHit = checkVehicleWindowIntersection(activePlayerVeh, camera.position, dir, 3);
-                    if (ownHit && (!closestWinHit || ownHit.distance < closestWinHit.distance)) {
+                    if (ownHit && !((activePlayerVeh.windowsDown || 0) > 0.6 && /^(left|right)$/.test(ownHit.windowType)) && (!closestWinHit || ownHit.distance < closestWinHit.distance)) {
                         glassShatter.breakWindow(activePlayerVeh, ownHit.windowType, ensureCarAudioEngine(), true);
                     }
                 }
@@ -14312,6 +14524,8 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         function explodeAt(x, y, z, proj) {
             if (vlogRecording() && vlogNear(x, z, 90)) vlogEvent('explosion');
             spawnExplosion(x, Math.max(0.4, y), z);     // (its sound too)
+            wildlife.bang(x, z, 260);
+            for (const v of trafficVehicles) if (v.isParked && Math.hypot(v.position.x - x, v.position.z - z) < 65) carAlarms.set(v, 0.5);
             const R = proj.blastRadius || 5;
             // Soot on whatever it went off against, or on the ground under it
             if (proj.surface) impacts.addScorch(proj.surface.point, proj.surface.normal, R * 0.45);
@@ -14492,6 +14706,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         function drivingThis(v) { return playerController.getState() === 'IN_VEHICLE' && playerController.getVehicle() === v; }
         function shootCarPart(v, hit, damage) {
             if (!hit || !hit.object || !v.mesh) return;
+            if (v.isParked) carAlarms.set(v, 0.9);
             const P = platformOf(carModelId(v));
             v.mesh.updateMatrixWorld(true);
             _hitLocal.copy(hit.point);
@@ -15449,6 +15664,9 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         function weatherLightning(b) {
             if (b.ground) {
                 strikeLightning(new THREE.Vector3(b.x, groundY(b.x, b.z), b.z), Math.floor(Math.random() * 1e9), null, false);
+                // one that close can take the power out, and set off a car or two
+                if (Math.random() < 0.45) powerCuts.cut(b.x, b.z, 180 + Math.random() * 220, 60 + Math.random() * 120);
+                for (const v of trafficVehicles) if (v.isParked && Math.hypot(v.position.x - b.x, v.position.z - b.z) < 50) carAlarms.set(v, 0.5);
             } else {
                 ensurePsyAudio();
                 psyAudio.thunder(b.dist);
@@ -21142,6 +21360,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                 return;
             }
 
+            if (!event.ctrlKey && !event.metaKey && ",.'luip".includes(keyLower) && keyLower.length === 1 && littleKey.length && (event.repeat ? inCarNowNotPlane() : littleKey(keyLower))) { event.preventDefault(); return; }
             switch(keyLower) {
                 case 'w':
                     fpKeys.w = true;
@@ -22612,6 +22831,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                     }
                     // (in space the car's flown by spaceWorld.js: here it waits where it left the city)
                     if (!activeV.spaceHold) {
+                        stepRoadFeel(activeV, dt);
                         activeV.update(dt, spatialGrid);
                         if (activeV.isPlane && activeV.crashed) explodePlane(activeV);
                         watchForEjection(activeV);
@@ -22981,7 +23201,9 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             {
                 const inV = playerController.getState() === 'IN_VEHICLE';
                 updateForecastWeather(false, renderDt);
+                updateOutside(renderDt);
                 weather.update(renderDt, {
+                    mist: mistK, openWindow: inV ? (playerController.getVehicle() || {}).windowsDown || 0 : 0,
                     camera, now: serverNow(), altitude: camera.position.y - (groundY(camera.position.x, camera.position.z) || 0), fogBase, sky: skyDomeMat.uniforms,
                     sunLight, hemiLight, ambientLight, fillLight, cloudLayer, sunGroup: sunSkyGroup, skyClouds, daylight: dayNight.daylight,
                     // fair weather: some days nearly cloudless, some full of puffy cumulus (by the spell)
@@ -22996,6 +23218,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                 if (!menuPaused()) {
                     updateTornado(renderDt);
                     updateGroundFx(renderDt, !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || inWalmart || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z))));
+                    updateLittleThings(renderDt, !!((interiors && interiors.inside) || (kajHouse && kajHouse.inside) || inWalmart || (garage && garage.inside) || (autoShop && autoShop.contains(camera.position.x, camera.position.z))));
                 }
                 dayNight.afterWeather(weather.cur ? weather.cur.overcast : 0);   // (the sky reflections, greyed with it)
             }
@@ -23094,9 +23317,12 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             }
             {
                 const night = nightFactor(dayNight.getTime());
+                // (on in the rain, snow and mist by day too)
+                const lit = Math.max(night, gloom()), pv = playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null;
                 lampField.begin();
-                headlights.update(renderDt, night, playerController.getState() === 'IN_VEHICLE' ? playerController.getVehicle() : null, trafficManager.vehicles, myPosition);
-                lampField.end(night > 0.05 || dayNight.darkness > 0.1);
+                headlights.update(renderDt, lit, pv, trafficManager.vehicles, myPosition);
+                updateCarLamps(menuPaused() ? 0 : renderDt, lit, pv);
+                lampField.end(lit > 0.05 || dayNight.darkness > 0.1);
             }
             updatePoleFlash(renderDt);
 

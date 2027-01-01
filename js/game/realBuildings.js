@@ -11,6 +11,7 @@
  * map's tile meshes (colliders stay as they were).
  */
 import * as THREE from 'three';
+import { WET } from './wetGround.js';
 import { logoFor, drawLogo } from './signLogos.js';
 import { MODELS } from './buildingModels.js';
 import { interiorProfile } from './interiorPlan.js';
@@ -1458,21 +1459,30 @@ const SHELL_CUT = (() => {
     const shared = { uCutO: { value: new THREE.Vector2() }, uCutU: { value: new THREE.Vector2(1, 0) }, uCutV: { value: new THREE.Vector2(0, 1) },
         uDoorC: { value: new THREE.Vector4(0, 0, -1, 0) }, uDoorU: { value: new THREE.Vector2(1, 0) }, uDoorY: { value: new THREE.Vector2(0, 0) },
         // a second, standing hole (the spawn house's garage door, garage.js), so a door you go through elsewhere doesn't close it
-        uDoorC2: { value: new THREE.Vector4(0, 0, -1, 0) }, uDoorU2: { value: new THREE.Vector2(1, 0) }, uDoorY2: { value: new THREE.Vector2(0, 0) } };
+        uDoorC2: { value: new THREE.Vector4(0, 0, -1, 0) }, uDoorU2: { value: new THREE.Vector2(1, 0) }, uDoorY2: { value: new THREE.Vector2(0, 0) },
+        uDark: { value: new THREE.Vector4(0, 0, 0, 0) } };      // a power cut (powerCuts.js): x, z, how far, how dark
     const off = () => ({ ...shared, uCutS: { value: new THREE.Vector4(0, -1, 0, -1) } });
     return { shared, roof: off(), trim: off(), wall: off() };
 })();
-function cutAway(mat, uniforms) {
+function cutAway(mat, uniforms, snow = false) {
     mat.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, uniforms);
+        // snow lying on it (snowCover.js)
+        if (snow) {
+            s.uniforms.uSnow = WET.uSnow;
+            s.fragmentShader = 'uniform float uSnow;\n' + s.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.95), smoothstep(0.25, 0.7, (vec4(normal, 0.0) * viewMatrix).y) * smoothstep(0.08, 0.6, uSnow));');
+        }
         s.vertexShader = s.vertexShader.replace('#include <common>', 'varying vec3 vCutP;\n#include <common>')
             .replace('#include <project_vertex>', '#include <project_vertex>\n    vCutP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', 'varying vec3 vCutP;\nuniform vec2 uCutO, uCutU, uCutV, uDoorU, uDoorY, uDoorU2, uDoorY2;\nuniform vec4 uCutS, uDoorC, uDoorC2;\n#include <common>')
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', 'varying vec3 vCutP;\nuniform vec2 uCutO, uCutU, uCutV, uDoorU, uDoorY, uDoorU2, uDoorY2;\nuniform vec4 uCutS, uDoorC, uDoorC2, uDark;\n#include <common>')
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n    if (uDark.w > 0.0 && distance(vCutP.xz, uDark.xy) < uDark.z) totalEmissiveRadiance *= 1.0 - 0.97 * uDark.w;')
             .replace('void main() {', 'void main() {\n    vec2 cutD = vCutP.xz - uCutO;\n    float cutA = dot(cutD, uCutU), cutB = dot(cutD, uCutV);\n    if (cutA > uCutS.x && cutA < uCutS.y && cutB > uCutS.z && cutB < uCutS.w) discard;\n    vec2 doorD = vCutP.xz - uDoorC.xy;\n    if (abs(dot(doorD, uDoorU)) < uDoorC.z && abs(dot(doorD, vec2(-uDoorU.y, uDoorU.x))) < uDoorC.w && vCutP.y > uDoorY.x && vCutP.y < uDoorY.y) discard;\n    vec2 door2D = vCutP.xz - uDoorC2.xy;\n    if (abs(dot(door2D, uDoorU2)) < uDoorC2.z && abs(dot(door2D, vec2(-uDoorU2.y, uDoorU2.x))) < uDoorC2.w && vCutP.y > uDoorY2.x && vCutP.y < uDoorY2.y) discard;');
     };
-    mat.customProgramCacheKey = () => 'shellcut2';
+    mat.customProgramCacheKey = () => (snow ? 'shellcut3snow' : 'shellcut3');
     return mat;
 }
+/** No light in the windows round (x, z): `k` 0..1 how dark. */
+export function setDarkened(x, z, r, k) { SHELL_CUT.shared.uDark.value.set(x, z, r, k); }
 /** Which box of the shell to leave out: a local frame { ox, oz, ux, uz, vx, vz } and its extents (roof), or nothing. */
 export function setShellCut(f, u0, u1, v0, v1) {
     const S = SHELL_CUT;
@@ -1526,7 +1536,7 @@ function makeMaterials() {
         lights.push(m);
     }
     // (a little self-light so the undersides of roofs and awnings seen from the street aren't black)
-    mats.roof = cutAway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x2a2a2a }), SHELL_CUT.roof);
+    mats.roof = cutAway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x2a2a2a }), SHELL_CUT.roof, true);
     mats.trim = cutAway(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1a1a1a }), SHELL_CUT.trim);
     mats.awning = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x2a2a2a });
     // shop and window glass: dark by day, warm at night

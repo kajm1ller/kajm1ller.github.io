@@ -306,7 +306,7 @@ class WeatherAudio {
     update(dt, c, inside, tornadoNear, siren = 0) {
         const t = this.ctx.currentTime;
         this.t += dt;
-        const muffle = inside ? 0.3 : 1;
+        const muffle = inside ? 0.3 + 0.6 * (this.open || 0) : 1;      // (open: the car's windows down)
         if (siren > 0 || this.sir) {
             const S = this._sirenNodes();
             S.t += dt;
@@ -408,7 +408,9 @@ export class WeatherSystem {
                 // (blowing snow is thickest near the ground: up in the air it thins out, else from a plane there's
                 // nothing within the fog and the whole screen is white)
                 const up = w.white > 0 && c.altitude > 0 ? w.white * Math.min(1, Math.max(0, (c.altitude - 15) / 185)) : 0;
-                const k = w.fog + (Math.max(w.fog, 0.85) - w.fog) * up;
+                // (mist at dawn, c.mist: snowCover.js; it lies low)
+                const mist = (c.mist || 0) * Math.max(0, 1 - Math.max(0, c.altitude || 0) / 90);
+                const k = (w.fog + (Math.max(w.fog, 0.85) - w.fog) * up) * (1 - 0.86 * mist);
                 fog.far = Math.max(25, Math.round((c.fogBase.far * k) / 10) * 10);
                 fog.near = c.fogBase.near * k;
             }
@@ -509,6 +511,7 @@ export class WeatherSystem {
         }
 
         if (c.audioCtx && !this.audio) this.audio = new WeatherAudio(c.audioCtx);
+        if (this.audio) this.audio.open = c.inCar ? c.openWindow || 0 : 0;
         if (this.audio && this.audio.ctx.state === 'running') this.audio.update(dt, w, !!c.inside || !!c.inCar, near, this.siren);
     }
 

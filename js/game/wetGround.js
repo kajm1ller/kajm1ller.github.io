@@ -4,7 +4,7 @@
  * Rain on the ground: how wet it is (Wetness), and what that looks like on the map's roads and pavements (wetMaterial
  * patches their materials): darker and shinier all over, and puddles that fill in the low spots, mirror the sky and are
  * ringed by the drops falling in them. The low spots are a tiling noise read the same way by the shader and by puddleAt()
- * (so tyres and feet splash in the puddles you see). Asphalt and its paint are worn as well, wet or dry (roadWear.js), and
+ * (so tyres and feet splash in the puddles you see). Lying snow and black ice too (snowCover.js). Asphalt and its paint are worn as well, wet or dry (roadWear.js), and
  * cars' lamps (headlights.js fills the uBeam uniforms) run down the wet road in streaks and stand in the puddles.
  *
  *   wetMaterial(material, { puddles: true, worn: 'road' })      once, when the material's made
@@ -54,6 +54,7 @@ const vec4s = () => Array.from({ length: BEAMS }, () => new THREE.Vector4());
 export const WET = {
     uWet: { value: 0 }, uPuddle: { value: 0 }, uWetRain: { value: 0 }, uWetTime: { value: 0 }, uWetNoise: { value: noiseTexture },
     uRoadWear: { value: null },
+    uSnow: { value: 0 }, uIce: { value: 0 },      // lying snow and black ice (snowCover.js)
     uBeams: { value: 0 },
     uBeamAt: { value: vec4s() },       // between a car's headlamps, and how bright they are (0..1)
     uBeamWay: { value: vec4s() },      // the way it's facing (x, z), how far behind its tail lamps are, and how bright (0..1)
@@ -99,7 +100,8 @@ const VERT = `
 const FRAG_HEAD = `
 varying vec3 vWetAt;
 varying vec3 vWetEye;
-uniform float uWet, uPuddle, uWetRain, uWetTime;
+uniform float uWet, uPuddle, uWetRain, uWetTime, uSnow, uIce;
+float snowK = 0.0;
 uniform sampler2D uWetNoise;
 uniform vec3 uWetZenith, uWetHorizon;
 uniform int uBeams;
@@ -138,21 +140,33 @@ const FRAG_WORN = {
     diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.9 + worn.z * 0.5 ), vec3( 0.035, 0.035, 0.038 ), rubbed );
 `
 };
+const SNOW_ON_ROAD = '0.9';
 const FRAG_COLOR = (puddles, worn) => `
     float wetUp = smoothstep( 0.8, 0.95, vWetAt.z );
     ${worn ? FRAG_WORN[worn] : ''}
     ${puddles ? `if ( uPuddle > 0.02 ) wetPool = smoothstep( 1.0 - ${PUDDLE.SHARE.toFixed(3)} * uPuddle, 1.0 - ${PUDDLE.SHARE.toFixed(3)} * uPuddle + ${PUDDLE.EDGE.toFixed(3)},
         texture2D( uWetNoise, vWetAt.xy / ${PUDDLE.PERIOD.toFixed(1)} ).r ) * smoothstep( 0.985, 0.997, vWetAt.z );` : ''}
+    ${puddles ? `// black ice: where the puddles were
+    if ( uIce > 0.02 ) wetPool = max( wetPool, uIce * 0.8 * smoothstep( 1.0 - ${PUDDLE.SHARE.toFixed(3)} * 0.6, 1.0 - ${PUDDLE.SHARE.toFixed(3)} * 0.6 + ${PUDDLE.EDGE.toFixed(3)},
+        texture2D( uWetNoise, vWetAt.xy / ${PUDDLE.PERIOD.toFixed(1)} ).r ) * smoothstep( 0.985, 0.997, vWetAt.z ) );` : ''}
     diffuseColor.rgb *= 1.0 - uWet * wetUp * ${puddles ? '0.42' : '0.2'};
     diffuseColor.rgb *= 1.0 - wetPool * 0.45;
+    if ( uSnow > 0.005 ) {
+        // it lies in drifts at first, then everywhere; on a road it's thinner, and churned to slush
+        float drift = texture2D( uWetNoise, vWetAt.xy / 64.0 + 0.31 ).r * 0.5 + texture2D( uWetNoise, vWetAt.yx / 16.0 ).r * 0.3 + texture2D( uWetNoise, vWetAt.xy / 4.0 ).r * 0.2;
+        snowK = smoothstep( -0.16, 0.16, uSnow * ${worn ? SNOW_ON_ROAD : '1.25'} - drift ) * wetUp;
+        diffuseColor.rgb = mix( diffuseColor.rgb, ${worn ? 'mix( vec3( 0.5, 0.52, 0.55 ), vec3( 0.84, 0.88, 0.93 ), smoothstep( 0.35, 0.7, drift ) )' : 'vec3( 0.86, 0.9, 0.96 )'} * ( 0.9 + 0.14 * drift ), snowK * ${worn ? '0.88' : '0.97'} );
+        wetPool *= 1.0 - snowK;
+    }
 `;
 const FRAG_ROUGH = `
     roughnessFactor = mix( roughnessFactor, 0.5, worn.w * 0.8 );
     roughnessFactor = mix( roughnessFactor, min( roughnessFactor, 0.42 ), uWet * wetUp * 0.8 );
     roughnessFactor = mix( roughnessFactor, 0.06, wetPool );
+    roughnessFactor = mix( roughnessFactor, 0.92, snowK );
 `;
 const FRAG_END = `
-    if ( uWet > 0.01 ) {
+    if ( uWet > 0.01 || uIce > 0.02 ) {
         vec3 wetDir = normalize( vWetEye );
         float wetGlance = pow( 1.0 - clamp( -wetDir.y, 0.0, 1.0 ), 3.5 );
         float wetWave = 0.0;
@@ -228,7 +242,7 @@ export function wetMaterial(material, { puddles = true, worn = null } = {}) {
         }
         shader.fragmentShader = f;
     };
-    const key = `kaj_wet_2_${puddles ? 'p' : 'g'}_${worn || ''}`;
+    const key = `kaj_wet_3_${puddles ? 'p' : 'g'}_${worn || ''}`;
     material.customProgramCacheKey = () => key;
     return material;
 }

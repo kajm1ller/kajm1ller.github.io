@@ -409,8 +409,9 @@ class Cluster {
         return c;
     }
 
-    draw(gear, beltLamp = false, broken = false) {
-        const key = broken ? 'broken' : gear + (beltLamp ? '+belt' : '');
+    /** `trip`: { left, right, high, cruise (mph or 0), odo (miles), temp (deg F), abs } */
+    draw(gear, beltLamp = false, broken = false, trip = null) {
+        const key = broken ? 'broken' : gear + (beltLamp ? '+belt' : '') + (trip ? `${+trip.left}${+trip.right}${+trip.high}${+trip.abs}|${trip.cruise}|${trip.odo.toFixed(1)}|${trip.temp}` : '');
         if (key === this.lastKey) return;
         this.lastKey = key;
         const g = this.ctx;
@@ -435,6 +436,29 @@ class Cluster {
             g.moveTo(248, 84); g.lineTo(246, 110); g.lineTo(268, 112); g.lineTo(270, 128);
             g.moveTo(240, 86); g.lineTo(262, 108);
             g.stroke();
+        }
+        if (trip) {
+            // turn signals, high beams, what it's holding, the miles on it and the cold outside (between the dials, where the
+            // rim doesn't hide them; the belt lamp takes the middle while it's on)
+            const arrow = (x, d) => { const P = [[11, 0], [-1, -9], [-1, -3.5], [-10, -3.5], [-10, 3.5], [-1, 3.5], [-1, 9]]; g.beginPath(); for (const [u, w] of P) g.lineTo(x + d * u, 78 + w); g.closePath(); g.fill(); };
+            g.fillStyle = '#35e06a';
+            if (trip.left) arrow(231, -1);
+            if (trip.right) arrow(281, 1);
+            if (trip.high) {
+                g.fillStyle = g.strokeStyle = '#4d96ff';
+                g.lineWidth = 2;
+                g.beginPath(); g.arc(282, 101, 7, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill();
+                for (const y of [95, 99, 103, 107]) { g.beginPath(); g.moveTo(270, y); g.lineTo(279, y); g.stroke(); }
+            }
+            g.textAlign = 'center'; g.textBaseline = 'middle';
+            if (trip.abs) { g.fillStyle = '#ffb02e'; g.font = 'bold 11px Arial'; g.fillText('ABS', 232, 101); }
+            if (!beltLamp) {
+                g.fillStyle = this.style.label;
+                g.font = 'bold 13px Arial';
+                g.fillText(`${trip.temp}\u00B0`, 257, 80);
+                if (trip.cruise) { g.fillStyle = '#35e06a'; g.fillText('SET ' + trip.cruise, 256, 121); }
+                else { g.fillStyle = '#d9dde0'; g.font = '12px monospace'; g.fillText(trip.odo.toFixed(1), 256, 121); }
+            }
         }
         g.fillStyle = '#000000';
         g.fillRect(232, 150, 48, 30);
@@ -1312,7 +1336,7 @@ export class CarInterior {
         if (!running) rpm = 0;
         this._rpm = this._rpm === undefined ? rpm : this._rpm + (rpm - this._rpm) * Math.min(1, dt * 12);
         this.tachNeedle.rotation.z = -Math.PI * 1.25 - (clusterDead ? 0 : Math.max(selfTest, Math.min(1.02, this._rpm / this.clusterTex.maxRpm))) * sweep;
-        this.clusterTex.draw(v.gearLabel || (running ? 'D' : 'P'), running && !!v.beltWarning, !!(dash && dash.cluster));
+        this.clusterTex.draw(v.gearLabel || (running ? 'D' : 'P'), running && !!v.beltWarning, !!(dash && dash.cluster), running ? v.trip || null : null);
         if (this.taxiMeter && running) this.taxiMeter.add(Math.abs(v.speed || 0) * dt);
 
         // Screen (redraws only when something on it changes)

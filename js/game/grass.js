@@ -36,6 +36,7 @@
  * gives each its height, density, blade width, rows and colours.
  */
 import * as THREE from 'three';
+import { WET } from './wetGround.js';
 import { WIND, WIND_GLSL } from './vegetationWind.js';
 import { plantAtlas, PLANTS, PLANT_ID, PLANT_GRID } from './vegetationArt.js';
 
@@ -418,7 +419,7 @@ vec3 grassWorld = vec3(grassBase.x, grassY, grassBase.y) + grassP;
     vec3 grassFl = grassFlower(grassCls, grassKind);
     if (color.b > 0.5) grassCol = grassFl * (0.85 + gr1 * 0.3);
     else if (uLevel > 1.5 && grassT > 0.9 && grassBloom > 0.5) grassCol = mix(grassCol, grassFl, 0.75);
-    vColor.rgb = grassCol;
+    vColor.rgb = mix(grassCol, vec3(0.82, 0.87, 0.94), uSnow * (0.5 + 0.45 * clamp(position.y, 0.0, 1.0)));
 #endif
 
 // Mostly upward normal so the field is lit evenly instead of flickering blade by blade (each blade tips it its own way a little)
@@ -487,6 +488,7 @@ vec3 grassWorld = vec3(plantBase.x, plantY, plantBase.y) + plantP;
     // darker at the foot, each plant its own shade, strawier in the dry patches
     float plantDry = smoothstep(0.42, 0.85, windNoise(plantBase * 0.028 + 71.3) * 0.7 + windNoise(plantBase * 0.21 + 31.7) * 0.3) * uClsLook[plantCls].z;
     vColor.rgb = mix(vec3(1.0), vec3(1.22, 1.08, 0.7), plantDry * 0.5) * (0.8 + ph1 * 0.34) * mix(0.62, 1.0, smoothstep(0.0, 0.5, position.y));
+    vColor.rgb = mix(vColor.rgb, vec3(1.5, 1.6, 1.75), uSnow * 0.5 * clamp(position.y, 0.0, 1.0));
     vec3 plantV = normalize(uCamPos - vec3(plantBase.x, plantY + plantSize.x * 0.5, plantBase.y));
     vColor.rgb *= 1.0 + pow(max(dot(-plantV, uSunDir), 0.0), 3.0) * uSunUp * 0.55 * position.y;
 #endif
@@ -507,12 +509,13 @@ function createGrassMaterial(uniforms) {
     material.name = 'GrassMaterial';
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
-        shader.vertexShader = 'attribute vec2 aOff;\nattribute vec3 aHead;\n' + FIELD_HEADER + shader.vertexShader
+        shader.uniforms.uSnow = WET.uSnow;
+        shader.vertexShader = 'uniform float uSnow;\nattribute vec2 aOff;\nattribute vec3 aHead;\n' + FIELD_HEADER + shader.vertexShader
             .replace('#include <beginnormal_vertex>', grassVertexBody())
             .replace('#include <begin_vertex>', 'vec3 transformed = grassWorld;');
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', UP_NORMAL_FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'kaj-grass-v9';
+    material.customProgramCacheKey = () => 'kaj-grass-v10';
     return material;
 }
 
@@ -526,12 +529,13 @@ function createPlantMaterial(uniforms, map) {
     material.name = 'WildPlantMaterial';
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
-        shader.vertexShader = FIELD_HEADER + shader.vertexShader
+        shader.uniforms.uSnow = WET.uSnow;
+        shader.vertexShader = 'uniform float uSnow;\n' + FIELD_HEADER + shader.vertexShader
             .replace('#include <beginnormal_vertex>', plantVertexBody())
             .replace('#include <begin_vertex>', 'vec3 transformed = grassWorld;');
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', UP_NORMAL_FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'kaj-wildplants-v2';
+    material.customProgramCacheKey = () => 'kaj-wildplants-v3';
     return material;
 }
 

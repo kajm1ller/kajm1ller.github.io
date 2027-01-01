@@ -401,7 +401,8 @@ export class StreetLamps {
     _isOn(i, dark) {
         if (this.knock.state[i] !== 0) return 0;    // knocked over
         const t = (dark - this.threshold[i]) / 0.06;
-        return t <= 0 ? 0 : t >= 1 ? 1 : t;
+        // (a power cut: powerCuts.js)
+        return t <= 0 ? 0 : (t >= 1 ? 1 : t) * (this.power ? this.power(this.headX[i], this.headZ[i]) : 1);
     }
 
     /**
