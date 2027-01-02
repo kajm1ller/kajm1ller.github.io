@@ -172,7 +172,7 @@ export class SkyShow {
         this._jets(dt, o, this._due(dt, 'jet', P.jets, [45, 130]), E);
         this.far.end();
         // ---- rings ----
-        for (const [m, dir, k] of [[this.sunRing, o.sun, P.halo * o.daylight * clamp(o.sun.y * 8 + 0.3)], [this.moonRing, o.moon, P.moonRing * 0.5 * clamp(o.moon.y * 6)]]) {
+        for (const [m, dir, k] of [[this.sunRing, o.sun, P.halo * o.daylight * clamp(o.sun.y * 8 + 0.3)], [this.moonRing, o.moon, P.moonRing * 0.5 * (o.moonLit ?? 1) * clamp(o.moon.y * 6)]]) {
             m.visible = k > 0.02;
             if (!m.visible) continue;
             m.material.uniforms.uK.value = k;

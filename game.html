@@ -695,6 +695,14 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         import { RoadHoles } from './js/game/roadHoles.js';
         import { TownLife } from './js/game/townLife.js';
         import { Eyes } from './js/game/glareEyes.js';
+        import { Fauna, wildness } from './js/game/fauna.js';
+        import { LIGHT } from './js/game/trafficNet.js';
+        import { Yards } from './js/game/yards.js';
+        import { CarThings } from './js/game/carThings.js';
+        import { Country, amishAt, grazed } from './js/game/country.js';
+        import { Outdoors } from './js/game/outdoors.js';
+        import { StreetBits } from './js/game/streetBits.js';
+        import { NightSky, CITIES, moonLit } from './js/game/nightSky.js';
         import { setTreeSeason } from './js/game/treeSeasons.js';
         import { CrossingGates } from './js/game/crossingGates.js';
         import { echoes, ECHO } from './js/game/echoes.js';
@@ -1528,7 +1536,9 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         const wildlife = new Wildlife(scene, {
             ground: (x, z) => groundY(x, z),
             soft: softGroundAt,
-            field: (x, z) => districtAt(x, z).type === 'OUTSKIRTS' && softGroundAt(x, z) && !(waterSystem && waterSystem.surfaceAt(x, z) !== null) && emptyAt(x, z, 9),
+            // (open country, off the road: never in a town)
+            field: (x, z) => { if (TEST_MAP ? !softGroundAt(x, z) : districtAt(x, z).type !== 'OUTSKIRTS' || !terrain.groundReadyAt(x, z)) return false; if (overWater(x, z) || !emptyAt(x, z, 9)) return false; const q = laneNear(x, z); return !q || Math.hypot(q.x - x, q.z - z) > 6; },
+            lane: (x, z, yaw) => laneNear(x, z, yaw),
             open: (x, z) => !(waterSystem && waterSystem.surfaceAt(x, z) !== null) && emptyAt(x, z, 2.2) && groundY(x, z) > camera.position.y - 14
         });
         wildlife.onHit = (v, deer, speed) => {
@@ -1634,7 +1644,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                 const me = v || { position: myPosition, speed: footMotion.speed || 0 };
                 _movers.push({ x: me.position.x, z: me.position.z, speed: Math.abs(me.speed || 0) });
                 for (const t of _wxCars) if (t !== v && Math.abs(t.speed || 0) > 1) _movers.push({ x: t.position.x, z: t.position.z, speed: Math.abs(t.speed) });
-                wildlife.update(dt, { you: { x: me.position.x, z: me.position.z, speed: Math.abs(me.speed || 0), yaw: v ? v.yaw : fpCameraYaw, car: !!v }, eye: camera.position, hour: dayNight.getTime(),
+                wildlife.update(dt, { you: { x: me.position.x, z: me.position.z, speed: Math.abs(me.speed || 0), yaw: v ? v.yaw : fpCameraYaw, car: !!v }, eye: camera.position, hour: dayNight.getTime(), month: _seasonMonth, darkness: dayNight.darkness,
                     rain: w.rain, snow: snowCover.cover, movers: _movers, hits: _wxCars, ctx: _carAudioCtx });
             }
             rainbow.update(dt, { sun: sunDirection, daylight: dayNight.daylight, rain: w.rain, overcast: w.overcast, inside });
@@ -1787,6 +1797,60 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         streetLamps.onBuzz = (x, z) => sounds.play('lampBuzz', [['sawtooth', 0, 120, 120, 0.12, 0.05], ['n', 0, 5200, 4200, 0.05, 0.12, 3]], { x, z, range: 22, level: 0.6 });
         window.__MORE__ = { sounds, sky: skyShow, eyes, homes, wind: windBlown, tracks, critters, marks: landmarks, town: townLife, holes: roadHoles, treesNear, laneNear, laneSpots, get month() { return _seasonMonth; }, get date() { return _seasonDate; } };
 
+        // ---- a hundred more (docs/FEATURES.md "A hundred more"): yards, what cars carry, farm country, the water, the street, the night sky ----
+        const townAt = (x, z) => !TEST_MAP && districtAt(x, z).type !== 'OUTSKIRTS';
+        const fieldAt = (x, z, r) => { if (TEST_MAP || townAt(x, z) || overWater(x, z) || !emptyAt(x, z, r)) return false; const q = laneNear(x, z); return !q || Math.hypot(q.x - x, q.z - z) > r + 3; };
+        const yards = new Yards(scene, sounds, {
+            homes: () => homes.list, ground: groundHere, soft: softGroundAt, clear: emptyAt, lane: laneNear, town: (x, z) => townAt(x, z) && Math.hypot(x, z) < 7000, trees: treesNear, power: (x, z) => powerCuts.at(x, z), lamps: lampField,
+            solid: (id, x, z, r, h) => landmarks.env.solid(id, x, z, r, h)
+        });
+        const carThings = new CarThings(scene, sounds, {
+            ground: (x, z, y) => groundY(x, z, y), soft: softGroundAt, trees: treesNear, wires: (x, z) => powerLines.poles.near(x, z, 16, []).length + ohioPower.poles.near(x, z, 16, []).length > 0,
+            warmth: (v) => warmth(v, performance.now() / 1000), bump: (k) => { crashShake = Math.max(crashShake, k); }, toast: (t) => showToast(t, 2200)
+        });
+        /** What grows at (x, z) (vegetation.js GROUND), -1 if that isn't known. */
+        const coverClass = (x, z) => { const cv = grassSystem && grassSystem.cover; if (cv) { const i = Math.floor((x - cv.x0) / cv.cell), j = Math.floor((z - cv.z0) / cv.cell); if (i >= 0 && j >= 0 && i < cv.w && j < cv.h) return cv.data[j * cv.w + i] & 15; } const c = ohioNature ? ohioNature.coverAt(x, z) : -1; return c < 0 ? -1 : c & 15; };
+        const country = new Country(scene, sounds, { ground: (x, z) => groundHere(x, z), ready: (x, z) => terrain.groundReadyAt(x, z), field: fieldAt, lane: laneNear, net: () => highwayTraffic.net, poles: [powerLines, ohioPower], amish: amishAt, cover: coverClass });
+        const outdoors = new Outdoors(scene, sounds, { ground: (x, z) => groundHere(x, z), soft: softGroundAt, water: (x, z) => { const y = waterSystem ? waterSystem.surfaceAt(x, z) : null; return y !== null && y > groundY(x, z) - 0.14 ? y : null; }, shore: (x, z) => waterSystem.shoreAt(x, z), trees: treesNear });
+        let _publics = null, _kitchens = [];
+        const streetBits = new StreetBits(scene, sounds, {
+            ground: (x, z) => groundHere(x, z), lanes: laneSpots, lane: laneNear, town: townAt, downtown: (x, z) => /DOWNTOWN|BARS/.test(districtAt(x, z).type), trees: treesNear, homes: () => homes.list, lines: [powerLines, ohioPower], posts: [streetLamps, ohioLamps], soft: softGroundAt, clear: emptyAt,
+            signals: () => trafficManager.net.signals.map((c) => { const s = trafficManager.net.lightState(c, 0); return { x: c.x, z: c.z, green: s === LIGHT.GREEN || s === LIGHT.YELLOW ? true : s === LIGHT.RED ? false : null }; }),
+            publics: () => _publics || (!realBuildings._built ? [] : (_publics = realBuildings.buildings.filter((b) => b.door && (/^(school|public|government)$/.test(b.a.bt || '') || /townhall|post_office|school|library/.test(b.a.amenity || ''))).map((b) => ({ x: b.door.x, z: b.door.z, nx: b.door.nx, nz: b.door.nz, school: /school/.test((b.a.bt || '') + (b.a.amenity || '')) })))),
+            kitchens: (x, z, r) => { _kitchens = []; buildingsNear(x, z, r, (b) => { if (/restaurant|fast_food|pub|cafe/.test(b.a.amenity || '') && _kitchens.length < 14) { const y = (b.groundY !== undefined ? b.groundY : groundHere(b.cx, b.cz)) + (b.topH || b.wallTop || 5); if (Number.isFinite(y)) _kitchens.push({ x: b.cx, y, z: b.cz }); } }); return _kitchens; },
+            skyEvent: () => (skyShow.shells.length ? 'firework' : country.fly ? 'plane' : skyShow.balloons.some((b) => b.on) ? 'balloons' : null),
+            stink: () => fauna.stink, say: townLife.env.say, emote: townLife.env.emote
+        });
+        const wildAt = (x, z) => (TEST_MAP ? 0 : wildness(districtAt(x, z).type));
+        critters.env.wild = (x, z) => (TEST_MAP ? 1 : /^(UNIVERSITY|STUDENT)$/.test(districtAt(x, z).type) ? 1 : wildAt(x, z));
+        const fauna = new Fauna(scene, sounds, { ground: (x, z) => groundHere(x, z), wild: wildAt, clear: emptyAt, lane: laneNear, water: overWater, cover: coverClass });
+        fauna.onHit = (v, b, speed) => {
+            const s = Math.min(1, speed / 26), big = b.kind === 'bear';
+            if (big) { wildlife.onHit(v, b, speed * 1.2); return; }
+            if (drivingThis(v)) { crashShake = Math.max(crashShake, 0.012 + 0.02 * s); v.bump(-0.35, true); }
+            if (!drivingThis(v) || !cameraController.isCockpitView()) impacts.bleed(new THREE.Vector3(b.x, b.y + 0.15, b.z), new THREE.Vector3(-Math.sin(v.yaw), 0.2, -Math.cos(v.yaw)), { amount: 0.3 });
+        };
+        fauna.onSprayed = () => { showToast('Skunked! That is going to linger.', 3200); footMotion.flinch(0.4); };
+        /** Your horn clears them off the road. */
+        function animalsHear(x, z, far) { wildlife.honk(x, z, far); fauna.scare(x, z, far * 0.8); }
+        carThings.onBang = (v) => streetBits.bang(v.position.x, v.position.z, pedestrians);
+        const nightSky = new NightSky(scene, { uniforms: skyDomeMat.uniforms, clouds: skyClouds ? skyClouds.uniforms : null, lamps: [streetLamps, ohioLamps], cities: CITIES });
+        Object.assign(window.__MORE__, { yards, things: carThings, country, outdoors, street: streetBits, night: nightSky, fauna });
+        const _hundred = { eye: camera.position, wind: _windNow };
+        /** Each frame, from updateMoreThings. */
+        function updateHundred(dt, v, you, inside, open, day, clear, light) {
+            const w = weather.cur, o = _hundred, stormy = weather.kind === 'thunderstorm' || weather.kind === 'tornado';
+            o.you = you; o.hour = dayNight.getTime(); o.day = day; o.month = _seasonMonth; o.date = _seasonDate; o.temp = outsideF; o.darkness = dayNight.darkness; o.light = light; o.rain = w.rain; o.snow = snowCover.cover; o.snowing = w.snow; o.wet = weather.wetness.wet;
+            o.windK = w.wind; o.cars = _moreCars; o.mine = v; o.own = ownCar; o.inside = inside; o.fog = scene.fog; o.people = pedestrians; o.sirens = _sirens; o.open = open; o.clear = clear; o.seat = !!v && cameraController.isCockpitView(); o.lamps = !!v && headlights._on; o.lampsLeft = !v && ownCar && isOldCar(ownCar.modelId);
+            o.storm = stormy ? w.rain : 0; o.warned = weather.siren > 0; o.ms = serverNow(); o.sun = sunDirection;
+            yards.update(dt, o); carThings.update(dt, o);
+            if (!TEST_MAP) { country.update(dt, o); streetBits.update(dt, o); }
+            outdoors.update(dt, o); fauna.update(dt, o);
+            o.storm = weather.kind === 'tornado' ? 1 : weather.siren > 0 ? 0.8 : 0; o.wind = w.wind;
+            nightSky.update(dt, o);
+            o.wind = _windNow;
+        }
+
         // ---- the time of year: the real one, or the one picked in Settings ----
         let _seasonMonth = new Date().getMonth(), _seasonDate = new Date().getDate();
         function applySeason() {
@@ -1846,7 +1910,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             for (const t of trafficVehicles) if (Math.abs(t.position.x - E.x) < 90 && Math.abs(t.position.z - E.z) < 90 && !_moreCars.includes(t)) _moreCars.push(t);
             const you = { x: me.position.x, y: 0, z: me.position.z, yaw: me.yaw, speed: Math.abs(me.speed || 0), car: !!v, foot };
             you.y = groundY(you.x, you.z, (me.position.y || 0) + 0.5) || 0;
-            skyShow.update(dt, { eye: E, hour, day, month: _seasonMonth, date: _seasonDate, daylight: dayNight.daylight, darkness: dayNight.darkness, clear: inside ? 0 : clear, sun: sunDirection, moon: dayNight.moonDirection, temp: outsideF, wind: w.wind, windAt: _windNow,
+            skyShow.update(dt, { eye: E, hour, day, month: _seasonMonth, date: _seasonDate, daylight: dayNight.daylight, darkness: dayNight.darkness, clear: inside ? 0 : clear, sun: sunDirection, moon: dayNight.moonDirection, moonLit: moonLit(nightSky.phase), temp: outsideF, wind: w.wind, windAt: _windNow,
                 rain: w.rain, fog: scene.fog, open, town: { x: stadium.x, y: 0, z: stadium.z } });
             const S = ambulances && _sirens.length ? _sirens[0] : null;
             homes.update(dt, { eye: E, you, hour, month: _seasonMonth, date: _seasonDate, temp: outsideF, darkness: dayNight.darkness, light, rain: w.rain, snow, wind: _windNow, siren: S && Math.hypot(S.x - E.x, S.z - E.z) < 260 ? S : null, cars: _moreCars, inside });
@@ -1859,7 +1923,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             if (!inside) for (const p of pedestrians) { const m = p.mesh && !p.isDead ? p.mesh.position : null; if (m && Math.abs(m.x - E.x) < TRACKS.FEET_RANGE && Math.abs(m.z - E.z) < TRACKS.FEET_RANGE && p.state !== 'downed' && p.state !== 'ragdoll') _moreFeet.push({ key: p, x: m.x, y: m.y, z: m.z, speed: 1.4 }); }
             tracks.update(dt, { eye: E, cars: inside ? [] : _moreCars, feet: _moreFeet, snow, snowing: w.snow, wet, melt: outsideF > 34 ? (outsideF - 34) / 12 : 0, drift: windBlown.drift || 0, fogFar: scene.fog ? scene.fog.far : 260 });
             roadHoles.update(dt, { eye: E, month: _seasonMonth, wet, light, snow, sky: skyDomeMat.uniforms.uHorizonColor.value });
-            critters.update(dt, { eye: E, you, hour, month: _seasonMonth, temp: outsideF, darkness: dayNight.darkness, light, rain: w.rain, snow, wind: w.wind, town: !open, fog: scene.fog, deer: wildlife.deer, cars: _moreCars, inside, beams: !!v && headlights._on });
+            critters.update(dt, { eye: E, you, hour, month: _seasonMonth, temp: outsideF, darkness: dayNight.darkness, light, rain: w.rain, snow, wind: w.wind, town: !open, fog: scene.fog, deer: wildlife.deer, eyes: fauna.eyes(), cars: _moreCars, inside, beams: !!v && headlights._on });
             const C = dayNight.getClock();
             landmarks.update(dt, { eye: E, hour, day, month: _seasonMonth, darkness: dayNight.darkness, light, temp: outsideF, wind: w.wind, windAt: _windNow, cars: _moreCars, mine: v, clock: C.text, inside });
             // ---- a snowball in the hand ----
@@ -1884,12 +1948,14 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             { const D = v && !inside ? terrain.deckAt(v.position.x, v.position.z) : null, under = D && !D.ext && D.y > (v.position.y || 0) + 2.5 ? 1 : 0; _tunnel += (under - _tunnel) * Math.min(1, dt * (under ? 9 : 4)); }
             eyes.update(dt, { camera, sun: sunDirection, daylight: dayNight.daylight, clear, seat: !!v && cameraController.isCockpitView(), grime: v && v._glass ? v._glass.grime || 0 : 0, inside,
                 blocked: () => { _sunEye.copy(E).addScaledVector(sunDirection, 1.2); const a = realBuildings.raycast(_sunEye, sunDirection, 320), b = interiors && interiors.more ? interiors.more.raycast(_sunEye, sunDirection, 320) : null; return !!(a || b); } });
+            updateHundred(dt, v, you, inside, open, day, inside ? 0 : clear, light);
             WET.uHeat.value = Math.max(0, Math.min(1, (outsideF - 72) / 14)) * clear * Math.max(0, Math.min(1, (dayNight.daylight - 0.6) / 0.3)) * (1 - Math.min(1, wet * 4));
         }
         /** Thunder close by: windows rattle, and a car or two goes off. */
         function thunderNear(d) {
             if (d > 900) return;
             setTimeout(() => {
+                streetBits.thunder(d, camera.position, pedestrians);
                 if (inCarNowNotPlane() || (interiors && interiors.inside) || (kajHouse && kajHouse.inside)) cabin.play('rattle', 0.9 * (1 - d / 900));
                 let n = 0;
                 if (d < 420) for (const v of trafficVehicles) if (v.isParked && n < 2 && Math.hypot(v.position.x - myPosition.x, v.position.z - myPosition.z) < 90 && Math.random() < 0.22) { carAlarms.set(v, 0.45); n++; }
@@ -3598,7 +3664,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             const ctx = ensureCarAudioEngine();
             if (!ctx || !_playerHorn) return;
             if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-            if (down) { _playerHorn.setKind(hornKind(v)); _playerHorn.press(); } else _playerHorn.release();
+            if (down) { _playerHorn.setKind(hornKind(v)); _playerHorn.press(); animalsHear(v.position.x, v.position.z, 75); } else _playerHorn.release();
         }
         trafficManager.onHonk = (v, pattern) => { if (_trafficAudio) _trafficAudio.honk(v, pattern); };
         function updateCarAudio(vehicle, isInVehicle) {
@@ -10684,7 +10750,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             const kind = mode === 'mount' ? 'ground' : mode === 'pin' ? 'wall' : 'held';
             fxExec(kind, head, dir, w);
             netFx({ fx: 'exec', k: kind, h: v3a(head), d: v3a(dir), w: w ? [w.x, w.z, w.nx, w.nz] : null });
-            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); critters.bang(myPosition.x, myPosition.z); }
+            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); critters.bang(myPosition.x, myPosition.z); fauna.scare(myPosition.x, myPosition.z, 110); }
             crashShake = Math.max(crashShake, 0.08);
             barSystem.trouble(head.x, head.z, myPosition.y, 'kill', ped);
         }
@@ -10709,7 +10775,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             const kind = mode === 'mount' ? 'ground' : mode === 'pin' ? 'wall' : 'held';
             fxExec(kind, head, dir, w);
             netFx({ fx: 'exec', k: kind, h: v3a(head), d: v3a(dir), w: w ? [w.x, w.z, w.nx, w.nz] : null });
-            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); critters.bang(myPosition.x, myPosition.z); }
+            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); critters.bang(myPosition.x, myPosition.z); fauna.scare(myPosition.x, myPosition.z, 110); }
             crashShake = Math.max(crashShake, 0.08);
         }
 
@@ -12934,7 +13000,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
             }
 
             const muzzleOrigin = camera.position.clone().addScaledVector(aimDir, 0.6);
-            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); critters.bang(myPosition.x, myPosition.z); }
+            if (!weapon.suppressed) { makeNearbyPedestriansFlee(myPosition); wildlife.bang(myPosition.x, myPosition.z); critters.bang(myPosition.x, myPosition.z); fauna.scare(myPosition.x, myPosition.z, 110); }
             if (policeSystem) policeSystem.playerFired(muzzleOrigin, aimDir);     // (rounds past officers pin them down)
                 shotHeard = true;
             mpSend({ type: 'fire', weapon: weapon.name, ox: muzzleOrigin.x, oy: muzzleOrigin.y, oz: muzzleOrigin.z, dx: aimDir.x, dy: aimDir.y, dz: aimDir.z });
@@ -13069,6 +13135,15 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                     deerHit.deer.hit(dir.x * 1.5, dir.z * 1.5, 1);
                     impacts.bleed(camera.position.clone().addScaledVector(dir, deerHit.dist), dir, { amount: 0.8 / Math.sqrt(pellets) });
                     pelletHitDist = deerHit.dist;
+                    hitCount++;
+                }
+
+                // or something smaller (fauna.js)
+                const beastHit = pedHit || deerHit ? null : fauna.shot(camera.position, dir, Math.min(blockDist, pelletHitDist, weapon.range));
+                if (beastHit) {
+                    fauna.hurt(beastHit.beast, dir.x * 2, dir.z * 2, 1);
+                    impacts.bleed(camera.position.clone().addScaledVector(dir, beastHit.dist), dir, { amount: 0.5 / Math.sqrt(pellets) });
+                    pelletHitDist = beastHit.dist;
                     hitCount++;
                 }
 
@@ -14740,7 +14815,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
         function explodeAt(x, y, z, proj) {
             if (vlogRecording() && vlogNear(x, z, 90)) vlogEvent('explosion');
             spawnExplosion(x, Math.max(0.4, y), z);     // (its sound too)
-            wildlife.bang(x, z, 260); critters.bang(x, z, 260);
+            wildlife.bang(x, z, 260); critters.bang(x, z, 260); fauna.scare(x, z, 260);
             for (const v of trafficVehicles) if (v.isParked && Math.hypot(v.position.x - x, v.position.z - z) < 65) carAlarms.set(v, 0.5);
             const R = proj.blastRadius || 5;
             // Soot on whatever it went off against, or on the ground under it
@@ -22095,7 +22170,7 @@ WASD, Space and Shift to move · arrows to look · Ctrl for speed · F12 to leav
                 buildingsPlaced = placeRealBuildings().catch((err) => console.error('[Buildings]', err));
                 // (everywhere: the streamed map's tiles come and go in anothermapoLoader.tiles; out in Ohio the kind of grass is
                 // its cover's, ohioNature.js)
-                grassSystem = new GrassSystem(anothermapoLoader.tiles, { lowSpec: lowSpecDevice, ground: groundY, cover: vegetation && vegetation.cover, coverAt: (x, z) => (ohioNature ? ohioNature.coverAt(x, z) : -1), groundReady: terrain && terrain.groundReadyAt ? (x, z) => terrain.groundReadyAt(x, z) : null, anisotropy: lowSpecDevice ? 2 : Math.min(8, maxAnisotropy) });
+                grassSystem = new GrassSystem(anothermapoLoader.tiles, { lowSpec: lowSpecDevice, ground: groundY, cover: vegetation && vegetation.cover, coverAt: (x, z) => { const c = ohioNature ? ohioNature.coverAt(x, z) : -1; return c > 1 && (c & 15) !== 10 && grazed(x, z) ? 12 : c; }, groundReady: terrain && terrain.groundReadyAt ? (x, z) => terrain.groundReadyAt(x, z) : null, anisotropy: lowSpecDevice ? 2 : Math.min(8, maxAnisotropy) });
                 for (const l of ohioLots) grassSystem.addBlocker(l[0], l[1], l[2], l[3]);   // (lots built before the grass)
                 window.__GRASS__ = grassSystem;   // debug: fields, maskData, classData, maskOrigin
                 for (const gs of gasStations.sites) grassSystem.addBlocker(gs.bounds.minX - 1, gs.bounds.minZ - 1, gs.bounds.maxX + 1, gs.bounds.maxZ + 1);

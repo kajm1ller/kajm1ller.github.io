@@ -600,7 +600,7 @@ export class TrafficAgent {
 
         // Free-road speed: street limit, then slow for bends coming up
         const base = this._baseLane();
-        let v0 = Math.min(this.desiredSpeed, base.lane.speedLimit || this.desiredSpeed) * (manager.care ?? 1);   // (slower in the wet, the snow and the mist)
+        let v0 = Math.min(this.desiredSpeed, base.lane.speedLimit || this.desiredSpeed) * (manager.care ?? 1) * (v.timid || 1);   // (slower in the wet, the snow and the mist; a learner: carThings.js)
         for (let d = 0; d <= 36; d += 6) {
             this._sampleRoute(d, route, _c1);
             const h1x = _c1.dx, h1z = _c1.dz;

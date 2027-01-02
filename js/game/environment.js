@@ -57,7 +57,11 @@ export function createSkyMaterial(sunDirection) {
             uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
             uTime: { value: 0 },
             // 0..1 how much the sun is setting / rising (dayNight.js): the warm band towards it, the pink belt opposite
-            uGolden: { value: 0 }
+            uGolden: { value: 0 },
+            // (nightSky.js) the moon's phase (0 new, 0.5 full) and an eclipse; the Milky Way; four towns' glow (way x, z, how
+            // bright) on the horizon; the green before a tornado
+            uPhase: { value: 0.5 }, uEclipse: { value: 0 }, uMilky: { value: 0 }, uTownK: { value: 0 }, uStorm: { value: 0 },
+            uTown: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) }
         },
         vertexShader: `
             varying vec3 vWorldDir;
@@ -82,12 +86,18 @@ export function createSkyMaterial(sunDirection) {
             uniform float uMoon;
             uniform vec3 uMoonDir;
             uniform float uTime;
-            uniform float uGolden;
+            uniform float uGolden, uPhase, uEclipse, uMilky, uTownK, uStorm;
+            uniform vec3 uTown[4];
             varying vec3 vWorldDir;
             float hash13(vec3 p) {
                 p = fract(p * 0.1031);
                 p += dot(p, p.zyx + 31.32);
                 return fract((p.x + p.y) * p.z);
+            }
+            float vnoise(vec3 p) {
+                vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x), mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
+                    mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x), mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
             }
             void main() {
                 vec3 dir = normalize(vWorldDir);
@@ -141,11 +151,39 @@ export function createSkyMaterial(sunDirection) {
                                 * uStars * smoothstep(0.0, 0.18, y);
                         }
                     }
-                    // Moon: pale disc with a soft halo
-                    float moonDot = max(dot(dir, normalize(uMoonDir)), 0.0);
-                    skyCol += vec3(0.9, 0.93, 1.0) * smoothstep(0.99979, 0.99987, moonDot) * 1.4 * uMoon;
-                    skyCol += vec3(0.35, 0.42, 0.6) * pow(moonDot, 400.0) * 0.45 * uMoon;
+                    // The Milky Way: a band of cloudy light with dark lanes down it, out away from the towns
+                    if (uMilky > 0.01) {
+                        float lat = dot(dir, normalize(vec3(0.62, 0.42, -0.66)));
+                        float n = vnoise(dir * 7.0) * 0.6 + vnoise(dir * 17.0) * 0.4;
+                        float band = exp(-lat * lat * 24.0) * (0.35 + 0.9 * n) * (1.0 - 0.75 * exp(-pow((lat + (n - 0.5) * 0.16) * 15.0, 2.0)) * smoothstep(0.35, 0.6, n));
+                        skyCol += vec3(0.62, 0.66, 0.82) * band * 0.24 * uMilky * smoothstep(0.02, 0.35, y);
+                        vec3 dp = dir * 700.0, dc = floor(dp); float dh = hash13(dc);
+                        skyCol += vec3(0.8, 0.85, 1.0) * step(0.985 - 0.02 * band, dh) * smoothstep(0.45, 0.0, length(fract(dp) - 0.5)) * 0.5 * uMilky * (0.25 + band) * smoothstep(0.05, 0.3, y);
+                    }
+                    // Moon: a ball lit from one side (its phase), its seas, the earth's light on the dark of it
+                    vec3 md = normalize(uMoonDir);
+                    float moonDot = max(dot(dir, md), 0.0), lit = 0.5 - 0.5 * cos(uPhase * 6.28318);
+                    if (moonDot > 0.9995 && uMoon > 0.001) {
+                        vec3 mr = normalize(cross(md, vec3(0.0, 1.0, 0.0))), mu = cross(mr, md);
+                        vec2 q = vec2(dot(dir, mr), dot(dir, mu)) / 0.0195;
+                        float r2 = dot(q, q);
+                        if (r2 < 1.1) {
+                            vec3 n = vec3(q, sqrt(max(0.0, 1.0 - r2)));
+                            float day = smoothstep(-0.04, 0.22, dot(n, vec3(sin(uPhase * 6.28318), 0.0, -cos(uPhase * 6.28318))));
+                            float seas = 1.0 - 0.34 * smoothstep(0.5, 0.66, vnoise(n * 2.3 + 4.0) * 0.7 + vnoise(n * 6.0) * 0.3);
+                            vec3 face = vec3(0.9, 0.93, 1.0) * 0.62 * day * seas + vec3(0.016, 0.019, 0.028);
+                            face = mix(face, vec3(0.34, 0.09, 0.035) * seas * (0.45 + 0.3 * n.x), uEclipse);
+                            skyCol = mix(skyCol, skyCol * 0.3 + face, smoothstep(1.06, 0.94, r2) * uMoon);
+                        }
+                    }
+                    skyCol += vec3(0.35, 0.42, 0.6) * pow(moonDot, 400.0) * 0.45 * uMoon * (0.15 + 0.85 * lit) * (1.0 - 0.8 * uEclipse);
                 }
+                // The towns' lights on the haze over the horizon
+                if (uTownK > 0.01 && y > -0.05) {
+                    vec2 th = normalize(dir.xz + vec2(1e-5));
+                    for (int i = 0; i < 4; i++) skyCol += vec3(0.95, 0.6, 0.32) * uTown[i].z * pow(max(0.0, dot(th, uTown[i].xy)), 26.0) * exp(-max(y, 0.0) * 11.0) * 0.3 * uTownK;
+                }
+                skyCol = mix(skyCol, dot(skyCol, vec3(0.36)) * vec3(0.72, 1.16, 0.72), uStorm * 0.42);
                 gl_FragColor = vec4(skyCol, 1.0);
             }
         `

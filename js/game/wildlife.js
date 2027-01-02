@@ -3,7 +3,9 @@
  *
  * White-tailed deer out in the country and birds on the ground anywhere.
  *   Deer graze in twos to fives in the fields, mostly from dusk till morning; come near and their heads go up, nearer and
- *   they're off, tails up, bounding. Driving a country road in the dark one may come out in front of you, and they don't come alone.
+ *   they're off, tails up, bounding. Driving a country road in the dark one may come out in front of you, and they don't come alone;
+ *   or be stood in the lane already, staring into your lights till you're nearly on it (or lean on the horn: `honk`).
+ *   Bucks carry antlers from May to December, and there are fawns from June.
  *   Birds (pigeons, sparrows, crows, geese) peck about on pavements, car parks and grass by day and go up all at once when
  *   you, a car or a bang gets too close.
  * A few instanced draws each; nothing is out when nothing's near. Local only.
@@ -17,8 +19,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from './carModels.js';
 
 export const WILD = {
-    DEER: 12, HERDS: 2, HERD_IN: [55, 115], HERD_OUT: 300, ALERT: 48, FLEE: 24, FLEE_CAR: 34, RUN: 11,
-    CROSS_EVERY: [150, 420], CROSS_SPEED: 13,        // s of country driving between deer in the road; m/s you have to be doing
+    DEER: 18, HERDS: 2, HERD_IN: [50, 140], HERD_OUT: 300, ALERT: 48, FLEE: 24, FLEE_CAR: 34, RUN: 11,
+    CROSS_EVERY: [45, 130], CROSS_SPEED: 11, STAND: 0.45,        // s of country driving between deer in the road; m/s you have to be doing
     BIRDS: 60, FLOCKS: 3, FLOCK_IN: [24, 60], FLOCK_OUT: 95, SPOOK: 6.5, SPOOK_CAR: 13
 };
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x), R = (a, b) => a + Math.random() * (b - a);
@@ -65,6 +67,13 @@ export class Deer {
             return;
         }
         const d = threat ? Math.hypot(threat.x - this.x, threat.z - this.z) : 1e9, car = threat && threat.car && threat.speed > 3;
+        if (this.state === 'freeze') {
+            // (in the lights: it looks straight at you, and goes late or not at all)
+            this.neck += (0 - this.neck) * Math.min(1, dt * 5); this.speed = 0; this.y = ground(this.x, this.z);
+            if (threat && d < 90) { const a = Math.atan2(this.x - threat.x, this.z - threat.z), t = ((a - this.yaw + Math.PI * 5) % (Math.PI * 2)) - Math.PI; this.look = clamp(t, -1.2, 1.2); }
+            if (d < this.nerve || this.t > 45) { this.look = 0; this.run(threat ? threat.x : 0, threat ? threat.z : 0, this.yaw + R(-0.3, 0.3)); }
+            return;
+        }
         if (this.state !== 'run') {
             if (d < (car ? WILD.FLEE_CAR : WILD.FLEE * (threat && threat.speed < 1.9 ? 0.6 : 1))) this.run(threat.x, threat.z);
             else if (d < WILD.ALERT * (car ? 1.4 : 1)) { this.state = 'alert'; this.next = R(3, 7); }
@@ -169,19 +178,19 @@ export class Wildlife {
     }
 
     _herd(you, hour) {
-        if (Math.random() > deerHours(hour) || this.deer.filter((d) => d.herd).length > WILD.DEER - 4) return;
+        if (Math.random() > Math.max(0.35, deerHours(hour)) || this.deer.filter((d) => d.herd).length > WILD.DEER - 4) return;
         for (let i = 0; i < 8; i++) {
             const a = R(0, 6.283), r = R(...WILD.HERD_IN), x = you.x + Math.cos(a) * r, z = you.z + Math.sin(a) * r;
             if (!this.env.field(x, z)) continue;
-            const n = 2 + Math.floor(Math.random() * 4), yaw = R(0, 6.283);
+            const n = 2 + Math.floor(Math.random() * 5), yaw = R(0, 6.283);
             this.count.herds++;
-            for (let k = 0; k < n; k++) this._deer(x + R(-7, 7), z + R(-7, 7), yaw + R(-1, 1), k === 0 && Math.random() < 0.5, 'herd');
+            for (let k = 0; k < n; k++) this._deer(x + R(-7, 7), z + R(-7, 7), yaw + R(-1, 1), k === 0 && Math.random() < 0.5, 'herd', k > 1 && this.month >= 5 && this.month <= 8 && Math.random() < 0.5);
             return;
         }
     }
-    _deer(x, z, yaw, buck, kind) {
-        const d = new Deer(x, z, yaw, buck ? 1.12 : R(0.86, 1.02));
-        d.buck = buck; d.herd = kind === 'herd'; d.y = this.env.ground(x, z);
+    _deer(x, z, yaw, buck, kind, fawn = false) {
+        const d = new Deer(x, z, yaw, fawn ? 0.58 : buck ? 1.12 : R(0.86, 1.02));
+        d.buck = buck && !(this.month < 4); d.herd = kind === 'herd'; d.y = this.env.ground(x, z);
         this.deer.push(d);
         return d;
     }
@@ -197,6 +206,21 @@ export class Wildlife {
         for (let k = 0; k < n; k++) this._deer(x - fx * k * 2.5 - fz * side * k * 2, z - fz * k * 2.5 + fx * side * k * 2, heading, k === 0 && Math.random() < 0.4, 'cross').run(0, 0, heading, 0.5 + k * R(0.5, 1.1));
         return true;
     }
+
+    /** One standing in your lane, round about as far off as your lights reach. */
+    stand(you) {
+        const q = this.env.lane && this.env.lane(you.x - Math.sin(you.yaw) * 105, you.z - Math.cos(you.yaw) * 105, you.yaw);
+        if (!q || Math.cos(q.yaw - you.yaw) < 0.75) return false;
+        const side = Math.random() < 0.5 ? 1 : -1, off = R(-0.9, 1.4), x = q.x + Math.cos(q.yaw) * off, z = q.z - Math.sin(q.yaw) * off, vx = x + Math.cos(q.yaw) * side * 14, vz = z - Math.sin(q.yaw) * side * 14;
+        if (!this.env.field(vx, vz)) return false;
+        this.count.crossings++; this.count.stood = (this.count.stood || 0) + 1;
+        const yaw = q.yaw - side * Math.PI / 2 + R(-0.3, 0.3), d = this._deer(x, z, yaw, Math.random() < 0.35, 'cross');
+        d.state = 'freeze'; d.t = 0; d.nerve = Math.random() < 0.2 ? 0 : R(13, 34);
+        // (and the rest of them on the verge, thinking about it)
+        for (let k = 0, n = Math.floor(Math.random() * 3); k < n; k++) this._deer(vx + R(-4, 4), vz + R(-4, 4), yaw + R(-0.6, 0.6), false, 'herd');
+        return true;
+    }
+    honk(x, z, far = 75) { for (const d of this.deer) if (d.state !== 'dead' && d.state !== 'run' && Math.hypot(d.x - x, d.z - z) < far) { d.look = 0; d.run(x, z, d.state === 'freeze' ? d.yaw + R(-0.3, 0.3) : null, R(0, 0.35)); } }
 
     bang(x, z, far = 120) {
         for (const d of this.deer) if (Math.hypot(d.x - x, d.z - z) < far * 1.3) d.run(x, z, null, R(0, 0.3));
@@ -245,15 +269,15 @@ export class Wildlife {
         const you = o.you, env = this.env, away = (x, z) => Math.hypot(x - you.x, z - you.z);
         const threat = o.movers;
         // ---- deer ----
-        this.spawnT -= dt;
-        if (this.spawnT <= 0) { this.spawnT = 7; this._herd(you, o.hour); }
+        this.spawnT -= dt; this.month = o.month ?? 9;
+        if (this.spawnT <= 0) { this.spawnT = 5; this._herd(you, o.hour); }
         if (you.car && you.speed > WILD.CROSS_SPEED && env.field(you.x + 14 * Math.cos(you.yaw), you.z - 14 * Math.sin(you.yaw))) {
             this.crossT -= dt * (0.25 + deerHours(o.hour));
-            if (this.crossT <= 0) this.crossT = this.cross(you) ? R(...WILD.CROSS_EVERY) : 4;
+            if (this.crossT <= 0) this.crossT = (o.darkness > 0.6 && Math.random() < WILD.STAND ? this.stand(you) : this.cross(you)) ? R(...WILD.CROSS_EVERY) * (this.month === 10 ? 0.6 : 1) : 3;
         }
         for (let i = this.deer.length - 1; i >= 0; i--) {
             const d = this.deer[i], far = away(d.x, d.z);
-            if (far > WILD.HERD_OUT || (d.state === 'dead' && d.t > 240 && far > 60) || (!d.herd && d.t > 16 && far > 60)) { this.deer.splice(i, 1); continue; }
+            if (far > WILD.HERD_OUT || (d.state === 'dead' && d.t > 240 && far > 60) || (!d.herd && d.state !== 'freeze' && d.t > 16 && far > 60)) { this.deer.splice(i, 1); continue; }
             d.step(dt, you, env.ground);
             if (d.state === 'run' && d.herd) for (const e of this.deer) if (e.herd && e.state !== 'run' && Math.hypot(e.x - d.x, e.z - d.z) < 16) e.run(0, 0, d.heading + R(-0.3, 0.3), R(0.05, 0.4));
             if (d.state === 'dead') continue;
@@ -320,7 +344,9 @@ export class Wildlife {
             const up = d.state === 'dead' ? 0.2 + 0.6 * Math.max(0, Math.cos(d.roll)) : 0.77;
             _a.compose(_p.set(d.x - A.x, d.y + up * k, d.z - A.z), _q.setFromEuler(_e), _s.set(k, k, k));
             P.trunk.setMatrixAt(n, _a);
-            _b.makeRotationX(-(d.state === 'dead' ? 0.5 : d.neck * 1.85 + 0.1 + (d.pitch || 0))).setPosition(0, 0.12, -0.42);
+            _b.makeRotationX(-(d.state === 'dead' ? 0.5 : d.neck * 1.85 + 0.1 + (d.pitch || 0)));
+            if (d.look) _b.premultiply(_c.makeRotationY(d.look));
+            _b.setPosition(0, 0.12, -0.42);
             _c.multiplyMatrices(_a, _b);
             P.neck.setMatrixAt(n, _c);
             if (d.buck) P.horns.setMatrixAt(h++, _c);

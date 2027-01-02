@@ -34,7 +34,7 @@ const squirrel = () => merge([[ball(0, 0.085, 0, 0.055, 0.06, 0.1, 0.2), 0xfffff
     [ball(0.035, 0.03, 0.05, 0.02, 0.03, 0.045), 0xffffff], [ball(-0.035, 0.03, 0.05, 0.02, 0.03, 0.045), 0xffffff], [ball(0.025, 0.035, -0.08, 0.012, 0.035, 0.014), 0xffffff], [ball(-0.025, 0.035, -0.08, 0.012, 0.035, 0.014), 0xffffff]]);
 const rabbit = () => merge([[ball(0, 0.11, 0.02, 0.075, 0.095, 0.13, 0.15), 0xffffff], [ball(0, 0.12, 0.08, 0.08, 0.09, 0.085), 0xffffff], [ball(0, 0.19, -0.12, 0.045, 0.047, 0.062), 0xffffff], [ball(0.022, 0.285, -0.09, 0.014, 0.065, 0.009, 0.25), 0xe6d2c0], [ball(-0.022, 0.285, -0.09, 0.014, 0.065, 0.009, 0.25), 0xe6d2c0],
     [ball(0.037, 0.2, -0.14, 0.01, 0.012, 0.012), 0x0d0a07], [ball(-0.037, 0.2, -0.14, 0.01, 0.012, 0.012), 0x0d0a07], [ball(0, 0.11, 0.165, 0.032, 0.035, 0.028), 0xffffff], [ball(0.05, 0.03, 0.07, 0.024, 0.025, 0.075), 0xd6c6b4], [ball(-0.05, 0.03, 0.07, 0.024, 0.025, 0.075), 0xd6c6b4], [ball(0.028, 0.035, -0.08, 0.014, 0.035, 0.022), 0xd6c6b4], [ball(-0.028, 0.035, -0.08, 0.014, 0.035, 0.022), 0xd6c6b4]]);
-const perched = () => merge([[ball(0, 0.1, 0.01, 0.055, 0.1, 0.062, 0.35), 0xffffff], [ball(0, 0.205, -0.045, 0.036, 0.036, 0.04), 0xffffff], [new THREE.ConeGeometry(0.012, 0.055, 5).rotateX(-Math.PI / 2).translate(0, 0.2, -0.1), 0x6a604a], [new THREE.BoxGeometry(0.05, 0.012, 0.13).rotateX(0.9).translate(0, 0.005, 0.08), 0xffffff]]);
+export const perched = () => merge([[ball(0, 0.1, 0.01, 0.055, 0.1, 0.062, 0.35), 0xffffff], [ball(0, 0.205, -0.045, 0.036, 0.036, 0.04), 0xffffff], [new THREE.ConeGeometry(0.012, 0.055, 5).rotateX(-Math.PI / 2).translate(0, 0.2, -0.1), 0x6a604a], [new THREE.BoxGeometry(0.05, 0.012, 0.13).rotateX(0.9).translate(0, 0.005, 0.08), 0xffffff]]);
 const FUR = [0x77695a, 0x7d6c58, 0x8d5a34, 0x2b2522, 0x80705e].map((c) => new THREE.Color(c)), HARE = [0x8a7459, 0x7c6850, 0x94805f].map((c) => new THREE.Color(c));
 const SCOLD = [['square', 0, 1900, 1500, 0.06, 0.05], ['n', 0, 2600, 1800, 0.06, 0.2, 3]], CAW = [['sawtooth', 0, 620, 480, 0.24, 0.1], ['n', 0, 1500, 1100, 0.24, 0.25, 1.4]], FLUTTER = Array.from({ length: 9 }, (_, i) => ['n', i * 0.055, 900, 500, 0.05, 0.3, 0.9]);
 const INK = new THREE.Color(0x17171b);
@@ -65,8 +65,8 @@ export class Critters {
         this.spawnT -= dt;
         if (this.spawnT < 0 && !o.inside) {
             this.spawnT = R(1.2, 3);
-            if (this.list.length < CRITTERS.SQUIRRELS * A.squirrels && (o.town || Math.random() < 0.3)) this._squirrel(E);
-            if (this.hares.length < CRITTERS.RABBITS * A.rabbits && Math.random() < 0.4) this._rabbit(E);
+            if (this.list.length < CRITTERS.SQUIRRELS * A.squirrels && (o.town || Math.random() < 0.7)) this._squirrel(E);
+            if (this.hares.length < CRITTERS.RABBITS * A.rabbits && Math.random() < 0.6) this._rabbit(E);
         }
         this._squirrels(dt, o, E, Y);
         this._rabbits(dt, o, E, Y);
@@ -80,7 +80,7 @@ export class Critters {
         const T = this.env.trees(E.x, E.z, 48).filter((t) => t.h > 5 && Math.hypot(t.x - E.x, t.z - E.z) > 11);
         if (!T.length) return;
         const t = T[Math.floor(Math.random() * T.length)], a = R(0, 6.283), d = R(1.5, 7), x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
-        if (!this.env.soft(x, z) || !this.env.open(x, z)) return;
+        if (!this.env.soft(x, z) || !this.env.open(x, z) || (this.env.wild && this.env.wild(x, z) <= 0)) return;
         this.count.squirrels++;
         this.list.push({ x, z, y: this.env.ground(x, z), yaw: R(0, 6.283), to: null, tree: t, state: 'look', t: R(0, 2), hop: 0, sp: 0, climb: 0, side: 0, c: FUR[Math.floor(Math.random() * FUR.length)], s: R(0.95, 1.15), scold: R(1, 3) });
     }
@@ -264,10 +264,11 @@ export class Critters {
         };
         for (const d of o.deer || []) {
             if (d.state === 'dead') continue;
-            const up = 1 - 0.65 * (d.neck || 0), h = d.size || 1, hx = d.x - Math.sin(d.yaw) * 0.75 * h, hz = d.z - Math.cos(d.yaw) * 0.75 * h;
+            const up = 1 - 0.65 * (d.neck || 0), h = d.size || 1, a = d.yaw + (d.look || 0), hx = d.x - (Math.sin(d.yaw) * 0.42 + Math.sin(a) * 0.46) * h, hz = d.z - (Math.cos(d.yaw) * 0.42 + Math.cos(a) * 0.46) * h;
             // (they turn to look: seen from the car, both of them)
-            shine(hx, d.y + (0.35 + 1.15 * up) * h, hz, Math.atan2(-(Y.x - hx), -(Y.z - hz)), 0.065, 0.75, 1, 0.6, 0.16);
+            shine(hx, d.y + (0.35 + 1.05 * up) * h, hz, Math.atan2(-(Y.x - hx), -(Y.z - hz)), 0.065, 0.75, 1, 0.6, 0.16);
         }
+        for (const q of o.eyes || []) shine(q.x, q.y, q.z, Math.atan2(-(Y.x - q.x), -(Y.z - q.z)), q.gap, q.c[0], q.c[1], q.c[2], 0.06 + q.gap * 1.4);
         for (const r of this.hares) shine(r.x - Math.sin(r.yaw) * 0.13, r.y + 0.21 * r.s, r.z - Math.cos(r.yaw) * 0.13, Math.atan2(-(Y.x - r.x), -(Y.z - r.z)), 0.035, 1, 0.45, 0.3, 0.09);
     }
 }
