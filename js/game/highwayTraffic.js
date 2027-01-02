@@ -603,7 +603,7 @@ export class HighwayTraffic {
                 if (hold !== null && hold < gap) { gap = hold; vl = 0; }
             }
             // wish speed: the limit as this driver takes it, less while distracted or tapping the brakes
-            let v0 = Math.min(a.v0, a.w.speed * 1.3);
+            let v0 = Math.min(a.v0, a.w.speed * 1.3) * (this.care ?? 1);      // (slower in the wet, the snow and the mist)
             if (a.next && a.next.turn < 0.8 && !a.w.big) v0 = Math.min(v0, Math.sqrt(TOWN.TURN_SPEED ** 2 + 2 * 2.0 * Math.max(0, a.w.len - a.s - 4)));
             if (a.distracted > 0) v0 *= 0.9;
             if (a.tap > 0) v0 *= 0.72;
@@ -633,7 +633,7 @@ export class HighwayTraffic {
                 a.v.signal = a.lazy && !siren ? 0 : sig;
             }
 
-            const acc = idm(a.speed, v0, gap, vl, a.T * (a.distracted > 0 ? 1.4 : 1), a.amax, a.b);
+            const acc = idm(a.speed, v0, gap, vl, a.T * (a.distracted > 0 ? 1.4 : 1) * (1 + 1.6 * (1 - (this.care ?? 1))), a.amax, a.b);
             a.speed = Math.max(0, a.speed + Math.max(-C.MAX_BRAKE, acc) * dt);
 
             // ---- lane decisions (a few times a second) ----

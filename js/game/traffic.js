@@ -19,7 +19,7 @@ import { CONFIG } from './config.js';
 import { Vehicle } from './vehicle.js';
 import { pickCarModel, pickCarColor } from './carModels.js';
 import { InstancedVehicleFleet } from './instancedFleet.js';
-import { TrafficNet, NET_CONFIG, LIGHT } from './trafficNet.js';
+import { TrafficNet, NET_CONFIG, LIGHT, stopsLike } from './trafficNet.js';
 import { sirenNear } from './sirens.js';
 
 export const TRAFFIC_CONFIG = Object.freeze({
@@ -412,6 +412,9 @@ export class TrafficAgent {
         return rear >= need || (rear > HALF_LEN && rearSpeed > 3.0);
     }
 
+    /** A stop sign here, or a signal that's flashing red or out (trafficNet.js). */
+    _mustStop(P) { return !!P.stopSign || (P.signalGroup >= 0 && !!P.junction && !!P.junction.signal && stopsLike(this.net.lightState(P.junction.signal, P.signalGroup))); }
+
     /** Right of way into junction `j` along connector `conn`; the car is `frontGap` from the line. */
     _mayEnter(j, conn, frontGap) {
         const net = this.net;
@@ -424,13 +427,14 @@ export class TrafficAgent {
             // Amber: stop if that can be done comfortably
             if (light === LIGHT.YELLOW && frontGap > (v * v) / 8 + 0.5) return false;
         }
-        if (P.stopSign && this.stopDone !== j) return false;
+        const mustStop = this._mustStop(P), allWay = j.control === 'allway' || !!(j.signal && j.signal.dark);
+        if (mustStop && this.stopDone !== j) return false;
 
         const patient = this.waitTime < 40;
         // a car that hasn't moved for a while (wedged, or waiting on us) holds nobody up: otherwise two can wait on each other for ever
         const stale = (o) => o.stuckTime > TRAFFIC_CONFIG.JUNCTION_HOLD_TIMEOUT;
         // All-way stop: first to stop goes first
-        if (P.stopSign && j.control === 'allway' && patient) {
+        if (mustStop && allWay && patient) {
             for (let i = 0; i < j.queue.length; i++) {
                 const q = j.queue[i];
                 if (q === this) break;
@@ -441,7 +445,7 @@ export class TrafficAgent {
         }
 
         // Give way to approaching traffic: minor streets to major ones, turns across oncoming traffic
-        const minor = P.yieldMinor || (P.stopSign && j.control !== 'allway');
+        const minor = P.yieldMinor || (mustStop && !allWay);
         const crossing = conn.turn === 'left' || conn.turn === 'uturn';
         if (patient && (minor || crossing)) {
             P.path.sample(P.len, _c1);
@@ -449,7 +453,7 @@ export class TrafficAgent {
                 const LP = net.lanePiece(j.inLanes[i].id);
                 if (!LP || LP === P || LP.junction !== j || LP.occ.length === 0) continue;
                 if (minor) {
-                    if (LP.stopSign || LP.yieldMinor) continue;
+                    if (this._mustStop(LP) || LP.yieldMinor) continue;
                 } else {
                     LP.path.sample(LP.len, _c2);
                     if (_c1.dx * _c2.dx + _c1.dz * _c2.dz > -0.7) continue; // only oncoming traffic
@@ -596,7 +600,7 @@ export class TrafficAgent {
 
         // Free-road speed: street limit, then slow for bends coming up
         const base = this._baseLane();
-        let v0 = Math.min(this.desiredSpeed, base.lane.speedLimit || this.desiredSpeed);
+        let v0 = Math.min(this.desiredSpeed, base.lane.speedLimit || this.desiredSpeed) * (manager.care ?? 1);   // (slower in the wet, the snow and the mist)
         for (let d = 0; d <= 36; d += 6) {
             this._sampleRoute(d, route, _c1);
             const h1x = _c1.dx, h1z = _c1.dz;
@@ -660,7 +664,7 @@ export class TrafficAgent {
             const frontGap = P.len - this.s - HALF_LEN;
             if (frontGap < Math.max(35, (speed * speed) / 3 + 10)) {
                 // Stop sign: come to a full stop at the line first
-                if (P.stopSign && this.stopDone !== j) {
+                if (this.stopDone !== j && this._mustStop(P)) {
                     if (frontGap < 1.5 && speed < 0.3) {
                         this.stopTimer += dt;
                         if (this.stopTimer > 1.0) {

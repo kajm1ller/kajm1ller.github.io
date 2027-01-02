@@ -54,7 +54,11 @@ function pick(weights, r) {
 }
 
 /** The real month (0..11) at game hour h: the season (snow in winter, warmer in summer). */
-function monthAt(h) { return new Date(h * MS_PER_GAME_HOUR).getUTCMonth(); }
+function monthAt(h) { return held === null ? new Date(h * MS_PER_GAME_HOUR).getUTCMonth() : held; }
+let held = null;
+/** Holds the month (0..11; null: the real one) for this game: the Season setting. The forecast is worked out again. */
+export function holdMonth(m) { if (m === held) return false; held = m; _days.clear(); return true; }
+export { monthAt };
 const winter = (m) => m === 11 || m <= 1;
 
 const _days = new Map();

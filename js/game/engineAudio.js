@@ -291,12 +291,13 @@ export class EngineSound {
     }
 
     /** Starter motor cranking, then the engine catches with a flare of revs. */
-    playStart(voiceId) {
+    /** `cold` 0..1: a cold engine turns over slowly, and for longer. */
+    playStart(voiceId, cold = 0) {
         this._wake();
         if (voiceId) this.setVoice(voiceId);
         const ctx = this.ctx;
         const t0 = ctx.currentTime + 0.01;
-        const crank = 0.55 + Math.random() * 0.25;
+        const crank = 0.55 + Math.random() * 0.25 + cold * (0.9 + Math.random() * 1.1), turn = 11 - 5 * cold;
         try {
             const src = ctx.createBufferSource();
             src.buffer = this.noiseBuffer;
@@ -307,12 +308,12 @@ export class EngineSound {
             const g = ctx.createGain();
             g.gain.value = 0;
             // Chug-chug: gain pulses at ~11 Hz while the starter turns
-            const pulses = Math.floor(crank * 11);
+            const pulses = Math.floor(crank * turn);
             for (let i = 0; i < pulses; i++) {
-                const tt = t0 + i / 11;
+                const tt = t0 + i / turn;
                 g.gain.setValueAtTime(0.02, tt);
-                g.gain.linearRampToValueAtTime(0.16, tt + 0.03);
-                g.gain.linearRampToValueAtTime(0.03, tt + 0.08);
+                g.gain.linearRampToValueAtTime(0.16, tt + 0.33 / turn);
+                g.gain.linearRampToValueAtTime(0.03, tt + 0.88 / turn);
             }
             g.gain.linearRampToValueAtTime(0, t0 + crank + 0.05);
             src.connect(bp).connect(g).connect(this.cabin);
@@ -320,8 +321,8 @@ export class EngineSound {
             src.stop(t0 + crank + 0.1);
             const whirr = ctx.createOscillator();
             whirr.type = 'sawtooth';
-            whirr.frequency.setValueAtTime(140, t0);
-            whirr.frequency.linearRampToValueAtTime(190, t0 + crank);
+            whirr.frequency.setValueAtTime(140 - 55 * cold, t0);
+            whirr.frequency.linearRampToValueAtTime(190 - 40 * cold, t0 + crank);
             const wg = ctx.createGain();
             wg.gain.setValueAtTime(0.035, t0);
             wg.gain.linearRampToValueAtTime(0, t0 + crank);

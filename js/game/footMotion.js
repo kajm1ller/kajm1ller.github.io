@@ -106,7 +106,8 @@ export class FootMotion {
         if (dv > 1e-6) {
             const reversing = this.vx * tx + this.vz * tz < 0;
             const rate = len < 1e-3 ? C.DECEL : reversing ? C.REVERSE : (input.running ? C.RUN_ACCEL : C.ACCEL);
-            const step = Math.min(dv, rate * dt);
+            // (on ice there's nothing to push against: `grip` 0..1)
+            const step = Math.min(dv, rate * dt * (input.grip ?? 1));
             this.vx += (dvx / dv) * step;
             this.vz += (dvz / dv) * step;
         }

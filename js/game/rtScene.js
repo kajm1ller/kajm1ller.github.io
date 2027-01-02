@@ -90,7 +90,7 @@ export class RtScene {
         let sig = 0;
         const visit = (o) => {
             if (!o.visible || SKIP.test(o.name)) return;
-            if (o.isInstancedMesh) { if (o.material.name === 'TreeCrowns' && o.name === 'trees_near') this._trees(o, p, trees); }
+            if (o.isInstancedMesh) { if (o.material.name.startsWith('TreeCrowns') && o.name === 'trees_near') this._trees(o, p, trees); }
             else if (o.isMesh && !o.isSkinnedMesh) this._mesh(o, p, R, items, geoms);
             for (const c of o.children) visit(c);
         };

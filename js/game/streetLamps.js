@@ -397,12 +397,32 @@ export class StreetLamps {
         this.field.setLamps(this, out, at);
     }
 
+    /** One lamp in every sixty or so near you is on its way out: on, off for a bit, a stutter, on. */
+    _fail(dt, cam, darkness) {
+        if (darkness < 0.4) { this.failing = -1; return; }
+        this._failT = (this._failT || 0) - dt;
+        const far = this.failing >= 0 && Math.hypot(this.headX[this.failing] - cam.x, this.headZ[this.failing] - cam.z) > 130;
+        if (!(this.failing >= 0) || far) {
+            this.failing = -1;
+            for (let k = 0; k < this.visibleCount; k++) { const i = this.visible[k], h = Math.sin(i * 78.233 + 1.7) * 43758.5453; if (h - Math.floor(h) < 0.016 && Math.hypot(this.headX[i] - cam.x, this.headZ[i] - cam.z) < 110) { this.failing = i; break; } }
+            this.failK = 1;
+            if (this.failing < 0) return;
+        }
+        if (this._failT < 0) {
+            const on = this.failK > 0.5, stutter = Math.random() < 0.72;
+            this.failK = on ? (stutter ? 0.12 : 0) : 1;
+            this._failT = stutter ? 0.03 + Math.random() * 0.11 : on ? 2 + Math.random() * 6 : 3 + Math.random() * 9;
+            this._dirty = true;
+            if (!on && this.onBuzz) this.onBuzz(this.headX[this.failing], this.headZ[this.failing]);
+        }
+    }
+
     /** 0..1: lamp i is lit at this darkness (each one switches over a short band past its own threshold) */
     _isOn(i, dark) {
         if (this.knock.state[i] !== 0) return 0;    // knocked over
         const t = (dark - this.threshold[i]) / 0.06;
         // (a power cut: powerCuts.js)
-        return t <= 0 ? 0 : (t >= 1 ? 1 : t) * (this.power ? this.power(this.headX[i], this.headZ[i]) : 1);
+        return t <= 0 ? 0 : (t >= 1 ? 1 : t) * (this.power ? this.power(this.headX[i], this.headZ[i]) : 1) * (i === this.failing ? this.failK : 1);
     }
 
     /**
@@ -475,6 +495,7 @@ export class StreetLamps {
 
     update(dt, cameraPos, darkness) {
         const prevDark = this._darkness;
+        this._fail(dt, cameraPos, darkness);
         this._darkness = darkness;
         const anyOn = darkness > 0.15;
         this.glows.visible = anyOn;

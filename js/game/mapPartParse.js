@@ -37,8 +37,8 @@ const DRAPE_MAX = 128;            // m: ...and this outside it
 const DRAPE_MIN = 4;              // m: never split shorter than this
 // Roads, car parks and paved / grassed areas carry things laid on them (road markings, kerbs, sidewalks, grass, cars'
 // wheels), which sit at terrain.js heights: in town they follow the ground much more closely than the open ground does
-// Objects the game draws itself (and knocks down): powerLines.js the poles and wires, streetLamps.js the lamps
-export const DROP_GROUPS = new Set(['Powerpole', 'PowerMinorLine', 'PowerLine', 'StreetLamp']);
+// Objects the game draws itself: powerLines.js the poles and wires, streetLamps.js the lamps, landmarks.js the wind turbines (they turn)
+export const DROP_GROUPS = new Set(['Powerpole', 'PowerMinorLine', 'PowerLine', 'StreetLamp', 'WindTurbine']);
 /** The groups that are the road itself (laid on a graded road's surface, terrain.js roadDeckAt). */
 const ROAD_GROUPS = new Set(['Road', 'RoadJunction', 'RoadConnector', 'RoadArea', 'RoadCrossingAtConnector']);
 const ROAD_VERGE = 6;   // m: terrain.js ROAD_VERGE (how far past a graded road's edge the ground eases to meet it)

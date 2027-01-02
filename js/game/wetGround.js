@@ -54,6 +54,8 @@ const vec4s = () => Array.from({ length: BEAMS }, () => new THREE.Vector4());
 export const WET = {
     uWet: { value: 0 }, uPuddle: { value: 0 }, uWetRain: { value: 0 }, uWetTime: { value: 0 }, uWetNoise: { value: noiseTexture },
     uRoadWear: { value: null },
+    uDormant: { value: 0 },                       // grass gone to straw for the winter
+    uHeat: { value: 0 },                          // a road shimmering in the heat
     uSnow: { value: 0 }, uIce: { value: 0 },      // lying snow and black ice (snowCover.js)
     uBeams: { value: 0 },
     uBeamAt: { value: vec4s() },       // between a car's headlamps, and how bright they are (0..1)
@@ -100,7 +102,7 @@ const VERT = `
 const FRAG_HEAD = `
 varying vec3 vWetAt;
 varying vec3 vWetEye;
-uniform float uWet, uPuddle, uWetRain, uWetTime, uSnow, uIce;
+uniform float uWet, uPuddle, uWetRain, uWetTime, uSnow, uIce, uHeat, uDormant;
 float snowK = 0.0;
 uniform sampler2D uWetNoise;
 uniform vec3 uWetZenith, uWetHorizon;
@@ -149,6 +151,7 @@ const FRAG_COLOR = (puddles, worn) => `
     ${puddles ? `// black ice: where the puddles were
     if ( uIce > 0.02 ) wetPool = max( wetPool, uIce * 0.8 * smoothstep( 1.0 - ${PUDDLE.SHARE.toFixed(3)} * 0.6, 1.0 - ${PUDDLE.SHARE.toFixed(3)} * 0.6 + ${PUDDLE.EDGE.toFixed(3)},
         texture2D( uWetNoise, vWetAt.xy / ${PUDDLE.PERIOD.toFixed(1)} ).r ) * smoothstep( 0.985, 0.997, vWetAt.z ) );` : ''}
+    ${puddles ? '' : `if ( uDormant > 0.01 && diffuseColor.g > diffuseColor.r * 1.02 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 1.45, 1.17, 0.7 ), uDormant * ( 0.5 + 0.35 * texture2D( uWetNoise, vWetAt.xy / 32.0 ).r ) );`}
     diffuseColor.rgb *= 1.0 - uWet * wetUp * ${puddles ? '0.42' : '0.2'};
     diffuseColor.rgb *= 1.0 - wetPool * 0.45;
     if ( uSnow > 0.005 ) {
@@ -166,6 +169,15 @@ const FRAG_ROUGH = `
     roughnessFactor = mix( roughnessFactor, 0.92, snowK );
 `;
 const FRAG_END = `
+    #ifdef WET_MIRAGE
+    if ( uHeat > 0.01 && vWetAt.z > 0.9 ) {
+        // far down a hot road the sky lies on it like water, and runs as you look
+        float haze = length( vWetEye ), low = -vWetEye.y / max( haze, 1.0 );
+        float shim = sin( haze * 0.35 + uWetTime * 5.0 + sin( vWetAt.x * 1.7 + uWetTime * 3.1 ) * 1.4 ) * 0.5 + 0.5;
+        float mirage = uHeat * smoothstep( 70.0, 150.0, haze ) * smoothstep( 0.024, 0.008, low + 0.004 * ( shim - 0.5 ) );
+        gl_FragColor.rgb = mix( gl_FragColor.rgb, uWetHorizon * ( 0.92 + 0.14 * shim ), mirage * 0.8 );
+    }
+    #endif
     if ( uWet > 0.01 || uIce > 0.02 ) {
         vec3 wetDir = normalize( vWetEye );
         float wetGlance = pow( 1.0 - clamp( -wetDir.y, 0.0, 1.0 ), 3.5 );
@@ -230,7 +242,7 @@ export function wetMaterial(material, { puddles = true, worn = null } = {}) {
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\n' + VERT_HEAD)
             .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + VERT);
-        let f = shader.fragmentShader
+        let f = (worn === 'road' ? '#define WET_MIRAGE\n' : '') + shader.fragmentShader
             .replace('#include <common>', '#include <common>\n' + FRAG_HEAD)
             .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR(puddles, worn));
         if (puddles) {
@@ -242,7 +254,7 @@ export function wetMaterial(material, { puddles = true, worn = null } = {}) {
         }
         shader.fragmentShader = f;
     };
-    const key = `kaj_wet_3_${puddles ? 'p' : 'g'}_${worn || ''}`;
+    const key = `kaj_wet_5_${puddles ? 'p' : 'g'}_${worn || ''}`;
     material.customProgramCacheKey = () => key;
     return material;
 }

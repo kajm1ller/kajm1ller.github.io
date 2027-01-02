@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { WET } from './wetGround.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WIND, WIND_GLSL } from './vegetationWind.js';
+import { seasonUniforms, SEASON_VERT_HEAD, SEASON_VERT, SEASON_FRAG_HEAD, SEASON_COLOR, SEASON_DEPTH, SEASON_BILLBOARD } from './treeSeasons.js';
 
 /**
  * Cherry blossom (Chinese Mode): uBlossom 0..1 repaints every crown's foliage pink and white, keeping the leaf
@@ -367,6 +368,8 @@ const SHAPES = {
     }
 };
 export const SHAPE_NAMES = Object.keys(SHAPES);
+/** Crowns that keep their leaves through the winter. */
+export const EVERGREEN = new Set(['cone', 'pine', 'column', 'shrub', 'shrubLow']);
 const isShrub = (shape) => shape.startsWith('shrub');
 
 function buildShape(name, seed, variant = 0, cards = 1) {
@@ -449,23 +452,25 @@ const TREE_BACKLIGHT = /* glsl */`
     vBlossomCol = mix(mix(vec3(0.98, 0.52, 0.68), vec3(1.0, 0.78, 0.86), blH), vec3(1.0, 0.94, 0.97), clamp(transformed.y * 0.9 - 0.2, 0.0, 0.6));
 }
 `;
-function patchTreeShader(shader, colour) {
-    Object.assign(shader.uniforms, WIND);
-    let v = TREE_VERTEX_HEADER + shader.vertexShader.replace('#include <project_vertex>', TREE_PROJECT + (colour ? TREE_BACKLIGHT : ''));
+function patchTreeShader(shader, colour, evergreen = false) {
+    Object.assign(shader.uniforms, WIND, seasonUniforms(evergreen));
+    let v = SEASON_VERT_HEAD + TREE_VERTEX_HEADER + shader.vertexShader.replace('#include <project_vertex>', TREE_PROJECT + SEASON_VERT + (colour ? TREE_BACKLIGHT : ''));
     if (colour) v = v.replace('#include <color_vertex>', TREE_COLOR);
     shader.vertexShader = v;
     // (foliage takes more of the sky's light than a solid would: it comes through and between the leaves)
     if (colour) {
         Object.assign(shader.uniforms, BLOSSOM);
-        shader.fragmentShader = BLOSSOM_FRAG_HEAD + shader.fragmentShader
-            .replace('#include <color_fragment>', BLOSSOM_FRAG)
+        shader.fragmentShader = BLOSSOM_FRAG_HEAD + SEASON_FRAG_HEAD + shader.fragmentShader
+            .replace('#include <color_fragment>', BLOSSOM_FRAG.replace('#include <color_fragment>', '#include <color_fragment>\n' + SEASON_COLOR))
             .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 1.9;');
     } else {
         shader.vertexShader = shader.vertexShader.replace(/^varying float vBlossom;\nvarying vec3 vBlossomCol;\n/m, '');
+        shader.fragmentShader = SEASON_FRAG_HEAD + shader.fragmentShader.replace('#include <alphatest_fragment>', SEASON_DEPTH + '#include <alphatest_fragment>');
     }
 }
 
 const TREE_TEXTURE_DIR = '/newmap2/OSM2World-latest-bin/textures/';
+const _hsl = {};
 const BILLBOARD_GREEN = new THREE.Color(0x4a7a30);
 
 export class TreeSystem {
@@ -506,26 +511,35 @@ export class TreeSystem {
         const solid = new THREE.MeshLambertMaterial({ vertexColors: true, map: leaves, alphaTest: 0.5, shadowSide: THREE.DoubleSide });
         solid.name = 'TreeCrowns';
         solid.onBeforeCompile = (shader) => patchTreeShader(shader, true);
-        solid.customProgramCacheKey = () => 'kaj-trees-cards-v4';
+        solid.customProgramCacheKey = () => 'kaj-trees-cards-v7';
         // the shadow pass needs the same cards and the same wind (there they open out towards the sun)
         const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaves, alphaTest: 0.5 });
         depth.onBeforeCompile = (shader) => patchTreeShader(shader, false);
-        depth.customProgramCacheKey = () => 'kaj-trees-cards-depth-v2';
+        depth.customProgramCacheKey = () => 'kaj-trees-cards-depth-v3';
+        // (evergreens: the same shaders, but the seasons pass them by: treeSeasons.js)
+        const green = solid.clone(), greenDepth = depth.clone();
+        green.name = 'TreeCrownsEvergreen';
+        green.onBeforeCompile = (shader) => patchTreeShader(shader, true, true);
+        green.customProgramCacheKey = solid.customProgramCacheKey;
+        greenDepth.onBeforeCompile = (shader) => patchTreeShader(shader, false, true);
+        greenDepth.customProgramCacheKey = depth.customProgramCacheKey;
         this.materials = {
             solid,
             depth,
+            green,
+            greenDepth,
             broadBillboard: new THREE.MeshLambertMaterial({ map: tex('arbaro_tree_broad_leaved.png'), alphaTest: 0.5, side: THREE.DoubleSide }),
             coniferBillboard: new THREE.MeshLambertMaterial({ map: tex('arbaro_tree_coniferous.png'), alphaTest: 0.5, side: THREE.DoubleSide })
         };
         // the far billboards blossom too
         for (const m of [this.materials.broadBillboard, this.materials.coniferBillboard]) {
             m.onBeforeCompile = (shader) => {
-                Object.assign(shader.uniforms, BLOSSOM);
-                shader.vertexShader = 'varying float vBlossom;\nvarying vec3 vBlossomCol;\n' + shader.vertexShader.replace('#include <project_vertex>',
-                    '#include <project_vertex>\nvBlossom = 1.0;\n#ifdef USE_INSTANCING\nvec3 blP = instanceMatrix[3].xyz;\n#else\nvec3 blP = modelMatrix[3].xyz;\n#endif\nvBlossomCol = mix(vec3(0.98, 0.55, 0.7), vec3(1.0, 0.82, 0.88), fract(sin(dot(blP.xz, vec2(12.9898, 78.233))) * 43758.5453));');
-                shader.fragmentShader = BLOSSOM_FRAG_HEAD + shader.fragmentShader.replace('#include <color_fragment>', BLOSSOM_FRAG);
+                Object.assign(shader.uniforms, BLOSSOM, seasonUniforms(m === this.materials.coniferBillboard));
+                shader.vertexShader = SEASON_VERT_HEAD + 'varying float vBlossom;\nvarying vec3 vBlossomCol;\n' + shader.vertexShader.replace('#include <project_vertex>',
+                    '#include <project_vertex>\nvBlossom = 1.0;\n#ifdef USE_INSTANCING\nvec3 blP = instanceMatrix[3].xyz;\n#else\nvec3 blP = modelMatrix[3].xyz;\n#endif\nvSeason = vec3(fract(sin(dot(floor(blP.xz * 2.0), vec2(39.3467, 11.135))) * 24634.6345), 1.0, 0.0);\nvBlossomCol = mix(vec3(0.98, 0.55, 0.7), vec3(1.0, 0.82, 0.88), fract(sin(dot(blP.xz, vec2(12.9898, 78.233))) * 43758.5453));');
+                shader.fragmentShader = BLOSSOM_FRAG_HEAD + SEASON_FRAG_HEAD + shader.fragmentShader.replace('#include <color_fragment>', BLOSSOM_FRAG.replace('#include <color_fragment>', '#include <color_fragment>\n' + SEASON_BILLBOARD));
             };
-            m.customProgramCacheKey = () => 'kaj-tree-billboard-blossom-v3';
+            m.customProgramCacheKey = () => 'kaj-tree-billboard-blossom-v4';
         }
         this._build(trees);
     }
@@ -548,6 +562,8 @@ export class TreeSystem {
         const s = SPECIES[t.sp] || SPECIES[2];
         // (each tree its own shade of its species: a little yellower or bluer, fuller or duller, lighter or darker)
         color.set(s.color).offsetHSL((r() - 0.5) * 0.05, (r() - 0.5) * 0.16, (r() - 0.5) * 0.09);
+        // (never so dark that a spruce stands there as a black cut-out)
+        color.getHSL(_hsl); if (_hsl.l < 0.25) color.setHSL(_hsl.h, _hsl.s, 0.2 + _hsl.l * 0.2);
         // (the cards' shading and the foliage sheet's greys average about half: lift the species colour so the crown averages it)
         color.multiplyScalar(1.9);
         return { yaw: r() * Math.PI * 2, stretch: 0.9 + r() * 0.2, variant: Math.floor(r() * this.variants), shape: s.shape, conifer: s.conifer };
@@ -590,7 +606,7 @@ export class TreeSystem {
         }
         if (this.pools) return;
         this.pools = new Map();
-        for (const shape of SHAPE_NAMES) for (let v = 0; v < this.variants; v++) this._pool(shape + ':' + v, this.geometries[shape][v], this.materials.solid, this.castShadows && !isShrub(shape));
+        for (const shape of SHAPE_NAMES) for (let v = 0; v < this.variants; v++) this._pool(shape + ':' + v, this.geometries[shape][v], EVERGREEN.has(shape) ? this.materials.green : this.materials.solid, this.castShadows && !isShrub(shape));
         this._pool('bb0', this.billboard, this.materials.broadBillboard, false);
         this._pool('bb1', this.billboard, this.materials.coniferBillboard, false);
         this._state = '';
@@ -605,6 +621,7 @@ export class TreeSystem {
         mesh.receiveShadow = !key.startsWith('bb');
         mesh.name = key.startsWith('bb') ? 'trees_far' : key.startsWith('shrub') ? 'shrubs' : 'trees_near';
         if (material === this.materials.solid) mesh.customDepthMaterial = this.materials.depth;
+        else if (material === this.materials.green) mesh.customDepthMaterial = this.materials.greenDepth;
         mesh.count = 0;
         mesh.matrixAutoUpdate = false;
         mesh.position.set(this.origin.x, 0, this.origin.z);

@@ -636,7 +636,7 @@ export class Vehicle {
      */
     _updateDrivetrain(dt) {
         const e = this.engineSpec;
-        const idle = e.idle, red = e.redline;
+        const idle = e.idle + (this.fastIdle || 0), red = e.redline;      // (a cold engine idles fast)
         this.throttleSmoothed += ((this.inputThrottle || 0) - this.throttleSmoothed) * Math.min(1, dt * 10);
         if (this.engineOn === false) {
             this.gear = 0;

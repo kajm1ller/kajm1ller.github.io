@@ -29,7 +29,9 @@ export const NET_CONFIG = Object.freeze({
     SIGNAL_ALL_RED: 2.0
 });
 
-export const LIGHT = Object.freeze({ RED: 0, YELLOW: 1, GREEN: 2 });
+export const LIGHT = Object.freeze({ RED: 0, YELLOW: 1, GREEN: 2, FLASH_YELLOW: 3, FLASH_RED: 4, DARK: 5 });
+/** A signal telling you to treat it as a stop sign: flashing red, or out. */
+export const stopsLike = (light) => light === LIGHT.FLASH_RED || light === LIGHT.DARK;
 
 /** Polyline with cumulative arc length. */
 export class DrivePath {
@@ -421,6 +423,9 @@ export class TrafficNet {
 
     /** Light shown to an approach in signal group `group` (0 or 1). */
     lightState(ctrl, group) {
+        // (no power: out; `flashing`: late at night the main road's flash yellow and the side streets' red)
+        if (ctrl.dark) return LIGHT.DARK;
+        if (this.flashing && !ctrl.always) return group === 0 ? LIGHT.FLASH_YELLOW : LIGHT.FLASH_RED;
         const G = NET_CONFIG.SIGNAL_GREEN, Y = NET_CONFIG.SIGNAL_YELLOW, R = NET_CONFIG.SIGNAL_ALL_RED;
         const half = G + Y + R;
         let t = (this.time + ctrl.offset) % ctrl.cycle;

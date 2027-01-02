@@ -419,6 +419,8 @@ vec3 grassWorld = vec3(grassBase.x, grassY, grassBase.y) + grassP;
     vec3 grassFl = grassFlower(grassCls, grassKind);
     if (color.b > 0.5) grassCol = grassFl * (0.85 + gr1 * 0.3);
     else if (uLevel > 1.5 && grassT > 0.9 && grassBloom > 0.5) grassCol = mix(grassCol, grassFl, 0.75);
+    // (gone to straw for the winter, in patches)
+    grassCol = mix(grassCol, dot(grassCol, vec3(0.3, 0.6, 0.1)) * vec3(1.5, 1.2, 0.68), uDormant * (0.5 + 0.35 * gr1));
     vColor.rgb = mix(grassCol, vec3(0.82, 0.87, 0.94), uSnow * (0.5 + 0.45 * clamp(position.y, 0.0, 1.0)));
 #endif
 
@@ -460,6 +462,8 @@ vec4 plantSet = plantSlot < 4.0 ? uPlantA[plantCls] : uPlantB[plantCls];
 float plantSi = mod(plantSlot, 4.0);
 float plantId = plantSi < 0.5 ? plantSet.x : plantSi < 1.5 ? plantSet.y : plantSi < 2.5 ? plantSet.z : plantSet.w;
 vec2 plantSize = uPlantSize[int(plantId + 0.5)] * (0.72 + ph6 * 0.56) * plantOn;
+// (most die right back in the winter; what's left stands brown)
+plantSize *= 1.0 - step(0.18, ph1) * smoothstep(ph1 * 0.5, ph1 * 0.5 + 0.35, uDormant);
 
 float plantAng = ph4 * 6.2831853;
 float pc = cos(plantAng);
@@ -488,6 +492,7 @@ vec3 grassWorld = vec3(plantBase.x, plantY, plantBase.y) + plantP;
     // darker at the foot, each plant its own shade, strawier in the dry patches
     float plantDry = smoothstep(0.42, 0.85, windNoise(plantBase * 0.028 + 71.3) * 0.7 + windNoise(plantBase * 0.21 + 31.7) * 0.3) * uClsLook[plantCls].z;
     vColor.rgb = mix(vec3(1.0), vec3(1.22, 1.08, 0.7), plantDry * 0.5) * (0.8 + ph1 * 0.34) * mix(0.62, 1.0, smoothstep(0.0, 0.5, position.y));
+    vColor.rgb = mix(vColor.rgb, vec3(1.5, 1.05, 0.62) * 0.8, uDormant * 0.75);
     vColor.rgb = mix(vColor.rgb, vec3(1.5, 1.6, 1.75), uSnow * 0.5 * clamp(position.y, 0.0, 1.0));
     vec3 plantV = normalize(uCamPos - vec3(plantBase.x, plantY + plantSize.x * 0.5, plantBase.y));
     vColor.rgb *= 1.0 + pow(max(dot(-plantV, uSunDir), 0.0), 3.0) * uSunUp * 0.55 * position.y;
@@ -509,13 +514,13 @@ function createGrassMaterial(uniforms) {
     material.name = 'GrassMaterial';
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
-        shader.uniforms.uSnow = WET.uSnow;
-        shader.vertexShader = 'uniform float uSnow;\nattribute vec2 aOff;\nattribute vec3 aHead;\n' + FIELD_HEADER + shader.vertexShader
+        shader.uniforms.uSnow = WET.uSnow; shader.uniforms.uDormant = WET.uDormant;
+        shader.vertexShader = 'uniform float uSnow, uDormant;\nattribute vec2 aOff;\nattribute vec3 aHead;\n' + FIELD_HEADER + shader.vertexShader
             .replace('#include <beginnormal_vertex>', grassVertexBody())
             .replace('#include <begin_vertex>', 'vec3 transformed = grassWorld;');
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', UP_NORMAL_FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'kaj-grass-v10';
+    material.customProgramCacheKey = () => 'kaj-grass-v11';
     return material;
 }
 
@@ -529,13 +534,13 @@ function createPlantMaterial(uniforms, map) {
     material.name = 'WildPlantMaterial';
     material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
-        shader.uniforms.uSnow = WET.uSnow;
-        shader.vertexShader = 'uniform float uSnow;\n' + FIELD_HEADER + shader.vertexShader
+        shader.uniforms.uSnow = WET.uSnow; shader.uniforms.uDormant = WET.uDormant;
+        shader.vertexShader = 'uniform float uSnow, uDormant;\n' + FIELD_HEADER + shader.vertexShader
             .replace('#include <beginnormal_vertex>', plantVertexBody())
             .replace('#include <begin_vertex>', 'vec3 transformed = grassWorld;');
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', UP_NORMAL_FRAGMENT);
     };
-    material.customProgramCacheKey = () => 'kaj-wildplants-v3';
+    material.customProgramCacheKey = () => 'kaj-wildplants-v5';
     return material;
 }
 

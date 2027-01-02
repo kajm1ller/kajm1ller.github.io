@@ -157,7 +157,8 @@ export class Wipers {
             const L = this._layout(v.modelId || 'civic');
             if (!L) continue;
             const m = this.motor(v);
-            m.step(dt, wants && !v.driverDead && v.engineOn !== false, rain);
+            // (the washers set them going too: carCabin.js wash)
+            m.step(dt, (wants || v._washT > 0) && !v.driverDead && v.engineOn !== false, v._washT > 0 ? Math.max(rain, 0.5) : rain);
             if (v.mesh && v.mesh.parent) { v.mesh.updateWorldMatrix(true, false); _car.copy(v.mesh.matrixWorld); }
             else _car.compose(_p.set(v.position.x, v.position.y || 0, v.position.z), _q.setFromEuler(_e.set(v.groundPitch || 0, v.yaw || 0, v.groundRoll || 0)), _one);
             _car.elements[12] -= at.x; _car.elements[13] -= at.y; _car.elements[14] -= at.z;
@@ -176,7 +177,7 @@ export class Wipers {
         this.mesh.updateMatrix();
         this.mesh.updateMatrixWorld(true);
         this.mesh.instanceMatrix.needsUpdate = true;
-        this._rainOnGlass(dt, mine, rain, light);
+        this._rainOnGlass(dt, mine, mine && mine._washT > 0 && mine._washT < 1.9 ? Math.max(rain, 0.8) : rain, light);
     }
 
     _rainOnGlass(dt, v, rain, light) {

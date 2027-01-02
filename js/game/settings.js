@@ -55,6 +55,7 @@ export const SETTINGS = [
     { key: 'infiniteAmmo', tab: 'gameplay', label: 'Infinite ammo', type: 'toggle', def: false, session: true, hint: 'Off again when you reload.' },
     { key: 'traffic', tab: 'gameplay', label: 'Traffic in town', type: 'range', min: 0, max: 1, step: 0.1, def: 1, fmt: pct },
     { key: 'people', tab: 'gameplay', label: 'People on the streets', type: 'range', min: 0, max: 1.5, step: 0.1, def: 1, fmt: pct },
+    { key: 'season', tab: 'gameplay', label: 'Season', type: 'select', def: 'auto', options: [['auto', 'Today\'s real one'], ['spring', 'Spring'], ['summer', 'Summer'], ['autumn', 'Autumn'], ['winter', 'Winter']], hint: 'Trees, weather, animals and holidays follow it.' },
     { key: 'pause', tab: 'gameplay', label: 'Pause while this menu is open', type: 'toggle', def: true, hint: 'Single player only.' }
 ];
 

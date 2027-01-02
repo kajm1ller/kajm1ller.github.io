@@ -31,13 +31,26 @@ export function glassStep(g, dt, { temp, rain = 0, heat = 0, running = false, op
     return g;
 }
 
+/**
+ * What the road puts on the windscreen: a film of salt and dust (`grime` 0..1; quickest behind the slush of a winter road)
+ * and the bugs of a summer evening (`bugs` 0..1). Rain and the washers (`washing`) take it off.
+ */
+export function grimeStep(g, dt, { speed, snow = 0, wet = 0, temp, rain = 0, dry = true, month = 6, dusk = 0.3, washing = false }) {
+    const k = Math.min(1, speed / 25);
+    g.grime = clamp((g.grime || 0) + dt * k * (snow > 0.15 && temp > 15 ? 1 / 200 : wet > 0.1 && rain < 0.05 ? 1 / 420 : dry ? 1 / 1500 : 0));
+    g.bugs = clamp((g.bugs || 0) + (month >= 4 && month <= 9 && temp > 58 && rain < 0.05 && speed > 15 ? dt * (speed - 15) / 15 * dusk / 260 : 0));
+    const off = washing ? dt / 1.5 : rain > 0.1 ? dt * rain / 25 : 0;
+    g.grime = Math.max(0, g.grime - off); g.bugs = Math.max(0, g.bugs - off * 0.75);
+    return g;
+}
+
 function glassMaterial() {
     return new THREE.ShaderMaterial({
         name: 'WindscreenMist', transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-        uniforms: { uMist: { value: 0 }, uFrost: { value: 0 }, uClear: { value: 0 }, uLight: { value: 1 }, uHalf: { value: new THREE.Vector2(0.7, 0.3) } },
+        uniforms: { uGrime: { value: 0 }, uBugs: { value: 0 }, uMist: { value: 0 }, uFrost: { value: 0 }, uClear: { value: 0 }, uLight: { value: 1 }, uHalf: { value: new THREE.Vector2(0.7, 0.3) } },
         vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: `
-            varying vec2 vP; uniform float uMist, uFrost, uClear, uLight; uniform vec2 uHalf;
+            varying vec2 vP; uniform float uMist, uFrost, uClear, uLight, uGrime, uBugs; uniform vec2 uHalf;
             float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
             float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0)), f.x), f.y); }
             void main() {
@@ -54,8 +67,21 @@ function glassMaterial() {
                 float a = max(mist * 0.58, frost * 0.82) * left;
                 // a wet rim where it's melting
                 float rim = (uFrost + uMist) * 0.1 * smoothstep(0.1, 0.0, abs(up - uClear));
-                if (a + rim < 0.005) discard;
-                gl_FragColor = vec4(mix(vec3(0.72, 0.77, 0.82), vec3(0.93, 0.96, 1.0), frost) * (0.06 + 0.94 * uLight), min(0.88, a + rim));
+                // a film of salt and dust, thickest where the wipers don't reach
+                float film = uGrime * (0.35 + 0.65 * n(vP * 7.0)) * (0.55 + 0.45 * n(vP * 70.0)) * (0.3 + 0.35 * smoothstep(0.72, 1.0, edge));
+                // bugs: a splat here and there, with a streak up the glass from each
+                float bug = 0.0;
+                if (uBugs > 0.01) {
+                    vec2 g = vP / 0.075, c = floor(g), f = fract(g) - 0.5; float w = h(c + 3.0);
+                    f -= (vec2(h(c), h(c + 9.0)) - 0.5) * 0.55;
+                    float s = 0.07 + 0.1 * h(c + 5.0);
+                    bug = step(w, uBugs * 0.42) * max(smoothstep(s, s * 0.45, length(f) * (0.75 + 0.5 * n(f * 26.0 + c))), 0.45 * smoothstep(s * 0.35, 0.0, abs(f.x)) * step(0.0, f.y) * smoothstep(0.34, 0.0, f.y));
+                }
+                float all = a + rim + film + bug * 0.8;
+                if (all < 0.005) discard;
+                vec3 tone = mix(vec3(0.72, 0.77, 0.82), vec3(0.93, 0.96, 1.0), frost);
+                tone = mix(tone, vec3(0.66, 0.64, 0.6), film / max(all, 0.001)); tone = mix(tone, vec3(0.78, 0.74, 0.5), bug);
+                gl_FragColor = vec4(tone * (0.06 + 0.94 * uLight), min(0.88, all));
                 #include <colorspace_fragment>
             }`
     });
@@ -78,6 +104,9 @@ export class CarCabin {
     }
 
     windows(v) { v._winWant = (v._winWant || 0) > 0.5 ? 0 : 1; this.play('motor', 0.5); return v._winWant; }
+
+    /** The washers: a squirt, and the wipers over it. */
+    wash(v) { if (v._washT > 0.4) return; v._washT = 2.4; this.play('pump', 0.6); }
 
     _panes(v, dt) {
         const want = v._winWant || 0, k0 = v.windowsDown || 0;
@@ -102,6 +131,8 @@ export class CarCabin {
             if (!v._glass) v._glass = { mist: 0, frost: !running && heat < 0.3 && o.temp < CABIN.FROST_BELOW ? 0.95 : 0, clear: running ? 1.3 : 0 };
             glassStep(v._glass, dt, { temp: o.temp, rain: o.rain, heat: running ? heat : 0, running, open: v.windowsDown || 0 });
             this._panes(v, dt);
+            if (v._washT > 0) { v._washT -= dt; if (v._washT < 1.9 && v._washT + dt >= 1.9) this.play('spray', 0.5); }
+            grimeStep(v._glass, dt, { speed: Math.abs(v.speed || 0), snow: o.snow, wet: o.wet, temp: o.temp, rain: o.rain, month: o.month, dusk: o.dusk, washing: v._washT > 0 && v._washT < 1.9 });
             if (v._miles === undefined) v._miles = milesOn(v);
             v._miles += Math.abs(v.speed || 0) * dt / 1609.34;
             this.hot = running ? { v, t: 0, next: 1.5, k: heat } : this.hot && this.hot.v === v ? this.hot : null;
@@ -122,7 +153,7 @@ export class CarCabin {
     }
 
     _onGlass(v, o) {
-        const g = v && v._glass, show = g && o.seat && (g.mist > 0.01 || g.frost > 0.01), pane = show && v.mesh ? v.mesh.getObjectByName('windshield') : null;
+        const g = v && v._glass, show = g && o.seat && (g.mist > 0.01 || g.frost > 0.01 || g.grime > 0.02 || g.bugs > 0.01), pane = show && v.mesh ? v.mesh.getObjectByName('windshield') : null;
         if (pane !== this.pane) {
             this.pane = pane;
             if (this.glass.parent) this.glass.parent.remove(this.glass);
@@ -138,7 +169,7 @@ export class CarCabin {
         this.glass.visible = !!(pane && pane.visible);
         if (!pane) return;
         const U = this.mat.uniforms;
-        U.uMist.value = g.mist; U.uFrost.value = g.frost; U.uClear.value = g.clear; U.uLight.value = o.light ?? 1;
+        U.uGrime.value = g.grime || 0; U.uBugs.value = g.bugs || 0; U.uMist.value = g.mist; U.uFrost.value = g.frost; U.uClear.value = g.clear; U.uLight.value = o.light ?? 1;
     }
 
     /** Sensors: `gap` m to what you're creeping towards (Infinity: nothing), given each step with `beep` s between beeps or null. */
@@ -219,5 +250,10 @@ const SOUNDS = {
     whoosh: [['n', 0, 260, 700, 0.28, 0.5, 0.8], ['n', 0.2, 650, 180, 0.75, 0.45, 0.7]],
     plane: [['n', 0, 500, 1500, 0.9, 0.35, 0.6], ['n', 0.05, 3200, 2400, 0.7, 0.14, 0.7]],
     tick: [['sine', 0, 4300, 4100, 0.02, 0.05], ['n', 0, 5200, 4300, 0.01, 0.09, 4]],
+    pump: [['sawtooth', 0, 210, 235, 0.55, 0.05], ['n', 0, 700, 800, 0.55, 0.12, 1.2]],
+    spray: [['n', 0, 3600, 2600, 0.35, 0.16, 0.7]],
+    pothole: [['n', 0, 105, 58, 0.16, 1.5, 0.9], ['sine', 0, 72, 40, 0.15, 0.55], ['n', 0.01, 1500, 700, 0.06, 0.25, 1.2], ['triangle', 0.03, 190, 150, 0.12, 0.06]],
+    rattle: [['n', 0, 950, 800, 0.05, 0.3, 4], ['n', 0.06, 1000, 850, 0.05, 0.26, 4], ['n', 0.12, 930, 780, 0.05, 0.22, 4], ['n', 0.18, 980, 800, 0.05, 0.16, 4], ['n', 0.25, 940, 780, 0.05, 0.1, 4]],
+    crunch: [['n', 0, 1500, 800, 0.13, 0.45, 0.9], ['n', 0.05, 3600, 2400, 0.09, 0.16, 1]],
     crack: [['n', 0, 1800, 500, 0.12, 0.9, 0.8], ['triangle', 0, 240, 90, 0.1, 0.35]]
 };

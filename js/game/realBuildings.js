@@ -249,9 +249,12 @@ export function buildBuilding(acc, b) {
     const bay = STYLES[c.style].bay;
     const tint = c.wall.clone().multiplyScalar(0.94 + rand() * 0.1);
     c.nF = nF;
+    // (for what goes on round it: homes.js)
+    Object.assign(b, { wallTop, kind: c.kind, style: c.style, bay, floorH: fh, topH: c.h, front: -1, modelled: null });
     const modelled = (c.kind === 'shop' || c.kind === 'house' || c.kind === 'apt' || c.kind === 'civic') && b.area >= 40;
     const front = b.a.face ? frontEdge(ring, b.a.face) : modelled ? autoFront(ring, b.a.fp) : -1;
     const fronts = frontParts(ring, front, true);
+    b.front = front; b.modelled = new Set(fronts.keys());
 
     let hasForwardWing = false;
     for (const pt of fronts.values()) if (!pt.primary && pt.forward && pt.fwd > 0.3) {

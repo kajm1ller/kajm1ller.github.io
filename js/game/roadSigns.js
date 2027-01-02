@@ -475,7 +475,9 @@ export class RoadSigns {
         const colors = mesh.instanceColor;
         let dirty = false;
         for (const h of this.heads) {
-            const st = this.net.lightState(h.ctrl, h.group);
+            let st = this.net.lightState(h.ctrl, h.group);
+            // (flashing: on and off once a second; dark: none of them)
+            if (st === LIGHT.FLASH_YELLOW || st === LIGHT.FLASH_RED) st = (this.net.time + h.ctrl.offset) % 1 < 0.5 ? (st === LIGHT.FLASH_RED ? LIGHT.RED : LIGHT.YELLOW) : LIGHT.DARK;
             if (st === h.state && !force) continue;
             h.state = st;
             dirty = true;
